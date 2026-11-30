@@ -105,6 +105,16 @@ public final class ReactProjection {
     }
 
     /**
+     * {@code capability_guide} 一条：通用能力工具的用法。
+     *
+     * @param tool  工具名
+     * @param guide 用法说明
+     */
+    public record CapabilityGuideView(String tool, String guide) {
+
+    }
+
+    /**
      * {@code upstream_evidence} 一条：上游节点查询结果按抽取项给出的原文。
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)

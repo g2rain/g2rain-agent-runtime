@@ -15,7 +15,10 @@ import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.spi.Call;
+import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.spi.Fact;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
+import com.g2rain.agent.runtime.support.tool.ExternalContent;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.json.JsonCodec;
@@ -61,17 +64,29 @@ public class EvidenceReader {
     };
 
     /**
+     * 能力工具证据的报文路径：整份报文作为一项，路径为根。
+     */
+    private static final String ROOT_PATH = "";
+
+    /**
      * 运行时状态门面：读节点证据与载荷。
      */
     private final RuntimeStateFacade stateFacade;
 
     /**
+     * 能力说明目录：识别能力工具证据，判断是否外部内容。
+     */
+    private final CapabilityCatalog capabilityCatalog;
+
+    /**
      * 创建证据读取器。
      *
-     * @param stateFacade 任务记忆读写门面，用于按需加载证据报文
+     * @param stateFacade       任务记忆读写门面，用于按需加载证据报文
+     * @param capabilityCatalog 能力说明目录
      */
-    public EvidenceReader(RuntimeStateFacade stateFacade) {
+    public EvidenceReader(RuntimeStateFacade stateFacade, CapabilityCatalog capabilityCatalog) {
         this.stateFacade = stateFacade;
+        this.capabilityCatalog = capabilityCatalog;
     }
 
     /**
@@ -285,18 +300,7 @@ public class EvidenceReader {
      * @return 可达为 {@code true}
      */
     public boolean reachable(ToolExecutionContext ctx, String evidenceId) {
-        if (Strings.isBlank(evidenceId)) {
-            return false;
-        }
-        if (containsEvidence(ctx.scope().evidence(), evidenceId)) {
-            return true;
-        }
-        for (String owner : ctx.getGraph().upstream(ctx.getNodeId())) {
-            if (containsEvidence(stateFacade.evidenceOf(ctx.getFrame().turn(), owner), evidenceId)) {
-                return true;
-            }
-        }
-        return false;
+        return Strings.isNotBlank(evidenceId) && Objects.nonNull(headOf(ctx, evidenceId));
     }
 
     /**
@@ -394,25 +398,9 @@ public class EvidenceReader {
     }
 
     /**
-     * 证据列表是否含指定 id。
-     *
-     * @param evidence   证据头
-     * @param evidenceId 目标 id
-     * @return 含有为 {@code true}
-     */
-    private static boolean containsEvidence(List<EvidenceHead> evidence, String evidenceId) {
-        for (EvidenceHead head : evidence) {
-            if (Objects.equals(head.evidenceId(), evidenceId)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * 上游节点成功证据按抽取项取出的原文，供下游节点直接使用。
      *
-     * <p>上游按距离由近到远；只取配置了 extracts 的工具，每个抽取项一条。不含本节点。</p>
+     * <p>上游按距离由近到远；业务工具按契约 extracts 每个抽取项一条，能力工具整份报文一条。不含本节点。</p>
      *
      * @param ctx 当前工具执行上下文
      * @return 上游抽取原文；没有为空列表
@@ -453,7 +441,7 @@ public class EvidenceReader {
     private List<EvidenceExtract> extractsOf(ToolExecutionContext ctx, OwnedEvidence owned) {
         ToolSpec tool = toolOf(ctx, owned.ownerNodeId(), owned.head().toolName());
         if (Objects.isNull(tool) || Collections.isEmpty(tool.getExtracts())) {
-            return List.of();
+            return capabilityExtracts(ctx, owned);
         }
 
         List<EvidenceExtract> extracts = new ArrayList<>();
@@ -471,6 +459,102 @@ public class EvidenceReader {
         }
 
         return extracts;
+    }
+
+    /**
+     * 能力工具的证据：没有契约抽取项，整份报文作为一条，外部内容包裹标记。
+     *
+     * @param ctx   执行上下文
+     * @param owned 带所属节点的证据
+     * @return 一条抽取原文；不是能力工具或报文为空时为空列表
+     */
+    private List<EvidenceExtract> capabilityExtracts(ToolExecutionContext ctx, OwnedEvidence owned) {
+        String toolName = owned.head().toolName();
+        CapabilitySpec spec = capabilityCatalog.spec(toolName);
+        if (Objects.isNull(spec)) {
+            return List.of();
+        }
+
+        JsonNode payload = stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), owned.head().evidenceId());
+        if (!JSON.hasValue(payload)) {
+            return List.of();
+        }
+
+        return List.of(new EvidenceExtract(owned.ownerNodeId(), owned.head().evidenceId(), toolName, null,
+            ROOT_PATH, presentable(toolName, payload)));
+    }
+
+    /**
+     * 按 evidenceId 读给模型看的报文：外部内容包裹 {@code <external_content>}，其余原样返回。
+     *
+     * <pre>{@code
+     * JsonNode body = evidenceReader.readable(ctx, evidenceId);
+     * }</pre>
+     *
+     * @param ctx        当前工具执行上下文
+     * @param evidenceId 证据标识；须在本节点或上游节点内
+     * @return 报文；找不到证据时为缺失节点
+     */
+    public JsonNode readable(ToolExecutionContext ctx, String evidenceId) {
+        JsonNode payload = stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), evidenceId);
+        EvidenceHead head = headOf(ctx, evidenceId);
+        return Objects.isNull(head) ? payload : presentable(head.toolName(), payload);
+    }
+
+    /**
+     * 外部内容包成带标记的文本，其余原样返回。
+     *
+     * @param toolName 证据所属工具
+     * @param payload  报文
+     * @return 给模型看的报文
+     */
+    private JsonNode presentable(String toolName, JsonNode payload) {
+        if (!capabilityCatalog.external(toolName)) {
+            return payload;
+        }
+
+        String text = payload.isString() ? payload.asString() : JSON.obj2str(payload);
+        return JsonNodeFactory.instance.stringNode(ExternalContent.wrap(toolName, text));
+    }
+
+    /**
+     * 在本节点及上游节点中按 id 找证据头。
+     *
+     * @param ctx        当前工具执行上下文
+     * @param evidenceId 证据标识
+     * @return 证据头；找不到为 {@code null}
+     */
+    private @Nullable EvidenceHead headOf(ToolExecutionContext ctx, String evidenceId) {
+        EvidenceHead own = findHead(ctx.scope().evidence(), evidenceId);
+        if (Objects.nonNull(own)) {
+            return own;
+        }
+
+        for (String owner : ctx.getGraph().upstream(ctx.getNodeId())) {
+            EvidenceHead found = findHead(stateFacade.evidenceOf(ctx.getFrame().turn(), owner), evidenceId);
+            if (Objects.nonNull(found)) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 在证据列表中按 id 找证据头。
+     *
+     * @param evidence   证据列表
+     * @param evidenceId 证据标识
+     * @return 证据头；找不到为 {@code null}
+     */
+    private static @Nullable EvidenceHead findHead(List<EvidenceHead> evidence, String evidenceId) {
+        for (EvidenceHead head : evidence) {
+            if (Objects.equals(head.evidenceId(), evidenceId)) {
+                return head;
+            }
+        }
+
+        return null;
     }
 
     /**

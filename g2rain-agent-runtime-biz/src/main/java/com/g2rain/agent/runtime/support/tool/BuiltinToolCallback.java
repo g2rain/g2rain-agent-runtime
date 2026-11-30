@@ -71,6 +71,15 @@ public record BuiltinToolCallback(ToolCallback delegate, @Nullable BuiltinToolCa
     }
 
     /**
+     * 结果是否为外部内容：能力工具取其 {@link com.g2rain.agent.runtime.spi.CapabilitySpec#external()}，其余为否。
+     *
+     * @return 外部内容为 {@code true}
+     */
+    public boolean external() {
+        return delegate instanceof CapabilityToolCallback capability && capability.spec().external();
+    }
+
+    /**
      * 转发工具定义（名称、描述、入参 JSON Schema）。
      *
      * @return 委托方的 ToolDefinition

@@ -30,6 +30,7 @@ public final class ReactPrompt {
         - <task_plan>：本任务的全部步骤及状态，current 为本节点。userGoal 中由其他步骤负责的部分不在本节点处理，也不作为本节点的前置；已完成步骤的结果见 <upstream_evidence>。
         - <input_schema>：节点输入的声明与已绑定的值。
         - <tool_catalog>：可用工具摘要。confirm=true 表示写操作须经用户确认；args 中 injected=true 的参数由平台填写，不用提供；missingAction 为 CALL_TOOL 时先调用 missingTool 查询该参数，为 FAIL 表示该参数缺值时无法补救，按返回的下一步处理；allowed 列出该参数的全部可选值，只能从中选取，向用户追问时一并给出。
+        - <capability_guide>：本节点可用的通用能力工具的用法，调用这些工具时遵守。
         - <evidence_digest>：本节点已执行的业务工具调用及结果摘要。
         - <upstream_evidence>：上游节点已查到的结果原文（按抽取项给出），可直接使用，不要重复查询；取用时来源为 EVIDENCE，sourceRef 填其 evidenceId，sourcePath 填其 path；内容被省略时用 builtin_evidence_get 按 evidenceId 读取。
         - <output_schema>：节点产出声明；required=false 的产出可以不写。

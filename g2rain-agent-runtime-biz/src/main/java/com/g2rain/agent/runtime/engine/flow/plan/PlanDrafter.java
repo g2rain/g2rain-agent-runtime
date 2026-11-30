@@ -13,9 +13,11 @@ import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
+import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.support.FailureCategory;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.PlanPrompt;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.json.JsonCodec;
@@ -59,6 +61,11 @@ public class PlanDrafter {
      */
     private final ModelGateway modelGateway;
 
+    /**
+     * 能力说明目录：向规划介绍任一技能节点都能使用的通用能力。
+     */
+    private final CapabilityCatalog capabilityCatalog;
+
 
     /**
      * 调模型按用户目标与候选技能排出步骤；解析/校验失败返回 {@code null}。
@@ -92,7 +99,8 @@ public class PlanDrafter {
                 goal,
                 priorTasksOf(ctx),
                 agentItem,
-                planSkills
+                planSkills,
+                capabilitySummaries()
             ));
 
             ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.PLAN, ctx.getRequest().getModel(),
@@ -244,6 +252,19 @@ public class PlanDrafter {
     }
 
     /**
+     * 通用能力的一句话说明；空串不介绍。
+     *
+     * @return 能力说明列表；没有时为 {@code null}，不进规划输入
+     */
+    private @Nullable List<String> capabilitySummaries() {
+        List<String> summaries = capabilityCatalog.specs().stream()
+            .map(CapabilitySpec::summary)
+            .filter(Strings::isNotBlank)
+            .toList();
+        return summaries.isEmpty() ? null : summaries;
+    }
+
+    /**
      * 任务规划的 user JSON。
      *
      * <pre>
@@ -252,22 +273,25 @@ public class PlanDrafter {
      * priorTasks         — 接续前情时最近结束的任务（目标、状态、结论、用户原话），新的在前
      * agent.profileText  — 人设：只帮理解任务，不扩能力
      * skills             — skillKey+skillManual：节点只能从这里选技能；手册看边界
+     * capabilities       — 任一技能节点都能用的通用能力；不是技能
      * </pre>
      *
      * @param input      用户原话；可空时按空串入模型
      * @param goal       规划目标；可空时按空串入模型
      * @param priorTasks 接续前情时的最近任务；不接续为 {@code null}
      * @param agent      人设摘抄
-     * @param skills     规划技能手册目录
+     * @param skills       规划技能手册目录
+     * @param capabilities 通用能力说明；没有为 {@code null}
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record PlanView(@Nullable String input, @Nullable String goal, @Nullable List<PriorTaskItem> priorTasks,
-                            AgentItem agent, List<PlanSkillItem> skills) {
+                            AgentItem agent, List<PlanSkillItem> skills, @Nullable List<String> capabilities) {
         PlanView {
             input = Objects.toString(input, "");
             goal = Objects.toString(goal, "");
             priorTasks = Objects.isNull(priorTasks) ? null : List.copyOf(priorTasks);
             skills = List.copyOf(skills);
+            capabilities = Objects.isNull(capabilities) ? null : List.copyOf(capabilities);
         }
     }
 

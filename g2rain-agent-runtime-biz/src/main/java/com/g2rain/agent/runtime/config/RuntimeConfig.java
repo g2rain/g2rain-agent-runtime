@@ -6,6 +6,7 @@ import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.spi.Capability;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallbackProvider;
 import com.g2rain.agent.runtime.support.tool.BuiltinTools;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.agent.runtime.support.tool.CapabilityRegistry;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import org.springframework.context.annotation.Bean;
@@ -44,6 +45,17 @@ public class RuntimeConfig {
     BuiltinToolCallbackProvider builtinToolCallbackProvider(List<BuiltinTools> tools) {
         // 扫描全部 BuiltinTools Bean，装饰为带 category/action 的 ToolCallback
         return new BuiltinToolCallbackProvider(tools);
+    }
+
+    /**
+     * 能力说明目录：供证据投影与提示词组装按工具名查说明。
+     *
+     * @param capabilities 能力实现
+     * @return 能力说明目录
+     */
+    @Bean
+    CapabilityCatalog capabilityCatalog(List<Capability> capabilities) {
+        return new CapabilityCatalog(capabilities);
     }
 
     /**

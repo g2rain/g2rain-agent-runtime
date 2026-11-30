@@ -12,14 +12,17 @@ import com.g2rain.agent.runtime.domain.state.task.DelegateResult;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
+import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.support.ArgsBrief;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -69,14 +72,22 @@ public class ReactProjectionFactory {
     private final RuntimeStateFacade runtimeStateFacade;
 
     /**
+     * 能力说明目录：取通用能力工具的用法。
+     */
+    private final CapabilityCatalog capabilityCatalog;
+
+    /**
      * @param phaseHint          当前节点的执行提示
      * @param runtimeProperties  投影阈值
      * @param runtimeStateFacade 依赖 outputs
+     * @param capabilityCatalog  能力说明目录
      */
-    public ReactProjectionFactory(PhaseHint phaseHint, RuntimeProperties runtimeProperties, RuntimeStateFacade runtimeStateFacade) {
+    public ReactProjectionFactory(PhaseHint phaseHint, RuntimeProperties runtimeProperties,
+                                  RuntimeStateFacade runtimeStateFacade, CapabilityCatalog capabilityCatalog) {
         this.phaseHint = phaseHint;
         this.runtimeProperties = runtimeProperties;
         this.runtimeStateFacade = runtimeStateFacade;
+        this.capabilityCatalog = capabilityCatalog;
     }
 
     /**
@@ -93,6 +104,7 @@ public class ReactProjectionFactory {
         add(blocks, DELEGATE_RESULT_TAG, delegateResult(request));
         add(blocks, "input_schema", inputSchema(request));
         add(blocks, "tool_catalog", ToolCatalogProjector.of(request.toolCallbacks(), request.contract()));
+        add(blocks, "capability_guide", capabilityGuide(request));
         add(blocks, "evidence_digest", evidenceDigest(request));
         add(blocks, "upstream_evidence", upstreamEvidence(request));
         add(blocks, "output_schema", outputSchema(request));
@@ -266,6 +278,25 @@ public class ReactProjectionFactory {
         }
 
         return request.node().evidence().stream().map(ReactProjectionFactory::evidenceItem).toList();
+    }
+
+    /**
+     * 组装 {@code capability_guide}：本节点可用的通用能力工具及其用法；没有用法的能力不出现。
+     *
+     * @param request 组装入参
+     * @return 能力用法列表；没有时为空列表
+     */
+    private List<ReactProjection.CapabilityGuideView> capabilityGuide(PromptAssembleRequest request) {
+        List<ReactProjection.CapabilityGuideView> guides = new ArrayList<>();
+        for (ToolCallback callback : request.toolCallbacks()) {
+            String toolName = callback.getToolDefinition().name();
+            CapabilitySpec spec = capabilityCatalog.spec(toolName);
+            if (Objects.nonNull(spec) && Strings.isNotBlank(spec.guide())) {
+                guides.add(new ReactProjection.CapabilityGuideView(toolName, spec.guide().trim()));
+            }
+        }
+
+        return guides;
     }
 
     /**

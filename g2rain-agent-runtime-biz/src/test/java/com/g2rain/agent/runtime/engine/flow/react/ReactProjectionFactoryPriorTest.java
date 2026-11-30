@@ -6,6 +6,7 @@ import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -46,7 +47,7 @@ class ReactProjectionFactoryPriorTest {
         PhaseHint phaseHint = mock(PhaseHint.class);
         when(phaseHint.hint(any(), any(), any(), anyBoolean())).thenReturn(null);
         ReactProjectionFactory factory = new ReactProjectionFactory(phaseHint, new RuntimeProperties(),
-            mock(RuntimeStateFacade.class));
+            mock(RuntimeStateFacade.class), new CapabilityCatalog(List.of()));
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),
             null, null, null, null, null, null, null, null, false, List.of());
 

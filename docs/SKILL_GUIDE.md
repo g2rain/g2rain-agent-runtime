@@ -592,7 +592,7 @@ VALUES
 
 ## 9. 能力工具
 
-安装插件后，能力工具对所有节点可见，不必写入 `toolNames` 或 `contract.tools`。需要使用某能力的技能，在手册中说明何时调用、如何理解返回结果。
+安装插件后，能力工具对所有节点可见，不必写入 `toolNames` 或 `contract.tools`。能力的通用用法由插件提供并自动拼入节点提示词，规划也会得知任一节点都能使用这些能力；技能手册只写与本业务相关的规则，不重复通用用法。能力工具的结果与业务工具一样落证据，下游节点可以直接使用。
 
 - **命名**：与内置工具相同，必须以 `builtin_` 开头，后接小写字母、数字、下划线，总长不超过 64。示例工具名：`builtin_sample_lookup`。
 - **展示名**：多语言文案放在 Infra 的 `UI_MESSAGE`（标签 `AGENT_RUNTIME`），编码为 `capability.{工具名}`（如 `capability.builtin_sample_lookup`）；插件只提供中文兜底。

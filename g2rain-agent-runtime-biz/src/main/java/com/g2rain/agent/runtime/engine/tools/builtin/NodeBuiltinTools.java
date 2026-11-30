@@ -11,7 +11,6 @@ import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.OutputContractValidator;
-import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
@@ -63,11 +62,6 @@ public class NodeBuiltinTools implements BuiltinTools {
      * 输出契约校验。
      */
     private final OutputContractValidator outputContractValidator;
-
-    /**
-     * 按需读取证据报文。
-     */
-    private final RuntimeStateFacade stateFacade;
 
     /**
      * 证据可达范围判断。
@@ -194,7 +188,7 @@ public class NodeBuiltinTools implements BuiltinTools {
     }
 
     /**
-     * 按 evidenceId 读证据报文；热态未命中回源库表。
+     * 按 evidenceId 读证据报文；热态未命中回源库表，外部内容包裹 {@code <external_content>}。
      *
      * @param evidenceId  证据 id
      * @param toolContext Spring 工具上下文
@@ -218,7 +212,8 @@ public class NodeBuiltinTools implements BuiltinTools {
                 "evidenceId 不可达");
         }
 
-        return stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), id);
+        // 外部内容包裹标记，其余原样返回
+        return evidenceReader.readable(ctx, id);
     }
 
     /**

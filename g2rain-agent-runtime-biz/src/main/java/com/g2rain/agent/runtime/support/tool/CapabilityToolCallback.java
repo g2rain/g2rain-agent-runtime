@@ -145,13 +145,10 @@ public final class CapabilityToolCallback implements ToolCallback {
                 throw new CapabilityFailure(result.content(), next, result.unavailable());
             }
 
+            // 返回原文：证据保存原始结果，外部内容在给模型看时再包裹
             String content = Objects.toString(result.content(), "");
             ok = true;
             chars = content.length();
-            if (capability.spec().external()) {
-                return ExternalContent.wrap(definition.name(), content);
-            }
-
             return content;
         } finally {
             Trace.at(TraceStage.TOOL, "capability")

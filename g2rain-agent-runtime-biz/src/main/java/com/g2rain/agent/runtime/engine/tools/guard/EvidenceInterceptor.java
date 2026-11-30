@@ -14,6 +14,7 @@ import com.g2rain.agent.runtime.engine.tools.ToolErrors;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
+import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
 import com.g2rain.common.utils.Strings;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -52,7 +53,8 @@ public class EvidenceInterceptor implements ToolInterceptor {
     /**
      * 调用后把观测登记或结算为证据。
      *
-     * <p>请求上已有 evidenceId 时走写工具 settle；否则按非写 record。内置工具不落证据。
+     * <p>请求上已有 evidenceId 时走写工具 settle；否则按非写 record。内置工具不落证据，能力工具除外：
+     * 能力工具与业务工具一样是外部调用，按只读记录，整份结果作为证据报文。
      * 观测本身原样返回，业务成败由上游 ResponseContractInterceptor 写入。</p>
      *
      * @param request 本次工具调用请求
@@ -61,7 +63,8 @@ public class EvidenceInterceptor implements ToolInterceptor {
      */
     @Override
     public Observation after(ToolInvokeRequest request, Observation result) {
-        if (ToolCallbacks.isBuiltin(request.toolCallback())) {
+        if (ToolCallbacks.isBuiltin(request.toolCallback())
+            && !ToolCallbacks.is(request.toolCallback(), BuiltinToolCategory.CAPABILITY)) {
             return result;
         }
 

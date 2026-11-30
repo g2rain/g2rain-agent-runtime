@@ -114,7 +114,7 @@ class ToolEventsTest {
             @Override
             public CapabilitySpec spec() {
                 return new CapabilitySpec("builtin_sample_lookup", "示例查询", "desc",
-                    JsonNodeFactory.instance.objectNode(), false, ToolKind.ANALYZE);
+                    JsonNodeFactory.instance.objectNode(), false, ToolKind.ANALYZE, "", "");
             }
 
             @Override

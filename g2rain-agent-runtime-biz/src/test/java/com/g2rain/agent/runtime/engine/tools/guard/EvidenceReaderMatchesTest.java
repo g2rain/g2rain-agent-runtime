@@ -10,6 +10,7 @@ import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.spec.SideEffect;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.common.json.JsonCodecFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +46,7 @@ class EvidenceReaderMatchesTest {
     @BeforeEach
     void setUp() {
         stateFacade = mock(RuntimeStateFacade.class);
-        reader = new EvidenceReader(stateFacade);
+        reader = new EvidenceReader(stateFacade, new CapabilityCatalog(List.of()));
         ctx = mock(ToolExecutionContext.class);
         scope = mock(NodeScope.class);
         turn = mock(TurnScope.class);

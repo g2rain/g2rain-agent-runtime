@@ -38,13 +38,14 @@ class CapabilityToolCallbackTest {
     }
 
     @Test
-    void externalSuccess_isWrapped() {
+    void externalSuccess_returnsRawContent() {
         Capability capability = capability(true, call -> CapabilityResult.success("payload"));
         CapabilityToolCallback callback = new CapabilityToolCallback(capability, mock(EvidenceReader.class),
             mock(RuntimeStateFacade.class));
 
+        // 外部内容由调用方在给模型看时包裹，回调本身返回原文
         String result = callback.call("{}", toolContext());
-        assertThat(result).isEqualTo(ExternalContent.wrap("builtin_sample_lookup", "payload"));
+        assertThat(result).isEqualTo("payload");
     }
 
     @Test
@@ -154,7 +155,7 @@ class CapabilityToolCallbackTest {
             @Override
             public CapabilitySpec spec() {
                 return new CapabilitySpec(name, label, "desc",
-                    JsonNodeFactory.instance.objectNode(), external, ToolKind.SEARCH);
+                    JsonNodeFactory.instance.objectNode(), external, ToolKind.SEARCH, "", "");
             }
 
             @Override

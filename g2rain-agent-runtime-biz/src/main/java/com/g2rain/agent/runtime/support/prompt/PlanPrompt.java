@@ -23,7 +23,7 @@ public final class PlanPrompt {
             """;
 
     /**
-     * 本轮指令模板。占位符为输入数据 JSON（input、goal、priorTasks、agent、skills 含 writeTools）。
+     * 本轮指令模板。占位符为输入数据 JSON（input、goal、priorTasks、agent、skills 含 writeTools、capabilities）。
      *
      * <pre>{@code
      * String user = PlanPrompt.USER.formatted(JSON.obj2str(view));
@@ -81,6 +81,7 @@ public final class PlanPrompt {
             - priorTasks：接续前情时给出最近结束的任务（目标、状态、结论、用户原话），新计划要接上已有结论，避免重做或冲突；没有时不出现。
             - agent.profileText：数字员工的身份与职责边界，只用于理解任务，不代表额外能力。
             - skills：候选技能、操作手册（skillManual）和写工具（writeTools，name 为工具名，label 为名称）；writeTools 为空表示该技能没有写操作。
+            - capabilities：任一技能节点都能使用的通用能力及其用途；它们不是技能，不能作为 skillKey，也不单独拆成节点；没有时不出现。
 
             【输入数据】
             %s

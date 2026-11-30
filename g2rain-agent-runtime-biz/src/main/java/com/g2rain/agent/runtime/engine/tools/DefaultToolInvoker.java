@@ -18,7 +18,9 @@ import com.g2rain.agent.runtime.support.JsonClip;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
+import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.CapabilityFailure;
+import com.g2rain.agent.runtime.support.tool.ExternalContent;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceEvent;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
@@ -312,7 +314,7 @@ public class DefaultToolInvoker implements ToolInvoker {
      * 调用实际工具并把运行时异常转换为业务观测。
      *
      * <p>这是外部工具回调的唯一调用点。上下文先转换为 Spring AI 所需类型，
-     * 工具返回文本则交给 {@link #successOf(String)} 解析；任何运行时异常都交给
+     * 工具返回文本则交给 {@link #successOf(String, String)} 解析；任何运行时异常都交给
      * {@link #observationOf(ToolInvokeRequest, RuntimeException)} 分类。</p>
      *
      * @param request 当前工具调用请求
@@ -324,7 +326,7 @@ public class DefaultToolInvoker implements ToolInvoker {
             var ctx = ToolExecutionContexts.toSpring(request.context());
             // 唯一外部回调点：上下文已转成 Spring AI 形态，结果一律走 successOf
             String result = callback.call(request.arguments(), ctx);
-            return successOf(result);
+            return successOf(result, externalTool(request));
         } catch (RuntimeException ex) {
             logFailure(request, ex);
             // 不把原始异常抛出编排层，按原因收成失败观测
@@ -419,16 +421,29 @@ public class DefaultToolInvoker implements ToolInvoker {
     }
 
     /**
+     * 结果属于外部内容时返回工具名，供给模型的文本包裹标记。
+     *
+     * @param request 当前工具调用请求
+     * @return 外部内容工具名；不是外部内容时为 {@code null}
+     */
+    private static @Nullable String externalTool(ToolInvokeRequest request) {
+        return request.toolCallback() instanceof BuiltinToolCallback builtin && builtin.external()
+            ? request.toolName() : null;
+    }
+
+    /**
      * 把工具返回文本转换为成功观测。
      *
      * <p>优先把返回值解析为 JSON；部分工具只返回普通文本时，文本会被包装成 JSON
      * 字符串节点，仍然按成功处理，不会因为返回格式不是 JSON 而误判工具失败。
-     * 给模型的文本去掉响应信封里的请求标识与时间，超长时保结构裁剪；结构化数据保持原样。</p>
+     * 给模型的文本去掉响应信封里的请求标识与时间，超长时保结构裁剪；结构化数据保持原样。
+     * 外部内容只在给模型的文本上包裹 {@code <external_content>}，证据保存原始数据。</p>
      *
-     * @param result 工具返回文本；允许为空
+     * @param result       工具返回文本；允许为空
+     * @param externalTool 外部内容的工具名；不是外部内容时为 {@code null}
      * @return 包含文本摘要和结构化数据的成功观测
      */
-    private Observation successOf(String result) {
+    private Observation successOf(String result, @Nullable String externalTool) {
         String text = Objects.toString(result, "");
         if (Strings.isBlank(text)) {
             return Observation.success(text, null);
@@ -443,7 +458,8 @@ public class DefaultToolInvoker implements ToolInvoker {
         }
 
         // 证据保留完整报文，只裁剪给模型看的文本
-        return Observation.success(visibleText(text, data), data);
+        String visible = visibleText(text, data);
+        return Observation.success(Objects.isNull(externalTool) ? visible : ExternalContent.wrap(externalTool, visible), data);
     }
 
     /**

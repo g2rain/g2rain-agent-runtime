@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -56,7 +57,7 @@ class ReactProjectionFactoryCheckpointTest {
         PhaseHint phaseHint = mock(PhaseHint.class);
         when(phaseHint.hint(any(), any(), any(), anyBoolean())).thenReturn(null);
         ReactProjectionFactory factory = new ReactProjectionFactory(phaseHint, new RuntimeProperties(),
-            mock(RuntimeStateFacade.class));
+            mock(RuntimeStateFacade.class), new CapabilityCatalog(List.of()));
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),
             null, null, null, null, null, null, null, null, false, List.of());
 

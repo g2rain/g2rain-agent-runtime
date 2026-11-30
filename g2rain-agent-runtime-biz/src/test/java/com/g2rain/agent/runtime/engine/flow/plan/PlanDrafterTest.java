@@ -10,6 +10,7 @@ import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnDecision;
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.schema.ChatMessage;
@@ -43,7 +44,7 @@ class PlanDrafterTest {
     void p1_priorTasks_newestFirstWhenContinuity() {
         ModelGateway gateway = mock(ModelGateway.class);
         when(gateway.chat(any(), any(), any())).thenReturn(planResponse());
-        PlanDrafter drafter = new PlanDrafter(gateway);
+        PlanDrafter drafter = new PlanDrafter(gateway, new CapabilityCatalog(List.of()));
 
         TaskRecord older = record("t-old", "旧目标", "旧结论", "旧原话");
         TaskRecord newer = record("t-new", "新目标", "新结论", "新原话");
@@ -66,7 +67,7 @@ class PlanDrafterTest {
     void p2_priorTasks_absentWithoutContinuity() {
         ModelGateway gateway = mock(ModelGateway.class);
         when(gateway.chat(any(), any(), any())).thenReturn(planResponse());
-        PlanDrafter drafter = new PlanDrafter(gateway);
+        PlanDrafter drafter = new PlanDrafter(gateway, new CapabilityCatalog(List.of()));
 
         TaskRecord record = record("t1", "目标", "结论", "原话");
         TurnContext ctx = context(TurnDecision.startFresh(),

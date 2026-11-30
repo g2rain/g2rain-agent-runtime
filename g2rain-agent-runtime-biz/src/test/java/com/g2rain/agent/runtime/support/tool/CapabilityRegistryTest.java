@@ -107,7 +107,7 @@ class CapabilityRegistryTest {
             @Override
             public CapabilitySpec spec() {
                 return new CapabilitySpec(name, label, "desc",
-                    JsonNodeFactory.instance.objectNode(), false, ToolKind.SEARCH);
+                    JsonNodeFactory.instance.objectNode(), false, ToolKind.SEARCH, "", "");
             }
 
             @Override

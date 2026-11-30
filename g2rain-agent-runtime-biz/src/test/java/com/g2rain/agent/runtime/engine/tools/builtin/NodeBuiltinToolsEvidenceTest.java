@@ -16,12 +16,20 @@ import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SideEffect;
+import com.g2rain.agent.runtime.spi.Capability;
+import com.g2rain.agent.runtime.spi.CapabilityCall;
+import com.g2rain.agent.runtime.spi.CapabilityResult;
+import com.g2rain.agent.runtime.spi.CapabilitySpec;
+import com.g2rain.agent.runtime.spi.ToolKind;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
+import com.g2rain.agent.runtime.support.tool.ExternalContent;
 import com.g2rain.common.json.JsonCodecFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.util.List;
 
@@ -42,6 +50,8 @@ import static org.mockito.Mockito.when;
  */
 class NodeBuiltinToolsEvidenceTest {
 
+    private static final String WEB_FETCH = "builtin_web_fetch";
+
     private RuntimeStateFacade stateFacade;
 
     private EvidenceReader evidenceReader;
@@ -61,8 +71,8 @@ class NodeBuiltinToolsEvidenceTest {
     @BeforeEach
     void setUp() {
         stateFacade = mock(RuntimeStateFacade.class);
-        evidenceReader = new EvidenceReader(stateFacade);
-        tools = new NodeBuiltinTools(mock(OutputContractValidator.class), stateFacade, evidenceReader,
+        evidenceReader = new EvidenceReader(stateFacade, new CapabilityCatalog(List.of()));
+        tools = new NodeBuiltinTools(mock(OutputContractValidator.class), evidenceReader,
             mock(SourceVerifier.class), mock(PlatformCatalog.class));
         ctx = mock(ToolExecutionContext.class);
         scope = mock(NodeScope.class);
@@ -137,8 +147,46 @@ class NodeBuiltinToolsEvidenceTest {
         assertThat(tools.evidenceGet("e-fail", toolContext)).isEqualTo(payload);
     }
 
+    /** E6：外部能力工具的证据 → 包裹外部内容标记。 */
+    @Test
+    void e6_evidenceGet_externalCapability_wrapsPayload() {
+        EvidenceReader reader = new EvidenceReader(stateFacade, new CapabilityCatalog(List.of(webFetch())));
+        NodeBuiltinTools external = new NodeBuiltinTools(mock(OutputContractValidator.class), reader,
+            mock(SourceVerifier.class), mock(PlatformCatalog.class));
+        when(scope.evidence()).thenReturn(List.of(head("e-web", WEB_FETCH, EvidenceStatus.SUCCESS)));
+        JsonNode payload = JsonCodecFactory.instance().str2node("{\"title\":\"示例\"}");
+        when(stateFacade.payload(turn, "t1", "e-web")).thenReturn(payload);
+
+        JsonNode body = external.evidenceGet("e-web", toolContext);
+        assertThat(body.asString()).isEqualTo(ExternalContent.wrap(WEB_FETCH, "{\"title\":\"示例\"}"));
+    }
+
     private static EvidenceHead head(String evidenceId, EvidenceStatus status) {
-        return new EvidenceHead(evidenceId, "tool", SideEffect.NONE, status, null, null, null, FailureKind.NONE,
+        return head(evidenceId, "tool", status);
+    }
+
+    private static EvidenceHead head(String evidenceId, String toolName, EvidenceStatus status) {
+        return new EvidenceHead(evidenceId, toolName, SideEffect.NONE, status, null, null, null, FailureKind.NONE,
             null, null, null, null, null, null, null, 1, "trace", null);
+    }
+
+    /**
+     * 结果属于外部内容的示例能力。
+     *
+     * @return 能力
+     */
+    private static Capability webFetch() {
+        return new Capability() {
+            @Override
+            public CapabilitySpec spec() {
+                return new CapabilitySpec(WEB_FETCH, "读取网页", "desc", JsonNodeFactory.instance.objectNode(),
+                    true, ToolKind.FETCH, "", "");
+            }
+
+            @Override
+            public CapabilityResult call(CapabilityCall call) {
+                return CapabilityResult.success("{}");
+            }
+        };
     }
 }
