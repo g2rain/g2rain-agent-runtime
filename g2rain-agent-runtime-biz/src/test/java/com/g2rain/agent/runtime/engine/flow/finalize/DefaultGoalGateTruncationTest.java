@@ -32,7 +32,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link DefaultGoalGate} 节点结论截断用例 P4、P5。
+ * {@link DefaultGoalGate} 节点结论截断用例 P4、P5，引用标记还原用例 P6。
  *
  * @author alpha
  * @since 2026/11/22
@@ -55,20 +55,52 @@ class DefaultGoalGateTruncationTest {
         assertThat(node.get("result").asString()).isEqualTo("short");
     }
 
+    /** P6：答复中的引用标记替换为完整结论，不受截短影响。 */
+    @Test
+    void p6_refInReply_expandsToFullResult() {
+        String result = "x".repeat(20);
+        ModelGateway gateway = gateway("前言\\n[[result:1]]");
+        String reply = gate(gateway, 8).present(context(result), null, true);
+        assertThat(reply).isEqualTo("前言\n" + result);
+    }
+
+    /** P6：有结论的节点在核验输入中带引用标记。 */
+    @Test
+    void p6_nodeView_carriesRef() {
+        JsonNode node = captureNodeView("short", 500);
+        assertThat(node.get("ref").asString()).isEqualTo("[[result:1]]");
+    }
+
     private static JsonNode captureNodeView(String result, int maxChars) {
+        ModelGateway gateway = gateway("ok");
+        gate(gateway, maxChars).present(context(result), null, true);
+
+        ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
+        verify(gateway).chat(any(), any(), captor.capture());
+        String user = captor.getValue().getMessages().get(1).getContent();
+        int from = user.indexOf("【输入数据】") + "【输入数据】".length();
+        int to = user.indexOf("【输出】");
+        return JsonCodecFactory.instance().str2node(user.substring(from, to).trim()).get("nodes").get(0);
+    }
+
+    private static ModelGateway gateway(String finalMessage) {
+        ModelGateway gateway = mock(ModelGateway.class);
+        when(gateway.chat(any(), any(), any())).thenReturn(gateResponse(finalMessage));
+        return gateway;
+    }
+
+    private static DefaultGoalGate gate(ModelGateway gateway, int maxChars) {
         RuntimeProperties properties = new RuntimeProperties();
         properties.getGoalGate().setEnabled(true);
         properties.getGoalGate().setPromptMaxChars(maxChars);
-
-        ModelGateway gateway = mock(ModelGateway.class);
-        when(gateway.chat(any(), any(), any())).thenReturn(gateResponse());
         StepEvents stepEvents = mock(StepEvents.class);
         when(stepEvents.start(any(), any())).thenReturn("step");
         RuntimeStateFacade stateFacade = mock(RuntimeStateFacade.class);
         when(stateFacade.evidenceOf(any(), any())).thenReturn(List.of());
+        return new DefaultGoalGate(properties, gateway, stepEvents, stateFacade, new PromptClock());
+    }
 
-        DefaultGoalGate gate = new DefaultGoalGate(properties, gateway, stepEvents, stateFacade, new PromptClock());
-
+    private static TurnContext context(String result) {
         TaskNode a = node("a", result);
         TaskNode b = node("b", "other");
         TaskGraph graph = new TaskGraph();
@@ -80,16 +112,7 @@ class DefaultGoalGateTruncationTest {
         when(turn.graph()).thenReturn(graph);
         when(turn.dialogue(org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of());
 
-        TurnRequest request = new TurnRequest();
-        TurnContext ctx = new TurnContext(request, turn);
-        gate.present(ctx, null, true);
-
-        ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
-        verify(gateway).chat(any(), any(), captor.capture());
-        String user = captor.getValue().getMessages().get(1).getContent();
-        int from = user.indexOf("【输入数据】") + "【输入数据】".length();
-        int to = user.indexOf("【输出】");
-        return JsonCodecFactory.instance().str2node(user.substring(from, to).trim()).get("nodes").get(0);
+        return new TurnContext(new TurnRequest(), turn);
     }
 
     private static TaskNode node(String id, String result) {
@@ -101,10 +124,10 @@ class DefaultGoalGateTruncationTest {
         return node;
     }
 
-    private static ChatCompletionResponse gateResponse() {
+    private static ChatCompletionResponse gateResponse(String finalMessage) {
         ChatMessage message = new ChatMessage();
         message.setRole(MessageRole.ASSISTANT);
-        message.setContent("{\"achieved\":true,\"finalMessage\":\"ok\"}");
+        message.setContent("{\"achieved\":true,\"finalMessage\":\"" + finalMessage + "\"}");
         ChatCompletionChoice choice = new ChatCompletionChoice();
         choice.setMessage(message);
         ChatCompletionResponse response = new ChatCompletionResponse();

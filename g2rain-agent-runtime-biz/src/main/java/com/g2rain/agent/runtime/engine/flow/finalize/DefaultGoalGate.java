@@ -30,6 +30,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -40,6 +41,9 @@ import java.util.stream.Collectors;
  * <p>直接采用：只有一个主节点（非委派前置），已完成且有结论，并且有规划或契约给出的完成目标（完成判定已保证目标写工具成功）
  * 或所用技能没有写工具。其余情况（多个主节点、技能有写工具却无完成目标、完成目标由首个写调用自动记录）交模型核验；模型判定未达成时，
  * 答复须如实说明已完成与未完成部分，任务状态不变。</p>
+ *
+ * <p>核验输入中的节点结论按 {@code promptMaxChars} 截短，并附引用标记；模型在答复中写标记，输出前替换为完整结论，
+ * 用户看到的结论不受截短影响。</p>
  *
  * @author alpha
  * @since 2026/8/21
@@ -58,6 +62,11 @@ public final class DefaultGoalGate implements GoalGate {
      * 模型不可用时拼接多个节点结论的分隔符。
      */
     private static final String JOINER = "\n";
+
+    /**
+     * 节点结论的引用标记格式，占位符为节点序号（从 1 开始）；答复中的标记替换为该节点的完整结论。
+     */
+    private static final String REF_FORMAT = "[[result:%d]]";
 
     /**
      * 运行时 GoalGate 开关与证据包上限。
@@ -117,10 +126,10 @@ public final class DefaultGoalGate implements GoalGate {
                     if (Boolean.FALSE.equals(answer.achieved())) {
                         Trace.at(TraceStage.FINALIZE, "goal_unmet").kv("goal", pack.goal()).warn();
                         stepEvents.done(stepId, RuntimeMessage.STEP_VERIFY_UNMET.text());
-                        return traced(RuntimeUtils.unescapeLiteral(answer.finalMessage()).trim(), ReplySource.UNMET);
+                        return traced(expanded(answer.finalMessage(), pack), ReplySource.UNMET);
                     }
                     stepEvents.done(stepId, RuntimeMessage.STEP_VERIFY_MET.text());
-                    return traced(RuntimeUtils.unescapeLiteral(answer.finalMessage()).trim(), ReplySource.VERIFIED);
+                    return traced(expanded(answer.finalMessage(), pack), ReplySource.VERIFIED);
                 }
                 stepEvents.done(stepId, RuntimeMessage.STEP_VERIFY_FAILED.text());
             } catch (RuntimeException ex) {
@@ -167,6 +176,35 @@ public final class DefaultGoalGate implements GoalGate {
             .filter(Strings::isNotBlank)
             .collect(Collectors.joining(JOINER));
         return Strings.isNotBlank(text) ? text : RuntimeMessage.REPLY_DONE.text();
+    }
+
+    /**
+     * 还原模型答复：反转义后把节点结论的引用标记替换为完整结论。
+     *
+     * @param message 模型给出的答复
+     * @param pack    证据包，节点顺序与核验输入一致
+     * @return 最终答复
+     */
+    private static String expanded(String message, GoalEvidencePack pack) {
+        String reply = RuntimeUtils.unescapeLiteral(message);
+        List<GoalNodeSummary> nodes = pack.nodes();
+        for (int i = 0, j = nodes.size(); i < j; i++) {
+            String result = nodes.get(i).result();
+            if (Strings.isNotBlank(result)) {
+                reply = reply.replace(ref(i), result.trim());
+            }
+        }
+        return reply.trim();
+    }
+
+    /**
+     * 节点结论的引用标记。
+     *
+     * @param index 节点在证据包中的下标
+     * @return 引用标记
+     */
+    private static String ref(int index) {
+        return REF_FORMAT.formatted(index + 1);
     }
 
     /**
@@ -222,7 +260,11 @@ public final class DefaultGoalGate implements GoalGate {
      */
     private record GoalGateView(String goal, List<NodeView> nodes, List<DialogueView> dialogueTail) {
         static GoalGateView from(GoalEvidencePack pack, int maxChars) {
-            List<NodeView> nodes = pack.nodes().stream().map(node -> NodeView.from(node, maxChars)).toList();
+            List<GoalNodeSummary> facts = pack.nodes();
+            List<NodeView> nodes = new ArrayList<>(facts.size());
+            for (int i = 0, j = facts.size(); i < j; i++) {
+                nodes.add(NodeView.from(facts.get(i), ref(i), maxChars));
+            }
             List<DialogueView> tail = pack.dialogueTail().stream().map(turn -> DialogueView.from(turn, maxChars)).toList();
             return new GoalGateView(Objects.requireNonNull(clip(pack.goal(), maxChars)), nodes, tail);
         }
@@ -239,19 +281,20 @@ public final class DefaultGoalGate implements GoalGate {
      * @param writable  技能是否有写工具
      * @param delegated 是否为委派前置节点
      * @param result    节点结论；可空
+     * @param ref       结论的引用标记；没有结论时为 null
      * @param truncated 结论被截短时为 true；否则为 null
      * @param evidence  节点最近的成功调用摘要
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record NodeView(@Nullable String title, @Nullable String objective, String status, @Nullable String target,
                             boolean claimed, boolean writable, boolean delegated, @Nullable String result,
-                            @Nullable Boolean truncated, List<GoalNodeSummary.Call> evidence) {
+                            @Nullable String ref, @Nullable Boolean truncated, List<GoalNodeSummary.Call> evidence) {
 
-        static NodeView from(GoalNodeSummary node, int maxChars) {
+        static NodeView from(GoalNodeSummary node, String ref, int maxChars) {
             String clipped = clip(node.result(), maxChars);
             return new NodeView(node.title(), clip(node.objective(), maxChars), node.status(), node.target(),
-                node.claimed(), node.writable(), node.delegated(), clipped, truncatedFlag(node.result(), clipped),
-                node.evidence());
+                node.claimed(), node.writable(), node.delegated(), clipped, Objects.isNull(clipped) ? null : ref,
+                truncatedFlag(node.result(), clipped), node.evidence());
         }
     }
 
