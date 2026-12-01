@@ -24,10 +24,10 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * DefaultPromptAssembler：把当前节点现场组装成 ReAct 模型请求。
@@ -96,42 +96,63 @@ public class DefaultPromptAssembler implements PromptAssembler {
     }
 
     /**
-     * 将投影 record 序列化为带标签 JSON；超长丢低优先级整块，委派结果送达后清便签。
+     * 将投影 record 序列化为带标签 JSON；数据块合计超出预算时逐条省略最早的条目，委派结果送达后清便签。
      *
-     * <p>每块只序列化一次，丢块时从总长里减去；首块 {@code node_goal} 始终保留，即使它本身超长，
-     * 也不把提示词丢成空的。</p>
+     * <p>目标、手册、工具目录等固定说明不计入预算，始终保留；证据、上游结果、依赖产出、共享值、前情等数据块
+     * 合计不超过 {@code workspaceSliceMaxChars}。超出时从优先级最低的数据块开始，每次省略一条最早的条目，
+     * 每个数组至少保留最近一条，不丢整块。</p>
      *
      * @param request 组装入参
      * @return user 文本
      */
     private String projectUser(PromptAssembleRequest request) {
         int max = runtimeProperties.getReact().getWorkspaceSliceMaxChars();
-        List<ReactProjection.TaggedBlock> blocks = new ArrayList<>(projectionFactory.blocks(request));
+        List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
         List<String> rendered = new ArrayList<>(blocks.size());
-        int total = 0;
+        List<DataBlock> dataBlocks = new ArrayList<>();
+        List<Integer> dataSlots = new ArrayList<>();
+        int dataChars = 0;
         for (ReactProjection.TaggedBlock taggedBlock : blocks) {
-            String text = render(taggedBlock);
+            if (!taggedBlock.budgeted()) {
+                rendered.add(render(taggedBlock));
+                continue;
+            }
+
+            DataBlock dataBlock = new DataBlock(taggedBlock.tag(), taggedBlock.payload());
+            String text = dataBlock.render();
+            dataBlocks.add(dataBlock);
+            dataSlots.add(rendered.size());
             rendered.add(text);
-            total += text.length();
+            dataChars += text.length();
         }
 
-        // 超长时从队尾丢掉低优先级整块，避免半截 JSON
-        Deque<String> dropped = new ArrayDeque<>();
-        int beforeDrop = total;
-        while (rendered.size() > 1 && total > max) {
-            dropped.addFirst(blocks.getLast().tag());
-            total -= rendered.removeLast().length();
-            blocks.removeLast();
+        // 超出预算时从队尾（优先级最低）的数据块开始逐条省略，避免整块丢失
+        int beforeTrim = dataChars;
+        for (int i = dataBlocks.size() - 1; i >= 0 && dataChars > max; i--) {
+            DataBlock dataBlock = dataBlocks.get(i);
+            int slot = dataSlots.get(i);
+            while (dataChars > max && dataBlock.trimOldest()) {
+                String text = dataBlock.render();
+                dataChars += text.length() - rendered.get(slot).length();
+                rendered.set(slot, text);
+            }
         }
-        if (!dropped.isEmpty()) {
-            Trace.at(TraceStage.REACT, "prompt_blocks_dropped")
-                .kv("tags", List.copyOf(dropped))
-                .kv("total", beforeDrop)
+        if (dataChars != beforeTrim) {
+            Map<String, Integer> omitted = new LinkedHashMap<>();
+            for (DataBlock dataBlock : dataBlocks) {
+                if (dataBlock.omitted() > 0) {
+                    omitted.put(dataBlock.tag(), dataBlock.omitted());
+                }
+            }
+            Trace.at(TraceStage.REACT, "prompt_items_omitted")
+                .kv("omitted", omitted)
+                .kv("total", beforeTrim)
+                .kv("kept", dataChars)
                 .kv("max", max)
                 .warn();
         }
 
-        // 委派结果是一次性便签：确认进入最终提示词后才清，被丢弃时留到下一轮
+        // 委派结果是一次性便签：确认进入最终提示词后才清
         if (blocks.stream().anyMatch(block -> ReactProjectionFactory.DELEGATE_RESULT_TAG.equals(block.tag()))) {
             request.node().note(NodeNoteKey.DELEGATE_RESULT, null);
         }

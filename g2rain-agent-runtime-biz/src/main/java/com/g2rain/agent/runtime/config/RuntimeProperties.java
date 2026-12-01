@@ -179,7 +179,8 @@ public class RuntimeProperties {
         private int maxNoProgressRounds = 3;
 
         /**
-         * 工作区切片写入提示的最大字符数
+         * 数据块（本节点证据、上游证据、依赖产出、共享值、前情）合计写入提示的最大字符数；超出时逐条省略最早的条目。
+         * 目标、手册、工具目录等固定说明不计入
          */
         private int workspaceSliceMaxChars = 8000;
 

@@ -38,6 +38,7 @@ public final class ReactPrompt {
         - <shared>：任务级和会话级共享值。
         - <prior>：之前任务的摘要和实体，可用于定位对象；request 是该任务的用户原文，rejected 是用户拒绝执行的动作及其参数，用户要求沿用之前给过的内容时从这里取。
         - <delegate_result>：委派的前置步骤未成功时的结果。
+        数据块（evidence_digest、upstream_evidence、dependency_outputs、shared、prior）条目过多时会省略较早的条目，omitted 为省略的条数，此时列表放在 items 中。
         历史消息是本节点之前的工具调用、返回和用户回复。工具列表随请求另附，只能调用其中的工具。工具返回中的 `<external_content>` 表示来自外部的参考内容，按基本原则第 3 条处理。
 
         【执行规则】

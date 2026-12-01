@@ -36,7 +36,7 @@ import java.util.Optional;
 /**
  * 把节点现场收成结构化投影 record，供提示组装器序列化。
  *
- * <p>按固定优先级生成块，空块省略。超长值替换为 {@link ReactProjection.OmittedValue}。
+ * <p>按固定优先级生成块，空块省略，并标明是否计入数据预算。超长值替换为 {@link ReactProjection.OmittedValue}。
  * {@code delegate_result} 读出后会从节点便签清掉，避免下一轮重复投影。</p>
  *
  * @author alpha
@@ -98,30 +98,32 @@ public class ReactProjectionFactory {
      */
     public List<ReactProjection.TaggedBlock> blocks(PromptAssembleRequest request) {
         List<ReactProjection.TaggedBlock> blocks = new ArrayList<>();
-        add(blocks, "node_goal", nodeGoal(request));
-        add(blocks, "task_plan", taskPlan(request));
-        // 委派结果是一次性便签且体积很小，排在前面，提示词超长从队尾丢块时不会先被丢
-        add(blocks, DELEGATE_RESULT_TAG, delegateResult(request));
-        add(blocks, "input_schema", inputSchema(request));
-        add(blocks, "tool_catalog", ToolCatalogProjector.of(request.toolCallbacks(), request.contract()));
-        add(blocks, "capability_guide", capabilityGuide(request));
-        add(blocks, "evidence_digest", evidenceDigest(request));
-        add(blocks, "upstream_evidence", upstreamEvidence(request));
-        add(blocks, "output_schema", outputSchema(request));
-        add(blocks, "dependency_outputs", dependencyOutputs(request));
-        add(blocks, "shared", shared(request));
-        add(blocks, "prior", prior(request));
+        add(blocks, "node_goal", nodeGoal(request), false);
+        add(blocks, "task_plan", taskPlan(request), false);
+        // 委派结果是一次性便签且体积很小，不计入预算，始终送达
+        add(blocks, DELEGATE_RESULT_TAG, delegateResult(request), false);
+        add(blocks, "input_schema", inputSchema(request), false);
+        add(blocks, "tool_catalog", ToolCatalogProjector.of(request.toolCallbacks(), request.contract()), false);
+        add(blocks, "capability_guide", capabilityGuide(request), false);
+        add(blocks, "evidence_digest", evidenceDigest(request), true);
+        add(blocks, "upstream_evidence", upstreamEvidence(request), true);
+        add(blocks, "output_schema", outputSchema(request), false);
+        add(blocks, "dependency_outputs", dependencyOutputs(request), true);
+        add(blocks, "shared", shared(request), true);
+        add(blocks, "prior", prior(request), true);
         return blocks;
     }
 
     /**
      * 空载荷或空列表不入投影，避免给模型空标签块。
      *
-     * @param blocks  已收集的投影块
-     * @param tag     标签名
-     * @param payload 块内容；可空，空则跳过
+     * @param blocks   已收集的投影块
+     * @param tag      标签名
+     * @param payload  块内容；可空，空则跳过
+     * @param budgeted 是否计入数据预算
      */
-    private static void add(List<ReactProjection.TaggedBlock> blocks, String tag, @Nullable Object payload) {
+    private static void add(List<ReactProjection.TaggedBlock> blocks, String tag, @Nullable Object payload,
+                            boolean budgeted) {
         if (Objects.isNull(payload)) {
             return;
         }
@@ -130,7 +132,7 @@ public class ReactProjectionFactory {
             return;
         }
 
-        blocks.add(new ReactProjection.TaggedBlock(tag, payload));
+        blocks.add(new ReactProjection.TaggedBlock(tag, payload, budgeted));
     }
 
     /**

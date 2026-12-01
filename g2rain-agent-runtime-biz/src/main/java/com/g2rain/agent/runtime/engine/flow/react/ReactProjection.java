@@ -35,10 +35,12 @@ public final class ReactProjection {
     /**
      * 一块带标签的投影。
      *
-     * @param tag     投影块名称
-     * @param payload 将被 {@code JsonCodec} 序列化的 record / 列表
+     * @param tag      投影块名称
+     * @param payload  将被 {@code JsonCodec} 序列化的 record / 列表
+     * @param budgeted 是否计入数据预算：证据、上游结果、依赖产出、共享值、前情等随执行增长的数据计入；
+     *                 目标、手册、工具目录等固定说明不计入，始终保留
      */
-    public record TaggedBlock(String tag, Object payload) {
+    public record TaggedBlock(String tag, Object payload, boolean budgeted) {
 
     }
 

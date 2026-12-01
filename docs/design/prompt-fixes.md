@@ -70,6 +70,8 @@
 
 按块裁剪、`node_goal` 中手册单独设上限、history 按预算压缩，这几项属于策略调整，等你另外拍板。
 
+> 2026/12/1 更新：整块丢弃已改为按条省略。`TaggedBlock.budgeted` 标明是否计入预算：目标、手册、工具目录、能力用法、输入输出声明、任务步骤、委派结果不计入，始终保留；`evidence_digest`、`upstream_evidence`、`dependency_outputs`、`shared`、`prior` 合计不超过 `workspaceSliceMaxChars`。超出时从优先级最低的数据块开始逐条省略最早的条目（`DataBlock`），每个数组至少保留最近一条，有省略时带 `omitted` 条数；Trace 事件改为 `prompt_items_omitted`。下文 P10 用例相应改为 `DefaultPromptAssemblerBudgetTest`。
+
 ## 7. 另需你决定：`useContinuity` 从未被读取
 
 `TurnDecision` 有 `useContinuity` 字段，只有 `START_WITH_CONTEXT` 为 true，注释写的是“`START_FRESH`：全新 Task/计划，**不用前情**”。但这个字段在代码里没有任何地方读取：`DefaultTaskLifecycle.priorOf` 在每次开新任务时都会装入前情，所以 `START_FRESH` 的节点同样能看到 `<prior>` 块，也能用 `prior.` 取值、用 `PRIOR_TASK` 作为来源。
