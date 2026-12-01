@@ -14,6 +14,7 @@ import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.support.ArgsBrief;
+import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.common.json.JsonCodec;
@@ -152,6 +153,7 @@ public class ReactProjectionFactory {
             request.nodeId(),
             Strings.blankToNull(request.objective()),
             Strings.blankToNull(request.userGoal()),
+            RequestLocale.tag(),
             Strings.blankToNull(request.skillManual()),
             Objects.isNull(contract) ? null : contract.modeOrDefault(),
             request.targetClaimed() ? null : request.target(),

@@ -45,11 +45,11 @@ public final class ReactProjection {
     }
 
     /**
-     * {@code node_goal}：当前节点的标识、目标、技能手册和平台上下文摘要。
+     * {@code node_goal}：当前节点的标识、目标、回复语言、技能手册和平台上下文摘要。
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record NodeGoalView(String nodeId, @Nullable String objective, @Nullable String userGoal,
-                               @Nullable String skillManual, @Nullable ExecutionMode mode, @Nullable String target,
+                               String replyLanguage, @Nullable String skillManual, @Nullable ExecutionMode mode, @Nullable String target,
                                @Nullable String phaseHint, @Nullable String delegateCatalog,
                                @Nullable String profileText, @Nullable JsonNode platform) {
 
