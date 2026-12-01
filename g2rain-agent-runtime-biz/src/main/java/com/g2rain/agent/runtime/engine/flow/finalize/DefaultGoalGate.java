@@ -13,6 +13,7 @@ import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.event.StepEvents;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.GoalGatePrompt;
@@ -77,6 +78,11 @@ public final class DefaultGoalGate implements GoalGate {
      * 状态门面：读取各节点的证据头，供核验对照节点结论。
      */
     private final RuntimeStateFacade stateFacade;
+
+    /**
+     * 当前日期，写入 system 提示词。
+     */
+    private final PromptClock promptClock;
 
     /**
      * 呈现最终答复：未成功退回草稿 → 可直接采用的单节点结论 → 模型核验 → 拼接节点结论。
@@ -186,7 +192,7 @@ public final class DefaultGoalGate implements GoalGate {
     private @Nullable GoalGateAnswer verify(GoalEvidencePack pack, int maxChars, @Nullable String model) {
         GoalGateView view = GoalGateView.from(pack, maxChars);
         ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.GOAL_GATE, model,
-            ChatCompletionRequests.of().system(GoalGatePrompt.SYSTEM.formatted(RequestLocale.tag()))
+            ChatCompletionRequests.of().system(GoalGatePrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today()))
                 .user(GoalGatePrompt.USER.formatted(JSON.obj2str(view))).build()
         ));
         if (Objects.isNull(assistant) || Strings.isBlank(assistant.getContent())) {

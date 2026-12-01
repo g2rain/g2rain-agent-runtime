@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.event.StepEvents;
+import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.enums.MessageRole;
@@ -66,7 +67,7 @@ class DefaultGoalGateTruncationTest {
         RuntimeStateFacade stateFacade = mock(RuntimeStateFacade.class);
         when(stateFacade.evidenceOf(any(), any())).thenReturn(List.of());
 
-        DefaultGoalGate gate = new DefaultGoalGate(properties, gateway, stepEvents, stateFacade);
+        DefaultGoalGate gate = new DefaultGoalGate(properties, gateway, stepEvents, stateFacade, new PromptClock());
 
         TaskNode a = node("a", result);
         TaskNode b = node("b", "other");

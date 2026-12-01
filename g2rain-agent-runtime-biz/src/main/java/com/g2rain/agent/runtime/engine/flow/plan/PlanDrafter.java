@@ -15,6 +15,7 @@ import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.support.FailureCategory;
+import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.PlanPrompt;
 import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
@@ -66,6 +67,11 @@ public class PlanDrafter {
      */
     private final CapabilityCatalog capabilityCatalog;
 
+    /**
+     * 当前日期，写入 system 提示词。
+     */
+    private final PromptClock promptClock;
+
 
     /**
      * 调模型按用户目标与候选技能排出步骤；解析/校验失败返回 {@code null}。
@@ -104,7 +110,7 @@ public class PlanDrafter {
             ));
 
             ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.PLAN, ctx.getRequest().getModel(),
-                ChatCompletionRequests.of().system(PlanPrompt.SYSTEM).user(PlanPrompt.USER.formatted(userPrompt)).build()
+                ChatCompletionRequests.of().system(PlanPrompt.SYSTEM.formatted(promptClock.today())).user(PlanPrompt.USER.formatted(userPrompt)).build()
             ));
             if (Objects.isNull(assistant)) {
                 return null;

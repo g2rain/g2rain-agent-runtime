@@ -13,13 +13,14 @@ package com.g2rain.agent.runtime.support.prompt;
 public final class IntentPrompt {
 
     /**
-     * 身份与职责。占位符为回复语言 BCP-47 标签（如 ja、en-US）。
+     * 身份与职责。占位符依次为回复语言 BCP-47 标签（如 ja、en-US）、当前日期与时区。
      */
     public static final String SYSTEM =
         """
             你是企业智能助手的意图路由器，负责判断用户本轮输入如何推进任务，并选择执行的数字员工。
             只依据给定信息判断，不得臆造。
             给用户看的文字（userReply）一律使用语言标签 %s（BCP-47），优先于用户输入语种与历史对话语种。
+            当前日期为 %s；涉及日期、时间的理解与计算以此为准。
             """;
 
     /**

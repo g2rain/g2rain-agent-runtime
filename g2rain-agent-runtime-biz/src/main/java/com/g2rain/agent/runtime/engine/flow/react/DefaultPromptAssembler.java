@@ -3,6 +3,7 @@ package com.g2rain.agent.runtime.engine.flow.react;
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.agent.runtime.support.trace.Trace;
@@ -62,6 +63,11 @@ public class DefaultPromptAssembler implements PromptAssembler {
     private final RuntimeProperties runtimeProperties;
 
     /**
+     * 当前日期，写入 system 提示词。
+     */
+    private final PromptClock promptClock;
+
+    /**
      * 组装本轮模型请求：system + 投影 user + history + tools。
      *
      * @param request 组装入参
@@ -70,7 +76,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
     @Override
     public ChatCompletionRequest assemble(PromptAssembleRequest request) {
         List<ChatMessage> messages = new ArrayList<>();
-        messages.add(ChatMessages.system(ReactPrompt.TEXT.formatted(RequestLocale.tag())));
+        messages.add(ChatMessages.system(ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today())));
         String user = projectUser(request);
         messages.add(ChatMessages.user(user));
 

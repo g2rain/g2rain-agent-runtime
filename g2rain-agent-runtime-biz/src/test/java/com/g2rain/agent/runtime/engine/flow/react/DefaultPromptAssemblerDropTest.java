@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
+import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,7 @@ class DefaultPromptAssemblerDropTest {
             ));
             RuntimeProperties properties = new RuntimeProperties();
             properties.getReact().setWorkspaceSliceMaxChars(60);
-            DefaultPromptAssembler assembler = new DefaultPromptAssembler(factory, properties);
+            DefaultPromptAssembler assembler = new DefaultPromptAssembler(factory, properties, new PromptClock());
             NodeScope node = mock(NodeScope.class);
             when(node.nodeId()).thenReturn("n1");
             PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),

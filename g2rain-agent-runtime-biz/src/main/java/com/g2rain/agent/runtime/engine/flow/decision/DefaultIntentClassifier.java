@@ -5,6 +5,7 @@ import com.g2rain.agent.runtime.domain.decision.IntentResult;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.support.FailureCategory;
+import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.IntentPrompt;
 import com.g2rain.agent.runtime.support.RequestLocale;
@@ -51,6 +52,11 @@ public final class DefaultIntentClassifier implements IntentClassifier {
     private final ModelGateway modelGateway;
 
     /**
+     * 当前日期，写入 system 提示词。
+     */
+    private final PromptClock promptClock;
+
+    /**
      * 完成一次意图分类。
      *
      * <p>按“渲染提示词、调用模型、提取 JSON、反序列化、候选校验”的顺序处理；模型无响应、
@@ -67,7 +73,7 @@ public final class DefaultIntentClassifier implements IntentClassifier {
             );
 
             ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.INTENT, request.model(),
-                ChatCompletionRequests.of().system(IntentPrompt.SYSTEM.formatted(RequestLocale.tag())).user(user).build()
+                ChatCompletionRequests.of().system(IntentPrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today())).user(user).build()
             ));
 
             String content = Objects.isNull(assistant) ? null : assistant.getContent();

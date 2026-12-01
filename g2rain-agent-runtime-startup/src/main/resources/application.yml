@@ -60,6 +60,7 @@ g2rain:
         max-rounds: 32
         max-no-progress-rounds: 3
         workspace-slice-max-chars: 8000
+        upstream-item-max-chars: 1500
         value-summary-max-chars: 256
         observation-error-max-chars: 2048
         observation-max-chars: 8000

@@ -14,12 +14,13 @@ package com.g2rain.agent.runtime.support.prompt;
 public final class PlanPrompt {
 
     /**
-     * 身份与职责。
+     * 身份与职责。占位符为当前日期与时区。
      */
     public static final String SYSTEM =
         """
             你是数字员工的任务规划器，负责在给定的候选技能范围内，把用户目标拆成可调度的业务节点并建立依赖关系。
             只依据给定信息规划，不得臆造。
+            当前日期为 %s；涉及日期、时间的理解与计算以此为准。
             """;
 
     /**
@@ -54,6 +55,7 @@ public final class PlanPrompt {
             - 普通的推理和判断。
             - 数据整理、格式转换等非独立业务动作。
             在完整覆盖目标的前提下，生成最少的必要节点。
+            只为用户目标中明确要求的写操作生成节点；不得自行补充用户没有要求的写操作。
 
             【节点字段】
             - nodeId：图内唯一。

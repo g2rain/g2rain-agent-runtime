@@ -310,7 +310,7 @@ public class ReactProjectionFactory {
             return null;
         }
 
-        int max = runtimeProperties.getReact().getWorkspaceSliceMaxChars();
+        int max = runtimeProperties.getReact().getUpstreamItemMaxChars();
         return request.upstream().stream()
             .map(item -> new ReactProjection.UpstreamEvidenceView(item.nodeId(), item.evidenceId(), item.tool(),
                 item.key(), item.path(), clip(item.value(), max)))

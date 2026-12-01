@@ -184,6 +184,11 @@ public class RuntimeProperties {
         private int workspaceSliceMaxChars = 8000;
 
         /**
+         * 上游证据单条写入提示的最大字符数；超出改占位，模型按 evidenceId 用 builtin_evidence_get 取全文
+         */
+        private int upstreamItemMaxChars = 1500;
+
+        /**
          * 投影块内单值超过此字符数则改摘要，不截半截 JSON
          */
         private int valueSummaryMaxChars = 256;

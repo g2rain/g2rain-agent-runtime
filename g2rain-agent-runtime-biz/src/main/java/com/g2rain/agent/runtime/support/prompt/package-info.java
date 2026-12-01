@@ -9,7 +9,7 @@
  * 调模型入口（system → user）：
  *
  * 1. 意图分类
- *    system: IntentPrompt.SYSTEM（填入 RequestLocale.tag()）
+ *    system: IntentPrompt.SYSTEM（填入 RequestLocale.tag()、PromptClock.today()）
  *    user:   IntentPrompt.USER（填入场景、IntentRequest JSON、用户原文）
  *
  * 2. 技能候选筛选
@@ -17,15 +17,15 @@
  *    user:   SkillCandidatePrompt.USER（填入 DefaultPlanner.SkillCandidateView JSON）
  *
  * 3. 任务规划
- *    system: PlanPrompt.SYSTEM
+ *    system: PlanPrompt.SYSTEM（填入 PromptClock.today()）
  *    user:   PlanPrompt.USER（填入 DefaultPlanner.PlanView JSON）
  *
  * 4. ReAct 节点执行
- *    system: ReactPrompt.TEXT（填入 RequestLocale.tag()）
+ *    system: ReactPrompt.TEXT（填入 RequestLocale.tag()、PromptClock.today()）
  *    user:   带标签的 JSON 块（+ history + tools[]）
  *
  * 5. 最终答复整理
- *    system: GoalGatePrompt.SYSTEM（填入 RequestLocale.tag()）
+ *    system: GoalGatePrompt.SYSTEM（填入 RequestLocale.tag()、PromptClock.today()）
  *    user:   GoalGatePrompt.USER（填入 DefaultGoalGate.GoalGateView JSON）
  * </pre>
  *
