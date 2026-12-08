@@ -38,6 +38,7 @@ import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
+import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
@@ -84,6 +85,11 @@ public class DefaultReActLoop implements ReActLoop {
     private static final String FINISH_TOOL_CALLS = "tool_calls";
 
     /**
+     * 上下文过长后压缩重试。
+     */
+    private static final String EVENT_OVERFLOW_RETRY = "context_overflow_retry";
+
+    /**
      * 运行时配置：最大轮次、无进展上限、是否自动完成等。
      */
     private final RuntimeProperties runtimeProperties;
@@ -124,6 +130,11 @@ public class DefaultReActLoop implements ReActLoop {
     private final NodeFinisher nodeFinisher;
 
     /**
+     * 调用模型前编辑节点历史，超预算时旧轮次换成存根。
+     */
+    private final HistoryCompactor historyCompactor;
+
+    /**
      * 跑节点内循环直至控流退出、停滞超限或轮次用尽。
      *
      * @param context 循环上下文（帧、节点、可变历史、工具表）
@@ -162,22 +173,48 @@ public class DefaultReActLoop implements ReActLoop {
 
             // 本轮可见工具：没有被拦下待确认的写调用时不给审批工具，免得模型抢先申请
             List<ToolCallback> offered = offered(toolCallbacks, context.scope());
-            ChatCompletionRequest request = promptAssembler.assemble(new PromptAssembleRequest(
+            PromptAssembleRequest draft = new PromptAssembleRequest(
                 history, offered, context.scope(), context.nodeId(), context.dependsOn(),
                 context.skillManual(), context.node().getObjective(), userGoalOf(context),
                 delegateCatalogOf(context, offered), context.frame().profileText(), platform,
                 context.contract(), Strings.blankToNull(context.node().getTarget()), context.node().isTargetClaimed(),
                 upstream
-            ));
-
-            Trace.at(TraceStage.REACT, "round")
-                .kv("round", round)
-                .kv("maxRounds", maxRounds)
-                .kv("historySize", history.size())
-                .kv("toolCount", offered.size())
-                .info();
-
-            ChatCompletionResponse response = modelGateway.chat(ModelUse.REACT, context.frame().model(), request);
+            );
+            PromptBudget budget = promptAssembler.measure(draft);
+            // 固定部分已经占满窗口时，历史只留最近一轮
+            boolean exhausted = promptAssembler.exhausted(draft);
+            int historyBudget = Objects.isNull(budget) ? Integer.MAX_VALUE : budget.history();
+            // 同一轮内超窗口只重试一次，用局部变量控制，不递归
+            boolean overflowRetried = false;
+            ChatCompletionResponse response;
+            while (true) {
+                int keep = overflowRetried || exhausted
+                    ? 1 : runtimeProperties.getReact().getHistoryKeepRounds();
+                applyCompacted(history, historyCompactor.compact(
+                    history, historyBudget, keep, context.scope().evidence()));
+                ChatCompletionRequest request = overflowRetried && Objects.nonNull(budget)
+                    ? promptAssembler.assemble(draft, halved(budget.data()))
+                    : promptAssembler.assemble(draft);
+                if (!overflowRetried) {
+                    Trace.at(TraceStage.REACT, "round")
+                        .kv("round", round)
+                        .kv("maxRounds", maxRounds)
+                        .kv("historySize", history.size())
+                        .kv("toolCount", offered.size())
+                        .info();
+                }
+                try {
+                    response = modelGateway.chat(ModelUse.REACT, context.frame().model(), request);
+                    break;
+                } catch (BusinessException ex) {
+                    if (overflowRetried
+                        || !Objects.equals(ex.getErrorCode(), RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code())) {
+                        throw ex;
+                    }
+                    overflowRetried = true;
+                    Trace.at(TraceStage.REACT, EVENT_OVERFLOW_RETRY).warn();
+                }
+            }
             context.scope().spend(tokensOf(response));
             ChatMessage assistant = OpenAiChatClientConverter.firstMessage(response);
 
@@ -306,6 +343,30 @@ public class DefaultReActLoop implements ReActLoop {
         Trace.at(TraceStage.REACT, "exited").kv("status", NodeStatus.FAILED).kv("reason", ExitReason.MAX_ROUNDS).error();
         return new ReActLoopResult(NodeStatus.FAILED, RuntimeMessage.NODE_ROUNDS_EXHAUSTED.text("step", titleOf(context.node())),
             null, null, RuntimeErrorCode.NODE_ROUNDS_EXHAUSTED.code());
+    }
+
+    /**
+     * 用编辑后的新列表换掉循环里的历史。编辑器没有改入参；这里替换的是本循环自己的列表。
+     *
+     * @param history   循环内历史
+     * @param compacted 编辑结果；未编辑或为空时不动
+     */
+    private static void applyCompacted(List<ChatMessage> history, @Nullable List<ChatMessage> compacted) {
+        if (Objects.isNull(compacted) || compacted == history) {
+            return;
+        }
+        history.clear();
+        history.addAll(compacted);
+    }
+
+    /**
+     * 数据预算减半，且不小于 0。
+     *
+     * @param dataBudget 原数据块预算
+     * @return 减半后的预算
+     */
+    private static int halved(int dataBudget) {
+        return Math.clamp(dataBudget / 2, 0, Math.max(dataBudget, 0));
     }
 
     /**

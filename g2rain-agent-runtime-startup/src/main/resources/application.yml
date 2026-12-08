@@ -67,8 +67,12 @@ g2rain:
       react:
         max-rounds: 32
         max-no-progress-rounds: 3
-        workspace-slice-max-chars: 8000
-        upstream-item-max-chars: 1500
+        budget-ratio:
+          data: 3
+          history: 5
+          output: 2
+        history-keep-rounds: 2
+        upstream-item-max-tokens: 400
         value-summary-max-chars: 256
         observation-error-max-chars: 2048
         observation-max-tokens: 2000

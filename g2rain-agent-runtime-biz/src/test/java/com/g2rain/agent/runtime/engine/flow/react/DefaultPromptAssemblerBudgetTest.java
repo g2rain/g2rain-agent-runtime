@@ -7,6 +7,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.support.PromptClock;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.schema.ChatMessage;
@@ -38,7 +39,7 @@ class DefaultPromptAssemblerBudgetTest {
     /** 固定说明再长也不计入预算，数据块在预算内时原样保留。 */
     @Test
     void fixedBlocks_notBudgeted() {
-        String user = assemble(200, List.of(
+        String user = assemble(false, List.of(
             new ReactProjection.TaggedBlock("node_goal", Map.of("manual", "m".repeat(1000)), false),
             new ReactProjection.TaggedBlock("prior", Map.of("tasks", List.of("t1", "t2")), true)
         ));
@@ -57,7 +58,7 @@ class DefaultPromptAssemblerBudgetTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            String user = assemble(60, List.of(
+            String user = assemble(true, List.of(
                 new ReactProjection.TaggedBlock("prior",
                     Map.of("tasks", List.of("a".repeat(30), "b".repeat(30), "c".repeat(10))), true)
             ));
@@ -74,7 +75,7 @@ class DefaultPromptAssemblerBudgetTest {
     /** 数组块超出预算：省略后改写为 omitted + items，最近一条保留。 */
     @Test
     void arrayBlock_wrapsItems() {
-        String user = assemble(50, List.of(
+        String user = assemble(true, List.of(
             new ReactProjection.TaggedBlock("evidence_digest", List.of("x".repeat(40), "y".repeat(5)), true)
         ));
 
@@ -84,19 +85,30 @@ class DefaultPromptAssemblerBudgetTest {
     /** 每个数组都只剩一条时不再省略，块不丢失。 */
     @Test
     void lastItem_neverDropped() {
-        String user = assemble(10, List.of(
+        String user = assemble(true, List.of(
             new ReactProjection.TaggedBlock("prior", Map.of("tasks", List.of("z".repeat(50))), true)
         ));
 
         assertThat(user).contains("z".repeat(50));
     }
 
-    private static String assemble(int max, List<ReactProjection.TaggedBlock> blocks) {
+    /**
+     * @param tight  窗口只留 1 个 token，数据块预算为 0，每个数组裁到最近一条
+     * @param blocks 投影块
+     * @return user 文本
+     */
+    private static String assemble(boolean tight, List<ReactProjection.TaggedBlock> blocks) {
         ReactProjectionFactory factory = mock(ReactProjectionFactory.class);
         when(factory.blocks(any())).thenReturn(blocks);
         RuntimeProperties properties = new RuntimeProperties();
-        properties.getReact().setWorkspaceSliceMaxChars(max);
-        DefaultPromptAssembler assembler = new DefaultPromptAssembler(factory, properties, new PromptClock());
+        properties.getCapacity().setEstimateMargin(0);
+        if (tight) {
+            properties.getCapacity().setContextWindowTokens(1);
+            properties.getCapacity().setReservedOutputTokens(1);
+        }
+        TokenMeter tokenMeter = new TokenMeter(properties);
+        DefaultPromptAssembler assembler = new DefaultPromptAssembler(factory, properties, new PromptClock(),
+            tokenMeter, new PromptBudgeter(properties));
         NodeScope node = mock(NodeScope.class);
         when(node.nodeId()).thenReturn("n1");
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),

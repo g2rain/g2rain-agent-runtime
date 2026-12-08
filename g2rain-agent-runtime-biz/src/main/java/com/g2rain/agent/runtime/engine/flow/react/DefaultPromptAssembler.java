@@ -4,6 +4,7 @@ package com.g2rain.agent.runtime.engine.flow.react;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
 import com.g2rain.agent.runtime.support.PromptClock;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.agent.runtime.support.trace.Trace;
@@ -53,12 +54,27 @@ public class DefaultPromptAssembler implements PromptAssembler {
     private static final String EMPTY_OBJ_SCHEMA = "{\"type\":\"object\",\"properties\":{}}";
 
     /**
+     * 固定部分已经占满窗口。
+     */
+    private static final String EVENT_BUDGET_EXHAUSTED = "budget_exhausted";
+
+    /**
+     * 轨迹：固定部分 token。
+     */
+    private static final String FIXED = "fixed";
+
+    /**
+     * 轨迹：上下文窗口。
+     */
+    private static final String WINDOW = "window";
+
+    /**
      * 投影块工厂。
      */
     private final ReactProjectionFactory projectionFactory;
 
     /**
-     * 运行时配置（投影总长度）。
+     * 运行时配置：窗口和预算比例。
      */
     private final RuntimeProperties runtimeProperties;
 
@@ -68,50 +84,143 @@ public class DefaultPromptAssembler implements PromptAssembler {
     private final PromptClock promptClock;
 
     /**
-     * 组装本轮模型请求：system + 投影 user + history + tools。
+     * token 估算：固定部分和数据块都按它计数。
+     */
+    private final TokenMeter tokenMeter;
+
+    /**
+     * 按固定部分算出数据块和输出预算。
+     */
+    private final PromptBudgeter promptBudgeter;
+
+    /**
+     * 组装本轮模型请求：先算固定部分和预算，再按数据块预算裁剪，输出不超过预算。
      *
      * @param request 组装入参
      * @return 聊天补全请求
      */
     @Override
     public ChatCompletionRequest assemble(PromptAssembleRequest request) {
+        Prepared prepared = prepare(request, true);
+        return finish(request, prepared, prepared.budget().data());
+    }
+
+    /**
+     * 用调用方给的数据块预算组装。超窗口重试时数据预算已经减半。
+     *
+     * @param request    组装入参
+     * @param dataBudget 数据块 token 预算
+     * @return 聊天补全请求
+     */
+    @Override
+    public ChatCompletionRequest assemble(PromptAssembleRequest request, int dataBudget) {
+        return finish(request, prepare(request, true), dataBudget);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public PromptBudget measure(PromptAssembleRequest request) {
+        return prepare(request, false).budget();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean exhausted(PromptAssembleRequest request) {
+        return prepare(request, false).rest() <= 0;
+    }
+
+    /**
+     * 投影一次，计固定部分，算出预算。需要记轨迹时，固定部分占满窗口就写 {@code budget_exhausted}。
+     *
+     * @param request        组装入参
+     * @param traceExhausted 占满窗口时是否记轨迹
+     * @return 系统提示、投影块、工具定义和预算
+     */
+    private Prepared prepare(PromptAssembleRequest request, boolean traceExhausted) {
+        String system = ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today());
+        List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
+        List<ChatTool> tools = toChatTools(request.toolCallbacks());
+        int fixed = fixedTokens(system, blocks, tools);
+        PromptBudget budget = promptBudgeter.budget(fixed);
+        int rest = promptBudgeter.rest(fixed);
+        if (traceExhausted && rest <= 0) {
+            Trace.at(TraceStage.REACT, EVENT_BUDGET_EXHAUSTED)
+                .kv(FIXED, fixed)
+                .kv(WINDOW, runtimeProperties.getCapacity().getContextWindowTokens())
+                .warn();
+        }
+        return new Prepared(system, blocks, tools, budget, rest);
+    }
+
+    /**
+     * 固定部分：系统提示、非预算块、工具定义 JSON。拼成一段再计一次 token。
+     *
+     * @param system 系统提示
+     * @param blocks 投影块
+     * @param tools  工具定义
+     * @return 固定部分 token
+     */
+    private int fixedTokens(String system, List<ReactProjection.TaggedBlock> blocks, List<ChatTool> tools) {
+        StringBuilder text = new StringBuilder(system);
+        for (ReactProjection.TaggedBlock block : blocks) {
+            if (!block.budgeted()) {
+                text.append(render(block));
+            }
+        }
+        text.append(JSON.obj2str(tools));
+        return tokenMeter.count(text.toString());
+    }
+
+    /**
+     * 拼上用户投影和历史。输出预算只用来扣窗口，不写进请求。
+     *
+     * @param request    组装入参
+     * @param prepared   已算好的固定部分和预算
+     * @param dataBudget 数据块 token 预算
+     * @return 聊天补全请求
+     */
+    private ChatCompletionRequest finish(PromptAssembleRequest request, Prepared prepared, int dataBudget) {
         List<ChatMessage> messages = new ArrayList<>();
-        messages.add(ChatMessages.system(ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today())));
-        String user = projectUser(request);
+        messages.add(ChatMessages.system(prepared.system()));
+        String user = projectUser(request, prepared.blocks(), dataBudget);
         messages.add(ChatMessages.user(user));
 
         if (Collections.isNotEmpty(request.historyMessages())) {
             messages.addAll(request.historyMessages());
         }
 
-        List<ChatTool> chatTools = toChatTools(request.toolCallbacks());
         log.debug("[PromptAssembler] assemble nodeId={} historySize={} toolCount={} userChars={}",
             request.nodeId(),
             request.historyMessages().size(),
-            chatTools.size(),
+            prepared.tools().size(),
             user.length()
         );
 
-        return ChatCompletionRequests.of().messages(messages).tools(chatTools).build();
+        return ChatCompletionRequests.of().messages(messages).tools(prepared.tools()).build();
     }
 
     /**
-     * 将投影 record 序列化为带标签 JSON；数据块合计超出预算时逐条省略最早的条目，委派结果送达后清便签。
+     * 将投影 record 序列化为带标签 JSON；数据块合计超出 token 预算时逐条省略最早的条目，委派结果送达后清便签。
      *
      * <p>目标、手册、工具目录等固定说明不计入预算，始终保留；证据、上游结果、依赖产出、共享值、前情等数据块
-     * 合计不超过 {@code workspaceSliceMaxChars}。超出时从优先级最低的数据块开始，每次省略一条最早的条目，
+     * 按 token 合计不超过数据块预算。超出时从优先级最低的数据块开始，每次省略一条最早的条目，
      * 每个数组至少保留最近一条，不丢整块。</p>
      *
-     * @param request 组装入参
+     * @param request    组装入参
+     * @param blocks     投影块
+     * @param dataBudget 数据块 token 预算
      * @return user 文本
      */
-    private String projectUser(PromptAssembleRequest request) {
-        int max = runtimeProperties.getReact().getWorkspaceSliceMaxChars();
-        List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
+    private String projectUser(PromptAssembleRequest request, List<ReactProjection.TaggedBlock> blocks, int dataBudget) {
+        int max = Math.max(0, dataBudget);
         List<String> rendered = new ArrayList<>(blocks.size());
         List<DataBlock> dataBlocks = new ArrayList<>();
         List<Integer> dataSlots = new ArrayList<>();
-        int dataChars = 0;
+        int dataTokens = 0;
         for (ReactProjection.TaggedBlock taggedBlock : blocks) {
             if (!taggedBlock.budgeted()) {
                 rendered.add(render(taggedBlock));
@@ -120,26 +229,27 @@ public class DefaultPromptAssembler implements PromptAssembler {
 
             DataBlock dataBlock = new DataBlock(taggedBlock.tag(), taggedBlock.payload(),
                 runtimeProperties.getReact().getOmittedRefsMax(),
-                ReactProjectionFactory.PRIOR_TAG.equals(taggedBlock.tag()));
+                ReactProjectionFactory.PRIOR_TAG.equals(taggedBlock.tag()), tokenMeter);
             String text = dataBlock.render();
             dataBlocks.add(dataBlock);
             dataSlots.add(rendered.size());
             rendered.add(text);
-            dataChars += text.length();
+            dataTokens += dataBlock.tokens();
         }
 
         // 超出预算时从队尾（优先级最低）的数据块开始逐条省略，避免整块丢失
-        int beforeTrim = dataChars;
-        for (int i = dataBlocks.size() - 1; i >= 0 && dataChars > max; i--) {
+        int beforeTrim = dataTokens;
+        for (int i = dataBlocks.size() - 1; i >= 0 && dataTokens > max; i--) {
             DataBlock dataBlock = dataBlocks.get(i);
             int slot = dataSlots.get(i);
-            while (dataChars > max && dataBlock.trimOldest()) {
+            while (dataTokens > max && dataBlock.trimOldest()) {
                 String text = dataBlock.render();
-                dataChars += text.length() - rendered.get(slot).length();
+                int next = dataBlock.tokens();
+                dataTokens += next - tokenMeter.count(rendered.get(slot));
                 rendered.set(slot, text);
             }
         }
-        if (dataChars != beforeTrim) {
+        if (dataTokens != beforeTrim) {
             Map<String, Integer> omitted = new LinkedHashMap<>();
             for (DataBlock dataBlock : dataBlocks) {
                 if (dataBlock.omitted() > 0) {
@@ -149,7 +259,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
             Trace.at(TraceStage.REACT, "prompt_items_omitted")
                 .kv("omitted", omitted)
                 .kv("total", beforeTrim)
-                .kv("kept", dataChars)
+                .kv("kept", dataTokens)
                 .kv("max", max)
                 .warn();
         }
@@ -159,6 +269,19 @@ public class DefaultPromptAssembler implements PromptAssembler {
             request.node().note(NodeNoteKey.DELEGATE_RESULT, null);
         }
         return String.join("", rendered);
+    }
+
+    /**
+     * 一次组装里算好的固定部分和预算。
+     *
+     * @param system  系统提示
+     * @param blocks  投影块
+     * @param tools   工具定义
+     * @param budget  三份预算
+     * @param rest    扣掉输出后剩余的 token
+     */
+    private record Prepared(String system, List<ReactProjection.TaggedBlock> blocks, List<ChatTool> tools,
+                            PromptBudget budget, int rest) {
     }
 
     /**

@@ -64,7 +64,8 @@ class DefaultReActLoopStallTest {
         when(stepEvents.start(any(), any(), any(), any())).thenReturn("step");
 
         DefaultReActLoop loop = new DefaultReActLoop(properties, modelGateway, mock(ToolInvoker.class),
-            mock(RuntimeStateFacade.class), promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class));
+            mock(RuntimeStateFacade.class), promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class),
+            mock(HistoryCompactor.class));
 
         TaskNode node = new TaskNode();
         node.setNodeId("n1");

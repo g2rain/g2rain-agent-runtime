@@ -49,6 +49,8 @@ class DefaultModelGatewayClassifyTest {
             .isEqualTo(RuntimeErrorCode.MODEL_CONFIG.code());
         assertThat(exchange(400, "invalid_request_error", "bad_request", 2, 1))
             .isEqualTo(RuntimeErrorCode.MODEL_PARAM.code());
+        assertThat(exchange(400, "invalid_request_error", NexusErrorCode.UPSTREAM_CONTEXT_OVERFLOW.code(), 2, 1))
+            .isEqualTo(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code());
         assertThat(exchange(409, "conflict", "conflict", 2, 1))
             .isEqualTo(RuntimeErrorCode.MODEL_PARAM.code());
         assertThat(exchange(413, "payload_too_large", "too_large", 2, 1))

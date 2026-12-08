@@ -90,6 +90,8 @@ public enum ModelHint {
     EVIDENCE_READ("model.evidence.read", "完整数据可用 builtin_evidence_read 按 path 分页读取"),
     EVIDENCE_READ_MARK("model.evidence.read_mark", "已读取 {evidenceId} 的 {path}[{offset}..{end})，需要时重新读取"),
     EVIDENCE_READ_WHOLE("model.evidence.read_whole", "整份"),
+    HISTORY_TEXT_OMITTED("model.history.text_omitted", "（较早的说明文字已省略）"),
+    HISTORY_CALL_OMITTED("model.history.call_omitted", "较早调用 {tool} 的结果已省略"),
     PRIOR_OMITTED("model.prior.omitted", "较早任务的数据，需要时重新查询"),
     BRIEF_TRUNCATED("model.brief.truncated", "…"),
     NEXT_DELEGATE("model.next.delegate", "skillKey 只能取可委派的技能：{skills}；没有合适的技能时调用 builtin_node_fail 说明原因"),

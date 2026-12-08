@@ -46,8 +46,10 @@ class ReactProjectionFactoryPriorTest {
 
         PhaseHint phaseHint = mock(PhaseHint.class);
         when(phaseHint.hint(any(), any(), any(), anyBoolean())).thenReturn(null);
-        ReactProjectionFactory factory = new ReactProjectionFactory(phaseHint, new RuntimeProperties(),
-            mock(RuntimeStateFacade.class), new CapabilityCatalog(List.of()));
+        RuntimeProperties properties = new RuntimeProperties();
+        ReactProjectionFactory factory = new ReactProjectionFactory(phaseHint, properties,
+            mock(RuntimeStateFacade.class), new CapabilityCatalog(List.of()),
+            new com.g2rain.agent.runtime.support.token.TokenMeter(properties));
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),
             null, null, null, null, null, null, null, null, false, List.of());
 

@@ -197,7 +197,30 @@ public class RuntimeProperties {
     }
 
     /**
-     * 节点内循环：轮次、无进展、工作区切片与开关。
+     * 数据块、节点历史、输出三份 token 预算的比例。三项之和为 0 或任一项为负时启动失败。
+     */
+    @Getter
+    @Setter
+    public static class BudgetRatio {
+
+        /**
+         * 数据块份额，缺省 3。
+         */
+        private int data = 3;
+
+        /**
+         * 节点历史份额，缺省 5。
+         */
+        private int history = 5;
+
+        /**
+         * 输出份额，缺省 2。
+         */
+        private int output = 2;
+    }
+
+    /**
+     * 节点内循环：轮次、无进展、token 预算与开关。
      */
     @Getter
     @Setter
@@ -214,15 +237,19 @@ public class RuntimeProperties {
         private int maxNoProgressRounds = 3;
 
         /**
-         * 数据块（本节点证据、上游证据、依赖产出、共享值、前情）合计写入提示的最大字符数；超出时逐条省略最早的条目。
-         * 目标、手册、工具目录等固定说明不计入
+         * 数据块、节点历史、输出三份 token 预算的比例。
          */
-        private int workspaceSliceMaxChars = 8000;
+        private final BudgetRatio budgetRatio = new BudgetRatio();
 
         /**
-         * 上游证据单条写入提示的最大字符数；超出改占位，模型按 evidenceId 用 builtin_evidence_read 取全文
+         * 历史编辑时从末尾保留的轮数，这些轮次的工具结果和说明文字不动。
          */
-        private int upstreamItemMaxChars = 1500;
+        private int historyKeepRounds = 2;
+
+        /**
+         * 上游证据单条写入提示的 token 上限；超出后按预览字符预算保结构裁剪。
+         */
+        private int upstreamItemMaxTokens = 400;
 
         /**
          * 投影块内单值超过此字符数则改摘要，不截半截 JSON

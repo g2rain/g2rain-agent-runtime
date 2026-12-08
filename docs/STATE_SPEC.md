@@ -422,6 +422,18 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 
 用户确认执行待批写操作、确认核实结果时，回应单独成一轮，排在派发结果与之后的模型调用之前。
 
+**数据块 token 预算**：证据、上游结果、依赖产出、共享值、前情按 token 计入数据块预算。固定部分（系统提示、目标、手册、工具定义等）先占用窗口，剩余再按 `budget-ratio`（缺省数据块:节点历史:输出 = 3:5:2）分配；输出只从窗口中扣出空间，不下发 `max_tokens`，且不少于 `reserved-output-tokens`。固定部分已占满窗口时记 Trace `budget_exhausted`，数据块每个数组仍至少留一条，历史只留最近一轮。
+
+#### 节点历史编辑
+
+超预算时从旧轮次处理，最近 `history-keep-rounds`（缺省 2）轮保持原样。一轮是一条 assistant 消息和紧跟其后的 tool 消息，整组一起处理。
+
+1. 旧轮次的工具结果换成存根：业务工具为 `{"evidenceId","brief","stub":true}`，`brief` 取证据头的 `resultBrief`；回读结果换成读取说明，已经是读取说明的保持原样；其它调用写成「较早调用 {tool} 的结果已省略」。每次调用模型前编辑，重建出的历史不单独压缩。
+2. 仍超预算，则旧轮次 assistant 的说明文字换成「（较早的说明文字已省略）」，工具调用保留。
+3. 仍超则保持现状，不再拆最近的轮次。只有一轮且超预算时原样返回。
+
+实际发生编辑时记 Trace `history_compacted`（`rounds`、`before`、`after`）。模型返回上下文过长（`MODEL_CONTEXT_OVERFLOW`）时，以只留最近 1 轮、数据预算减半重新组装，重试一次，并记 Trace `context_overflow_retry`。
+
 | 保留便签键（NodeNoteKey） | 含义 |
 |---|---|
 | `awaiting` | 发起节点正在等待的前置节点 ID |

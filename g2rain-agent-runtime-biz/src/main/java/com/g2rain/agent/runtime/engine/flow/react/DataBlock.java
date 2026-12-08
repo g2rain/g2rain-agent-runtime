@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.engine.flow.react;
 
 import com.g2rain.agent.runtime.enums.ModelHint;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
@@ -16,7 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 计入预算的数据块：超出预算时从最早的条目开始逐条省略，并记下省略条数。
+ * 计入预算的数据块：超出 token 预算时从最早的条目开始逐条省略，并记下省略条数。
  *
  * <p>块内容为数组时在数组上省略；为对象时按字段顺序在其数组字段上省略。每个数组至少保留最近一条。
  * 有省略时，数组块改写为 {@code {"omitted":N,"items":[...]}}，对象块加 {@code omitted} 字段。
@@ -83,6 +84,11 @@ final class DataBlock {
     private final boolean prior;
 
     /**
+     * 按渲染后的文本计 token。
+     */
+    private final TokenMeter tokenMeter;
+
+    /**
      * 被省略条目的证据 id，按出现顺序去重。
      */
     private final Set<String> omittedRefs = new LinkedHashSet<>();
@@ -92,12 +98,14 @@ final class DataBlock {
      * @param payload        投影 record 或列表
      * @param omittedRefsMax 证据 id 上限
      * @param prior          是否为前情块
+     * @param tokenMeter     token 估算
      */
-    DataBlock(String tag, Object payload, int omittedRefsMax, boolean prior) {
+    DataBlock(String tag, Object payload, int omittedRefsMax, boolean prior, TokenMeter tokenMeter) {
         this.tag = tag;
         this.body = JSON.obj2node(payload);
         this.omittedRefsMax = omittedRefsMax;
         this.prior = prior;
+        this.tokenMeter = tokenMeter;
     }
 
     /**
@@ -112,6 +120,15 @@ final class DataBlock {
      */
     int omitted() {
         return omitted;
+    }
+
+    /**
+     * 当前渲染结果的 token 数。裁剪循环用它代替字符长度。
+     *
+     * @return 带余量的 token 数
+     */
+    int tokens() {
+        return tokenMeter.count(render());
     }
 
     /**

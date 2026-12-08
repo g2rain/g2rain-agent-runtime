@@ -14,8 +14,10 @@ import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.support.ArgsBrief;
+import com.g2rain.agent.runtime.support.JsonClip;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -83,17 +85,25 @@ public class ReactProjectionFactory {
     private final CapabilityCatalog capabilityCatalog;
 
     /**
+     * 上游证据单条是否超过 token 上限。
+     */
+    private final TokenMeter tokenMeter;
+
+    /**
      * @param phaseHint          当前节点的执行提示
      * @param runtimeProperties  投影阈值
      * @param runtimeStateFacade 依赖 outputs
      * @param capabilityCatalog  能力说明目录
+     * @param tokenMeter         token 估算
      */
     public ReactProjectionFactory(PhaseHint phaseHint, RuntimeProperties runtimeProperties,
-                                  RuntimeStateFacade runtimeStateFacade, CapabilityCatalog capabilityCatalog) {
+                                  RuntimeStateFacade runtimeStateFacade, CapabilityCatalog capabilityCatalog,
+                                  TokenMeter tokenMeter) {
         this.phaseHint = phaseHint;
         this.runtimeProperties = runtimeProperties;
         this.runtimeStateFacade = runtimeStateFacade;
         this.capabilityCatalog = capabilityCatalog;
+        this.tokenMeter = tokenMeter;
     }
 
     /**
@@ -309,7 +319,7 @@ public class ReactProjectionFactory {
     }
 
     /**
-     * 组装 {@code upstream_evidence}：上游节点查询结果原文；超长改占位，可按 evidenceId 再取。
+     * 组装 {@code upstream_evidence}：上游节点查询结果原文；超过 token 上限时按预览字符预算保结构裁剪。
      *
      * @param request 组装入参
      * @return 上游结果列表；没有时为 {@code null}
@@ -319,11 +329,27 @@ public class ReactProjectionFactory {
             return null;
         }
 
-        int max = runtimeProperties.getReact().getUpstreamItemMaxChars();
         return request.upstream().stream()
             .map(item -> new ReactProjection.UpstreamEvidenceView(item.nodeId(), item.evidenceId(), item.tool(),
-                item.key(), item.path(), clip(item.value(), max)))
+                item.key(), item.path(), clipUpstream(item.value())))
             .toList();
+    }
+
+    /**
+     * 上游证据单条：token 未超上限时原样返回；超了再用预览字符预算保结构裁剪。
+     *
+     * @param value 原值；可空
+     * @return JSON 节点
+     */
+    private JsonNode clipUpstream(@Nullable Object value) {
+        JsonNode node = JSON.obj2node(value);
+        if (Objects.isNull(node) || node.isNull()) {
+            return JsonNodeFactory.instance.objectNode();
+        }
+        if (tokenMeter.count(node) <= runtimeProperties.getReact().getUpstreamItemMaxTokens()) {
+            return node;
+        }
+        return JSON.str2node(JsonClip.of(node, runtimeProperties.getReact().getPreviewMaxChars()));
     }
 
     /**

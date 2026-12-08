@@ -123,7 +123,7 @@ public enum RuntimeErrorCode implements ErrorCode {
     MODEL_AUTH("agent_runtime.40101", ErrorKind.UNAUTHENTICATED, "{0:message}"),
 
     /**
-     * 请求内容或参数不符合模型要求（上游其余 4xx，如 context_length_exceeded）。
+     * 请求内容或参数不符合模型要求（上游其余 4xx）。
      */
     MODEL_PARAM("agent_runtime.40033", ErrorKind.INVALID_ARGUMENT, "{0:message}"),
 
@@ -131,6 +131,11 @@ public enum RuntimeErrorCode implements ErrorCode {
      * 模型未配置或未启用（model-nexus 平台错误，如 404 资源不存在）。
      */
     MODEL_CONFIG("agent_runtime.40034", ErrorKind.INVALID_ARGUMENT, "{0:message}"),
+
+    /**
+     * 本次输入超过了模型的上下文长度。
+     */
+    MODEL_CONTEXT_OVERFLOW("agent_runtime.40035", ErrorKind.INVALID_ARGUMENT, "本次输入超过了模型的上下文长度"),
 
     /**
      * 模型限流（上游 429）。

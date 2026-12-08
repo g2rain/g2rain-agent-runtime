@@ -70,7 +70,7 @@
 
 按块裁剪、`node_goal` 中手册单独设上限、history 按预算压缩，这几项属于策略调整，等你另外拍板。
 
-> 2026/12/1 更新：整块丢弃已改为按条省略。`TaggedBlock.budgeted` 标明是否计入预算：目标、手册、工具目录、能力用法、输入输出声明、任务步骤、委派结果不计入，始终保留；`evidence_digest`、`upstream_evidence`、`dependency_outputs`、`shared`、`prior` 合计不超过 `workspaceSliceMaxChars`。超出时从优先级最低的数据块开始逐条省略最早的条目（`DataBlock`），每个数组至少保留最近一条，有省略时带 `omitted` 条数；Trace 事件改为 `prompt_items_omitted`。下文 P10 用例相应改为 `DefaultPromptAssemblerBudgetTest`。
+> 2026/12/1 更新：整块丢弃已改为按条省略。`TaggedBlock.budgeted` 标明是否计入预算：目标、手册、工具目录、能力用法、输入输出声明、任务步骤、委派结果不计入，始终保留；`evidence_digest`、`upstream_evidence`、`dependency_outputs`、`shared`、`prior` 按 token 计入数据块预算（与节点历史、输出缺省 3:5:2）。超出时从优先级最低的数据块开始逐条省略最早的条目（`DataBlock`），每个数组至少保留最近一条，有省略时带 `omitted` 条数；Trace 事件改为 `prompt_items_omitted`。下文 P10 用例相应改为 `DefaultPromptAssemblerBudgetTest`。
 
 ## 7. 另需你决定：`useContinuity` 从未被读取
 

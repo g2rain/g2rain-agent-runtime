@@ -88,7 +88,7 @@ class DefaultReActLoopArgumentsTest {
         when(stepEvents.start(any(), any(), any(), any())).thenReturn("step");
 
         DefaultReActLoop loop = new DefaultReActLoop(properties, modelGateway, toolInvoker, stateFacade,
-            promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class));
+            promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class), mock(HistoryCompactor.class));
 
         ArgSpec secret = new ArgSpec();
         secret.setSensitive(true);

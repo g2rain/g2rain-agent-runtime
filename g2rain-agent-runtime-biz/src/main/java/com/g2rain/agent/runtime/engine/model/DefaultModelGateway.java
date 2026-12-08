@@ -290,7 +290,14 @@ public class DefaultModelGateway implements ModelGateway {
             case RATE_LIMITED -> RuntimeErrorCode.MODEL_RATE_LIMIT;
             case TIMEOUT -> RuntimeErrorCode.MODEL_TIMEOUT;
             case NOT_FOUND, FAILED_PRECONDITION, UNIMPLEMENTED -> RuntimeErrorCode.MODEL_CONFIG;
-            case INVALID_ARGUMENT, CONFLICT, PAYLOAD_TOO_LARGE -> RuntimeErrorCode.MODEL_PARAM;
+            case INVALID_ARGUMENT -> {
+                // 上下文过长单独映射，其余 4xx 仍是参数问题
+                if (Objects.equals(code, NexusErrorCode.UPSTREAM_CONTEXT_OVERFLOW.code())) {
+                    yield RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW;
+                }
+                yield RuntimeErrorCode.MODEL_PARAM;
+            }
+            case CONFLICT, PAYLOAD_TOO_LARGE -> RuntimeErrorCode.MODEL_PARAM;
             // runtime 不取消模型调用，出现即视为依赖异常
             case CANCELLED -> RuntimeErrorCode.DEPENDENCY_UNAVAILABLE;
             case INTERNAL -> {
