@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.domain.tool.Outcome;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.state.repo.BlockRepository;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
@@ -84,7 +85,7 @@ class DefaultToolInvokerCapabilityTest {
         ToolEvents toolEvents = mock(ToolEvents.class);
         when(toolEvents.started(any())).thenReturn("step");
         DefaultToolInvoker invoker = new DefaultToolInvoker(List.of(), toolEvents, new RuntimeProperties(),
-            mock(BlockRepository.class));
+            mock(BlockRepository.class), new TokenMeter(new RuntimeProperties()));
 
         return invoker.invoke(new ToolInvokeRequest(context, callback, "{}"));
     }

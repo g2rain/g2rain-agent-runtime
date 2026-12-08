@@ -229,7 +229,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | sources 中的值 | 匹配条件 |
 |---|---|
 | `USER` | 当前缺参追问断点（`MISSING_INPUT`）的 `expectedFields` 包含该参数；或最近对话中某条用户消息（归一化、去空白、小写后）包含该值（值长度 ≥ 2）；值首尾为英文字母或数字时，命中处前后不能紧挨英文字母或数字（「2012」中不认「12」），原文空白处视为边界 |
-| `EVIDENCE` | 值与本节点或任一上游节点（沿依赖边追溯，含委派）某条成功证据的抽取内容中的某个值完全相等；参数配置了 `entity` 时，改为值等于这些证据中该类型实体的标识。`builtin_evidence_get` 与来源核验都按此节点/上游范围校验；越界的 evidenceId 会被拒绝 |
+| `EVIDENCE` | 值与本节点或任一上游节点（沿依赖边追溯，含委派）某条成功证据的抽取内容中的某个值完全相等；参数配置了 `entity` 时，改为值等于这些证据中该类型实体的标识。`builtin_evidence_read` 与来源核验都按此节点/上游范围校验；越界的 evidenceId 会被拒绝 |
 | `NODE_OUTPUT` / `SHARED` / `SESSION` | 以参数路径为键，在对应数据中查到相同的值 |
 | `PRIOR_TASK` | 值等于任务前情中某个实体的 id（实体来自查询或保存结果中配置了 `entity` 的抽取项）；参数配置了 `entity` 时还要求类型一致；配置了 `from: prior.*` 时按该路径比对 |
 | `PLATFORM` / `CONTRACT` | 不会匹配（这两类来源只能通过 `from`/`const` 产生） |
@@ -511,7 +511,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | `builtin_node_delegate` | `skillKey`、`objective?` | 委派一个只读技能作为前置节点（见第 15 节）。没有可委派技能或已到委派层级上限时不提供 |
 | `builtin_output_set` | `key`、`value`、`sourceType`、`sourceRef`、`sourcePath?` | 写一条产出。`sourceType` 不能是 `MODEL`；来源为 `EVIDENCE` 时 `sourceRef` 填 evidenceId、`sourcePath` 填报文路径，值必须与报文中的值相等。产出无人使用（无节点依赖本节点，且契约产出均非必填、不共享、不沉淀实体）时不提供 |
 | `builtin_state_set` | `key`、`value` | 写节点私有便签；不能写保留键 |
-| `builtin_evidence_get` | `evidenceId` | 读取本节点或上游节点证据的原始报文（任意状态）；越界拒绝 |
+| `builtin_evidence_read` | `evidenceId`、`path?`、`offset?`、`limit?` | 读取本节点或上游节点证据（任意状态）。`path` 用点号与下标，留空为整份；目标是数组时按 `offset`、`limit` 分页。路径不存在、下标越界或 evidenceId 越界时拒绝 |
 | `builtin_session_info` | — | 返回会话 ID、节点 ID、节点状态 |
 | `builtin_env_current_datetime` | — | 当前时间 |
 | `builtin_env_generate_uuid` | `length?` | 生成 UUID |

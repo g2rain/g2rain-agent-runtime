@@ -3,6 +3,7 @@ package com.g2rain.agent.runtime.engine.model;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.event.StepEvents;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.model.nexus.dto.EmbeddingsRequest;
 import com.g2rain.model.nexus.enums.NexusErrorCode;
@@ -81,7 +82,8 @@ class DefaultModelGatewayClassifyTest {
                 .body("{\"error\":{\"message\":\"m\",\"type\":\"" + type + "\",\"code\":\"" + code + "\"}}"));
         RuntimeProperties properties = new RuntimeProperties();
         properties.getModel().setMaxRetries(maxRetries);
-        DefaultModelGateway gateway = new DefaultModelGateway(builder.build(), properties, mock(StepEvents.class));
+        DefaultModelGateway gateway = new DefaultModelGateway(builder.build(), properties, mock(StepEvents.class),
+            new TokenMeter(properties));
         BusinessException ex = org.assertj.core.api.Assertions.catchThrowableOfType(
             BusinessException.class, () -> gateway.embed(new EmbeddingsRequest()));
         server.verify();

@@ -15,6 +15,7 @@ import com.g2rain.agent.runtime.dto.ToolCallRecordDto;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
 import com.g2rain.agent.runtime.engine.store.StateStore;
+import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.ArgsBrief;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
@@ -380,7 +381,18 @@ public class EvidenceFlow {
      * @return 裁剪后文本；空白入参原样返回
      */
     private @Nullable String clipBrief(@Nullable String text) {
-        return RuntimeUtils.clip(text, properties.getReact().getBriefMaxChars());
+        int max = properties.getReact().getBriefMaxChars();
+        if (Objects.isNull(text) || max <= 0 || text.length() <= max) {
+            return text;
+        }
+
+        // 截短后补上统一标记，证据 id 在原文开头，仍留在保留的前缀里
+        String mark = ModelHint.BRIEF_TRUNCATED.text();
+        int keep = max - mark.length();
+        if (keep <= 0) {
+            return mark;
+        }
+        return text.substring(0, keep) + mark;
     }
 
     /**

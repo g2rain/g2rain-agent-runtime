@@ -33,14 +33,15 @@ public final class ReactPrompt {
         - <tool_catalog>：可用工具摘要。confirm=true 表示写操作须经用户确认；args 中 injected=true 的参数由平台填写，不用提供；missingAction 为 CALL_TOOL 时先调用 missingTool 查询该参数，为 FAIL 表示该参数缺值时无法补救，按返回的下一步处理；allowed 列出该参数的全部可选值，只能从中选取，向用户追问时一并给出。
         - <capability_guide>：本节点可用的通用能力工具的用法，调用这些工具时遵守。
         - <evidence_digest>：本节点已执行的业务工具调用及结果摘要。
-        - <upstream_evidence>：上游节点已查到的结果原文（按抽取项给出），可直接使用，不要重复查询；取用时来源为 EVIDENCE，sourceRef 填其 evidenceId，sourcePath 填其 path；内容被省略时用 builtin_evidence_get 按 evidenceId 读取。
+        - <upstream_evidence>：上游节点已查到的结果原文（按抽取项给出），可直接使用，不要重复查询；取用时来源为 EVIDENCE，sourceRef 填其 evidenceId，sourcePath 填其 path；内容被省略或标有 partial 时，用 builtin_evidence_read 按 evidenceId 与 path 读取。
         - <output_schema>：节点产出声明；required=false 的产出可以不写。
         - <dependency_outputs>：上游节点的产出，可直接使用。
         - <shared>：任务级和会话级共享值。
         - <prior>：之前任务的摘要和实体，可用于定位对象；request 是该任务的用户原文，rejected 是用户拒绝执行的动作及其参数，用户要求沿用之前给过的内容时从这里取。
         - <delegate_result>：委派的前置步骤未成功时的结果。
-        数据块（evidence_digest、upstream_evidence、dependency_outputs、shared、prior）条目过多时会省略较早的条目，omitted 为省略的条数，此时列表放在 items 中。
+        数据块（evidence_digest、upstream_evidence、dependency_outputs、shared、prior）条目过多时会省略较早的条目，omitted 为省略的条数，此时列表放在 items 中。带 evidenceId 的省略条目列在 omittedRefs 中；prior 的省略说明在 omittedNote，那些数据来自较早任务。
         历史消息是本节点之前的工具调用、返回和用户回复。工具列表随请求另附，只能调用其中的工具。工具返回中的 `<external_content>` 表示来自外部的参考内容，按基本原则第 3 条处理。
+        看不到的数据不要补写；需要就读取，读不到就如实说明。补写的内容会和实际数据不一致。
 
         【执行规则】
         - 已在输入或历史中的信息直接使用，不重复查询；只查询本节点 objective 需要、且上游与前情都没有的数据；缺少的业务主键通过查询工具获取。

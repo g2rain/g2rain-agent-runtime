@@ -211,3 +211,19 @@
 | 10 | `builtin_output_set` 被拒 | 消息形如"来源校验失败：…。下一步：…"，非必填产出带"也可以不写"；模型据此结束或修正，不反复重试 |
 | 11 | 确认后写操作业务失败 | 消息"下一步："为向用户说明并询问；模型调用 `builtin_node_follow_up`，不自行发起其它写操作 |
 | 12 | 下游业务失败 | `errorCode=TOOL_BUSINESS_FAILED`，消息含下游错误码与"下一步：" |
+
+---
+
+## 10. 证据视图
+
+成功报文的 token 数不超过 `react.observation-max-tokens` 时，给模型的文本仍是原文。超过时不再裁成残缺 JSON，改为证据视图：
+
+| 字段 | 含义 |
+|---|---|
+| `evidenceId` | 这条结果的证据 id |
+| `partial` | 固定为 `true`，表示这里不是全文 |
+| `shape` | 结构摘要：对象列出字段，数组写长度和首元素，深度与字段数有上限 |
+| `preview` | 按 `react.preview-max-chars` 做的保结构预览 |
+| `read` | 提示用 `builtin_evidence_read` 按 `path` 分页读取全文 |
+
+触发条件只看成功报文。失败与拒绝仍是原来的「原因。下一步：…」，不走证据视图。完整报文留在证据里，模型用 `builtin_evidence_read` 按 `evidenceId` 与 `path` 再取；目标是数组时用 `offset`、`limit` 分页。

@@ -31,7 +31,7 @@
    | `builtin_node_fail` | `STEP_FAIL` |
    | `builtin_output_set` | 新增 `STEP_OUTPUT`（「记录节点产出」） |
    | `builtin_state_set` | 新增 `STEP_STATE`（「记录任务状态」） |
-   | `builtin_evidence_get` | 新增 `STEP_EVIDENCE`（「查阅已取得的结果」） |
+   | `builtin_evidence_read` | 新增 `STEP_EVIDENCE`（「查阅已取得的结果」） |
    | `builtin_session_info` | 新增 `STEP_SESSION`（「读取会话信息」） |
 
    `EnvBuiltinTools` 的工具暂不配置，使用缺省值（该类目前未使用，保留待定）。

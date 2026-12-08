@@ -5,6 +5,7 @@ import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.event.StepEvents;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceEvent;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
@@ -21,6 +22,7 @@ import com.g2rain.model.nexus.enums.NexusErrorCode;
 import com.g2rain.model.nexus.schema.ChatCompletionChoice;
 import com.g2rain.model.nexus.schema.ChatCompletionUsage;
 import com.g2rain.model.nexus.schema.ChatMessage;
+import com.g2rain.model.nexus.schema.ChatTool;
 import com.g2rain.model.nexus.schema.ChatToolCall;
 import com.g2rain.model.nexus.vo.ChatCompletionResponse;
 import com.g2rain.model.nexus.vo.EmbeddingsResponse;
@@ -82,6 +84,11 @@ public class DefaultModelGateway implements ModelGateway {
     private static final String MESSAGE = "message";
 
     /**
+     * 步骤数据与 Trace 中的估算输入 token 字段名。
+     */
+    private static final String ESTIMATED_INPUT_TOKENS = "estimatedInputTokens";
+
+    /**
      * 指向模型服务的 RestClient（已配 baseUrl 等）。
      */
     private final RestClient modelRestClient;
@@ -97,10 +104,16 @@ public class DefaultModelGateway implements ModelGateway {
     private final StepEvents stepEvents;
 
     /**
+     * token 估算；发请求前给整段请求计数。
+     */
+    private final TokenMeter tokenMeter;
+
+    /**
      * 调用聊天补全接口，并输出 {@code [Trace][MODEL]} 调用轨迹。
      *
      * <p>每次调用输出一行摘要；命中异常判定（空响应、输出被截断、调用异常）时以 WARN 输出，
-     * 并按 {@link Trace#modelPayload()} 决定是否追加完整请求与响应。</p>
+     * 并按 {@link Trace#modelPayload()} 决定是否追加完整请求与响应。
+     * 摘要与步骤数据都带估算输入 token，与实际 {@code promptTokens} 放在一起。</p>
      *
      * @param use     调用用途
      * @param model   本轮选用的模型名；为空时由模型服务按默认路由
@@ -116,12 +129,14 @@ public class DefaultModelGateway implements ModelGateway {
         if (Strings.isNotBlank(model)) {
             request.setModel(model.trim());
         }
+        // 发请求前估算整个请求（消息 + 工具定义），成功后与实际用量写在同一处
+        int estimatedInputTokens = estimatedInputOf(request);
         try {
             // POST /v1/chat/completions
             var rsp = exchange("/v1/chat/completions", request, ChatCompletionResponse.class);
-            traceCall(use, request, rsp, elapsedMs(start));
+            traceCall(use, request, rsp, elapsedMs(start), estimatedInputTokens);
             stepEvents.recordModel(rsp.getModel());
-            stepEvents.done(stepId, null, usageOf(use, rsp));
+            stepEvents.done(stepId, null, usageOf(use, rsp, estimatedInputTokens));
             return rsp;
         } catch (RuntimeException ex) {
             traceFailure(use, request, ex, elapsedMs(start));
@@ -131,18 +146,22 @@ public class DefaultModelGateway implements ModelGateway {
     }
 
     /**
-     * 模型步骤的排查信息：用途、实际模型与 token 明细；只入库，不下发。
+     * 模型步骤的排查信息：用途、实际模型、估算输入 token 与实际 token 明细；只入库，不下发。
      *
-     * @param use      调用用途
-     * @param response 模型响应
+     * @param use                  调用用途
+     * @param response             模型响应
+     * @param estimatedInputTokens 发请求前估算的输入 token
      * @return 排查信息
      */
-    private static Map<String, Object> usageOf(ModelUse use, ChatCompletionResponse response) {
+    private static Map<String, Object> usageOf(ModelUse use, ChatCompletionResponse response,
+                                               int estimatedInputTokens) {
         Map<String, Object> extra = new LinkedHashMap<>();
         extra.put("use", use.name());
         if (Strings.isNotBlank(response.getModel())) {
             extra.put("model", response.getModel());
         }
+        // 估算值与实际用量放在同一条步骤数据里
+        extra.put(ESTIMATED_INPUT_TOKENS, estimatedInputTokens);
         ChatCompletionUsage usage = response.getUsage();
         if (Objects.nonNull(usage)) {
             Optional.ofNullable(usage.getPromptTokens()).ifPresent(v -> extra.put("promptTokens", v));
@@ -150,6 +169,27 @@ public class DefaultModelGateway implements ModelGateway {
             Optional.ofNullable(usage.getTotalTokens()).ifPresent(v -> extra.put("totalTokens", v));
         }
         return extra;
+    }
+
+    /**
+     * 估算整个聊天请求的输入 token：消息的正文与工具参数，加上工具定义的紧凑 JSON。
+     *
+     * @param request 聊天补全请求
+     * @return 带余量的估算输入 token
+     */
+    private int estimatedInputOf(ChatCompletionRequest request) {
+        int tokens = 0;
+        // 消息只计正文和工具参数
+        List<ChatMessage> messages = request.getMessages();
+        if (Objects.nonNull(messages)) {
+            tokens += tokenMeter.count(messages);
+        }
+        // 工具定义按紧凑 JSON 计；未声明工具时不加
+        List<ChatTool> tools = request.getTools();
+        if (Collections.isNotEmpty(tools)) {
+            tokens += tokenMeter.count(JSON.obj2str(tools));
+        }
+        return tokens;
     }
 
     /**
@@ -315,13 +355,14 @@ public class DefaultModelGateway implements ModelGateway {
     /**
      * 输出一次成功调用的摘要；异常时追加完整内容。
      *
-     * @param use        调用用途
-     * @param request    请求
-     * @param response   响应
-     * @param durationMs 耗时
+     * @param use                  调用用途
+     * @param request              请求
+     * @param response             响应
+     * @param durationMs           耗时
+     * @param estimatedInputTokens 发请求前估算的输入 token
      */
     private static void traceCall(ModelUse use, ChatCompletionRequest request, ChatCompletionResponse response,
-                                  long durationMs) {
+                                  long durationMs, int estimatedInputTokens) {
         if (!Trace.enabled(TraceStage.MODEL)) {
             return;
         }
@@ -338,6 +379,7 @@ public class DefaultModelGateway implements ModelGateway {
             .kv("use", use)
             .kv("model", response.getModel())
             .kv("durationMs", durationMs)
+            .kv(ESTIMATED_INPUT_TOKENS, estimatedInputTokens)
             .kv("promptTokens", Objects.isNull(usage) ? null : usage.getPromptTokens())
             .kv("completionTokens", Objects.isNull(usage) ? null : usage.getCompletionTokens())
             .kv("finishReason", Objects.isNull(choice) ? null : choice.getFinishReason())

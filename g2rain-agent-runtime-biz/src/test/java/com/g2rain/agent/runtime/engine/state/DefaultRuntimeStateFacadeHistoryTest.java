@@ -21,6 +21,7 @@ import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.support.ArgsBrief;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.json.JsonCodecFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,7 +65,7 @@ class DefaultRuntimeStateFacadeHistoryTest {
         facade = new DefaultRuntimeStateFacade(mock(TurnSessionHydrate.class), mock(TurnFlushPlan.class),
             mock(EvidenceFlow.class), mock(StateStore.class), mock(RuntimeStatePersistence.class),
             mock(ConversationRepository.class), calls, mock(PayloadRepository.class), mock(EntityExtractor.class),
-            mock(PlatformCatalog.class), new RuntimeProperties());
+            mock(PlatformCatalog.class), new RuntimeProperties(), new TokenMeter(new RuntimeProperties()));
     }
 
     /** A1：长字段完整，敏感字段为 ***。 */

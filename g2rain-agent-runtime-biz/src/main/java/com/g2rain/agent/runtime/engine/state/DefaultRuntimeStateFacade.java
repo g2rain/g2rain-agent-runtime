@@ -33,6 +33,7 @@ import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.support.ArgsBrief;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.trace.Trace;
@@ -132,6 +133,11 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
      * 运行时配置：无证据动作的条数与说明上限。
      */
     private final RuntimeProperties properties;
+
+    /**
+     * token 估算：历史里的成功报文按 token 决定给原文还是证据视图。
+     */
+    private final TokenMeter tokenMeter;
 
     /**
      * 从热态或冷存储装载会话，并登记当前请求的用户消息。
@@ -454,7 +460,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
         }
         return NodeHistory.build(current, tools, evidenceId -> Strings.isBlank(taskId)
             ? NullNode.getInstance()
-            : payload(current.turn(), taskId, evidenceId), properties.getReact().getObservationMaxChars(), callArgs);
+            : payload(current.turn(), taskId, evidenceId), tokenMeter, properties.getReact(), callArgs);
     }
 
     /**

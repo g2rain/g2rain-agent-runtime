@@ -58,6 +58,11 @@ public class ReactProjectionFactory {
     public static final String DELEGATE_RESULT_TAG = "delegate_result";
 
     /**
+     * 前情块标签。
+     */
+    public static final String PRIOR_TAG = "prior";
+
+    /**
      * 当前节点的执行提示。
      */
     private final PhaseHint phaseHint;
@@ -111,7 +116,7 @@ public class ReactProjectionFactory {
         add(blocks, "output_schema", outputSchema(request), false);
         add(blocks, "dependency_outputs", dependencyOutputs(request), true);
         add(blocks, "shared", shared(request), true);
-        add(blocks, "prior", prior(request), true);
+        add(blocks, PRIOR_TAG, prior(request), true);
         return blocks;
     }
 

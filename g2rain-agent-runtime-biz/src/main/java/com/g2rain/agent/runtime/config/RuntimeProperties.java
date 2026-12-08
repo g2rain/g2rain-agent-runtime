@@ -28,6 +28,11 @@ public class RuntimeProperties {
     private final Model model = new Model();
 
     /**
+     * 模型容量：上下文窗口、预留输出与估算余量
+     */
+    private final Capacity capacity = new Capacity();
+
+    /**
      * MCP Registry 客户端
      */
     private final Mcp mcp = new Mcp();
@@ -98,6 +103,36 @@ public class RuntimeProperties {
          * 最大重试次数
          */
         private int maxRetries = 2;
+    }
+
+    /**
+     * 模型容量：上下文窗口与输出预留。所有模型共用这一组数，供 token 预算和调用前估算使用。
+     */
+    @Getter
+    @Setter
+    public static class Capacity {
+
+        /**
+         * 上下文窗口的 token 数。
+         *
+         * <p>所有模型共用，按在用的最小模型取（宁小勿大）。nexus 纳管后改为优先读模型容量，读不到再回落到本项。
+         */
+        private int contextWindowTokens = 32000;
+
+        /**
+         * 预留给模型输出的最小 token 数。
+         *
+         * <p>从上下文窗口里先扣掉这部分，避免输入把输出空间挤满。
+         */
+        private int reservedOutputTokens = 4000;
+
+        /**
+         * token 估算余量。
+         *
+         * <p>分词结果相对实际上送的 token 可能偏少。计数时按 {@code ceil(估算值 × (1 + estimateMargin))} 放大，
+         * 缺省 {@code 0.1} 即在估算值上再留一成。
+         */
+        private double estimateMargin = 0.1;
     }
 
     /**
@@ -185,7 +220,7 @@ public class RuntimeProperties {
         private int workspaceSliceMaxChars = 8000;
 
         /**
-         * 上游证据单条写入提示的最大字符数；超出改占位，模型按 evidenceId 用 builtin_evidence_get 取全文
+         * 上游证据单条写入提示的最大字符数；超出改占位，模型按 evidenceId 用 builtin_evidence_read 取全文
          */
         private int upstreamItemMaxChars = 1500;
 
@@ -200,9 +235,39 @@ public class RuntimeProperties {
         private int observationErrorMaxChars = 2048;
 
         /**
-         * 工具成功结果给模型的字符上限；超出时保结构裁剪（先截长文本，再折叠容器），完整报文仍留在证据中
+         * 工具成功结果原样给模型的 token 上限；超出时改为证据视图，完整报文仍留在证据中
          */
-        private int observationMaxChars = 8000;
+        private int observationMaxTokens = 2000;
+
+        /**
+         * 证据视图里结构摘要的展开层数
+         */
+        private int shapeMaxDepth = 3;
+
+        /**
+         * 结构摘要里单个对象最多列出的字段数
+         */
+        private int shapeMaxFields = 30;
+
+        /**
+         * 证据视图预览的字符预算
+         */
+        private int previewMaxChars = 2000;
+
+        /**
+         * 回读数组时缺省的每页条数
+         */
+        private int evidenceReadPageSize = 20;
+
+        /**
+         * 回读数组时每页条数上限
+         */
+        private int evidenceReadMaxRows = 100;
+
+        /**
+         * 数据块省略条目里列出的证据 id 上限
+         */
+        private int omittedRefsMax = 20;
 
         /**
          * 工具摘要上限：流式 resultBrief、EvidenceHead.argsBrief / resultBrief（字符）

@@ -176,7 +176,7 @@
 <rect x="111" y="1854" width="7" height="143" rx="3" fill="#8D6BB0" stroke="#8D6BB0" stroke-width="1"/>
 <text x="132.0" y="1892" font-family="Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#8D6BB0">ControlBuiltinTools / NodeBuiltinTools</text>
 <text x="132.0" y="1926" font-family="Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#596C84">followUp / approval / finish / fail / delegate</text>
-<text x="132.0" y="1958" font-family="Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#596C84">outputSet / stateSet / evidenceGet</text>
+<text x="132.0" y="1958" font-family="Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#596C84">outputSet / stateSet / evidenceRead</text>
 <text x="132.0" y="1990" font-family="Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#596C84">delegate 插入同一任务图中的 Skill 前置节点</text>
 <rect x="930" y="1853" width="700" height="130" rx="16" fill="#FFFFFF" stroke="#CCD8E7" stroke-width="2"/>
 <rect x="931" y="1854" width="7" height="128" rx="3" fill="#8D6BB0" stroke="#8D6BB0" stroke-width="1"/>

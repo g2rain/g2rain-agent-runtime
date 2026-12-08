@@ -13,9 +13,10 @@ import com.g2rain.agent.runtime.dto.ToolBlockRecordDto;
 import com.g2rain.agent.runtime.engine.state.repo.BlockRepository;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.support.ArgsBrief;
-import com.g2rain.agent.runtime.support.JsonClip;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
@@ -103,7 +104,7 @@ public class DefaultToolInvoker implements ToolInvoker {
     private final ToolEvents toolEvents;
 
     /**
-     * 运行时配置：成功结果给模型的字符上限。
+     * 运行时配置：成功结果给模型的 token 上限。
      */
     private final RuntimeProperties runtimeProperties;
 
@@ -111,6 +112,11 @@ public class DefaultToolInvoker implements ToolInvoker {
      * 业务工具拦截记录仓储。
      */
     private final BlockRepository blockRepository;
+
+    /**
+     * 判断成功报文是否超限。
+     */
+    private final TokenMeter tokenMeter;
 
     /**
      * 创建工具调用编排器。
@@ -122,14 +128,17 @@ public class DefaultToolInvoker implements ToolInvoker {
      * @param toolEvents        工具开始提示发布器
      * @param runtimeProperties 运行时配置
      * @param blockRepository   拦截记录仓储
+     * @param tokenMeter        成功报文的 token 估算
      */
     public DefaultToolInvoker(List<ToolInterceptor> interceptors, ToolEvents toolEvents,
-                              RuntimeProperties runtimeProperties, BlockRepository blockRepository) {
+                              RuntimeProperties runtimeProperties, BlockRepository blockRepository,
+                              TokenMeter tokenMeter) {
         // 构造期按 order 排成固定序列，调用期不再重排，保证 before 正序与 after 逆序成对
         this.interceptors = interceptors.stream().sorted(AnnotationAwareOrderComparator.INSTANCE).toList();
         this.toolEvents = toolEvents;
         this.runtimeProperties = runtimeProperties;
         this.blockRepository = blockRepository;
+        this.tokenMeter = tokenMeter;
     }
 
     /**
@@ -315,7 +324,7 @@ public class DefaultToolInvoker implements ToolInvoker {
      * 调用实际工具并把运行时异常转换为业务观测。
      *
      * <p>这是外部工具回调的唯一调用点。上下文先转换为 Spring AI 所需类型，
-     * 工具返回文本则交给 {@link #successOf(String, String)} 解析；任何运行时异常都交给
+     * 工具返回文本则交给 {@link #successOf(String, String, ToolInvokeRequest)} 解析；任何运行时异常都交给
      * {@link #observationOf(ToolInvokeRequest, RuntimeException)} 分类。</p>
      *
      * @param request 当前工具调用请求
@@ -327,7 +336,7 @@ public class DefaultToolInvoker implements ToolInvoker {
             var ctx = ToolExecutionContexts.toSpring(request.context());
             // 唯一外部回调点：上下文已转成 Spring AI 形态，结果一律走 successOf
             String result = callback.call(request.arguments(), ctx);
-            return successOf(result, externalTool(request));
+            return successOf(result, externalTool(request), request);
         } catch (RuntimeException ex) {
             logFailure(request, ex);
             // 不把原始异常抛出编排层，按原因收成失败观测
@@ -388,21 +397,25 @@ public class DefaultToolInvoker implements ToolInvoker {
     }
 
     /**
-     * 给模型看的结果：去掉响应信封噪声，超出上限时裁剪并注明已省略；未改动时沿用工具原文。
+     * 给模型看的结果：去掉响应信封噪声，超出 token 上限时改为证据视图；未改动时沿用工具原文。
      *
-     * @param text 工具返回原文
-     * @param data 解析后的 JSON；非 JSON 返回为文本节点
+     * @param text       工具返回原文
+     * @param data       解析后的 JSON；非 JSON 返回为文本节点
+     * @param evidenceId 这条结果的证据 id
      * @return 给模型的文本
      */
-    private String visibleText(String text, JsonNode data) {
-        int max = runtimeProperties.getReact().getObservationMaxChars();
+    private String visibleText(String text, JsonNode data, String evidenceId) {
+        RuntimeProperties.React cfg = runtimeProperties.getReact();
+        int cap = cfg.getObservationMaxTokens();
         if (data.isString()) {
-            return text.length() <= max ? text : text.substring(0, max) + ModelHint.OBSERVATION_CLIPPED.text();
+            return tokenMeter.count(data) <= cap ? text : JSON.obj2str(EvidenceView.of(evidenceId, data, cfg));
         }
 
         JsonNode visible = withoutEnvelope(data);
-        String json = visible == data ? text : JSON.obj2str(visible);
-        return json.length() <= max ? json : JsonClip.of(visible, max) + ModelHint.OBSERVATION_CLIPPED.text();
+        if (tokenMeter.count(visible) <= cap) {
+            return visible == data ? text : JSON.obj2str(visible);
+        }
+        return JSON.obj2str(EvidenceView.of(evidenceId, visible, cfg));
     }
 
     /**
@@ -437,14 +450,15 @@ public class DefaultToolInvoker implements ToolInvoker {
      *
      * <p>优先把返回值解析为 JSON；部分工具只返回普通文本时，文本会被包装成 JSON
      * 字符串节点，仍然按成功处理，不会因为返回格式不是 JSON 而误判工具失败。
-     * 给模型的文本去掉响应信封里的请求标识与时间，超长时保结构裁剪；结构化数据保持原样。
+     * 给模型的文本去掉响应信封里的请求标识与时间，超 token 时改为证据视图；结构化数据保持原样。
      * 外部内容只在给模型的文本上包裹 {@code <external_content>}，证据保存原始数据。</p>
      *
      * @param result       工具返回文本；允许为空
      * @param externalTool 外部内容的工具名；不是外部内容时为 {@code null}
+     * @param request      当前调用，用来取证据 id
      * @return 包含文本摘要和结构化数据的成功观测
      */
-    private Observation successOf(String result, @Nullable String externalTool) {
+    private Observation successOf(String result, @Nullable String externalTool, ToolInvokeRequest request) {
         String text = Objects.toString(result, "");
         if (Strings.isBlank(text)) {
             return Observation.success(text, null);
@@ -458,8 +472,9 @@ public class DefaultToolInvoker implements ToolInvoker {
             data = JsonNodeFactory.instance.stringNode(text);
         }
 
-        // 证据保留完整报文，只裁剪给模型看的文本
-        String visible = visibleText(text, data);
+        // 写工具预写时已有证据 id，其余调用用本次 callId
+        String evidenceId = Strings.isNotBlank(request.evidenceId()) ? request.evidenceId() : request.callId();
+        String visible = visibleText(text, data, evidenceId);
         return Observation.success(Objects.isNull(externalTool) ? visible : ExternalContent.wrap(externalTool, visible), data);
     }
 

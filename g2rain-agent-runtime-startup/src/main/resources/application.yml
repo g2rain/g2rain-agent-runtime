@@ -43,6 +43,14 @@ g2rain:
         read-timeout-ms: 0
         # 仅兜连接失败（如发布残留实例）；不含首次
         max-retries: 2
+      # 模型容量：所有模型共用，按在用的最小模型取；nexus 纳管后改为优先读模型容量
+      capacity:
+        # 上下文窗口 token 数
+        context-window-tokens: 32000
+        # 预留给输出的最小 token 数
+        reserved-output-tokens: 4000
+        # 估算余量：ceil(估算值 × (1 + 余量))
+        estimate-margin: 0.1
       mcp:
         endpoint: ${G2RAIN_MCP_REGISTRY_ENDPOINT:lb://g2rain-mcp-registry}
         path: /mcp
@@ -63,7 +71,13 @@ g2rain:
         upstream-item-max-chars: 1500
         value-summary-max-chars: 256
         observation-error-max-chars: 2048
-        observation-max-chars: 8000
+        observation-max-tokens: 2000
+        shape-max-depth: 3
+        shape-max-fields: 30
+        preview-max-chars: 2000
+        evidence-read-page-size: 20
+        evidence-read-max-rows: 100
+        omitted-refs-max: 20
         brief-max-chars: 200
         fingerprint-trip-limit: 3
       goal-gate:

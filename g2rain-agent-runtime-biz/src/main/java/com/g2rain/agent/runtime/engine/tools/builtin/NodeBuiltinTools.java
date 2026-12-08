@@ -3,8 +3,10 @@ package com.g2rain.agent.runtime.engine.tools.builtin;
 
 
 import lombok.extern.slf4j.Slf4j;
+import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.hydrate.OutputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
+import com.g2rain.agent.runtime.domain.state.task.EvidenceReadMark;
 import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
 import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.spec.SourceType;
@@ -13,12 +15,17 @@ import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.OutputContractValidator;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidencePage;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
+import com.g2rain.common.json.JsonCodec;
+import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
@@ -32,8 +39,11 @@ import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -50,6 +60,11 @@ import java.util.stream.Collectors;
 @Component
 @RequiredArgsConstructor
 public class NodeBuiltinTools implements BuiltinTools {
+
+    /**
+     * 按路径读取报文。
+     */
+    private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
      * 来源类型的可选值提示（MODEL 不可作为产出来源）。
@@ -77,6 +92,16 @@ public class NodeBuiltinTools implements BuiltinTools {
      * 平台字段目录：outputs 禁写与 catalog.keys() 同名键。
      */
     private final PlatformCatalog platformCatalog;
+
+    /**
+     * 回读分页与 token 上限。
+     */
+    private final RuntimeProperties runtimeProperties;
+
+    /**
+     * 判断一页是否超限。
+     */
+    private final TokenMeter tokenMeter;
 
     /**
      * 写一条契约 output。键须在契约声明内，来源须通过校验。
@@ -188,20 +213,27 @@ public class NodeBuiltinTools implements BuiltinTools {
     }
 
     /**
-     * 按 evidenceId 读证据报文；热态未命中回源库表，外部内容包裹 {@code <external_content>}。
+     * 按 evidenceId 与路径读取证据；数组按页返回，外部内容沿用可读报文上的包裹。
      *
      * @param evidenceId  证据 id
+     * @param path        点号与下标路径；空白表示整份
+     * @param offset      数组起始下标；缺省 0
+     * @param limit       条数；缺省为配置的页大小
      * @param toolContext Spring 工具上下文
-     * @return 报文节点
+     * @return 回读页或回读值
      */
     @Tool(
-        name = "builtin_evidence_get",
+        name = EvidenceReadMark.TOOL,
         description = """
-            按 evidenceId 读取证据报文；只能读取本节点及上游节点的证据
+            读取证据的完整内容。path 用点号与下标定位（如 data.list[3]），留空表示整份；目标是数组时按 offset、limit 分页
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.NODE, action = BuiltinToolAction.READ, step = RuntimeMessage.STEP_EVIDENCE)
-    public JsonNode evidenceGet(@ToolParam(description = "证据 id") String evidenceId, ToolContext toolContext) {
+    public JsonNode evidenceRead(@ToolParam(description = "证据 id") String evidenceId,
+                                 @ToolParam(required = false, description = "路径") @Nullable String path,
+                                 @ToolParam(required = false, description = "数组起始下标，缺省 0") @Nullable Integer offset,
+                                 @ToolParam(required = false, description = "条数") @Nullable Integer limit,
+                                 ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         if (Strings.isBlank(evidenceId)) {
             throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_ID.text(), "evidenceId 为空");
@@ -212,8 +244,90 @@ public class NodeBuiltinTools implements BuiltinTools {
                 "evidenceId 不可达");
         }
 
-        // 外部内容包裹标记，其余原样返回
-        return evidenceReader.readable(ctx, id);
+        // 先拿完整报文（外部内容已包裹），再按路径取子树
+        JsonNode body = evidenceReader.readable(ctx, id);
+        String storedPath = Strings.isBlank(path) ? "" : path.trim();
+        JsonNode node = Strings.isBlank(storedPath) ? body : JSON.lookupNode(body, storedPath);
+        if (!JSON.hasValue(node)) {
+            throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_PATH.text(), "path 不存在");
+        }
+        if (node.isArray()) {
+            return pageOf(id, storedPath, node, offset, limit);
+        }
+        return valueOf(id, storedPath, node);
+    }
+
+    /**
+     * 数组的一页。超 token 时从尾部减条，至少留 1 条；这一条仍超限时改为证据视图。
+     *
+     * @param evidenceId 证据 id
+     * @param path       路径
+     * @param array      目标数组
+     * @param offset     起始下标；缺省 0
+     * @param limit      条数；缺省为页大小
+     * @return 回读页
+     */
+    private JsonNode pageOf(String evidenceId, String path, JsonNode array, @Nullable Integer offset, @Nullable Integer limit) {
+        RuntimeProperties.React cfg = runtimeProperties.getReact();
+        int total = array.size();
+        int start = Objects.isNull(offset) ? 0 : offset;
+        if (start < 0 || start > total) {
+            throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_PATH.text(), "offset 越界");
+        }
+
+        int rows = Objects.isNull(limit) ? cfg.getEvidenceReadPageSize() : limit;
+        rows = Math.clamp(rows, 1, cfg.getEvidenceReadMaxRows());
+        int end = Math.min(total, start + rows);
+        List<JsonNode> items = new ArrayList<>();
+        for (int i = start; i < end; i++) {
+            items.add(array.get(i));
+        }
+
+        // 一页超限就少给几条；计数的就是返回的这一页，next、more 随剩下的条数变化
+        int cap = cfg.getObservationMaxTokens();
+        ObjectNode page = itemsPage(evidenceId, path, total, start, items);
+        while (items.size() > 1 && tokenMeter.count(page) > cap) {
+            items.removeLast();
+            page = itemsPage(evidenceId, path, total, start, items);
+        }
+        // 只剩一条仍超限时换成该条的证据视图，下一页位置保持不变
+        if (items.size() == 1 && tokenMeter.count(page) > cap) {
+            items.set(0, EvidenceView.of(evidenceId, items.getFirst(), cfg));
+            page = itemsPage(evidenceId, path, total, start, items);
+        }
+        return page;
+    }
+
+    /**
+     * 按当前条目组装一页，并据实填写下一页位置。
+     *
+     * @param evidenceId 证据 id
+     * @param path       路径
+     * @param total      数组总条数
+     * @param start      本页起始下标
+     * @param items      本页条目
+     * @return 回读页
+     */
+    private static ObjectNode itemsPage(String evidenceId, String path, int total, int start, List<JsonNode> items) {
+        int consumed = start + items.size();
+        boolean more = consumed < total;
+        Integer next = more ? consumed : null;
+        return new EvidencePage.Items(evidenceId, path, total, start, next, more, items).toJson();
+    }
+
+    /**
+     * 非数组的值。超 token 时改为该子树的证据视图。
+     *
+     * @param evidenceId 证据 id
+     * @param path       路径
+     * @param node       取值
+     * @return 回读值
+     */
+    private JsonNode valueOf(String evidenceId, String path, JsonNode node) {
+        RuntimeProperties.React cfg = runtimeProperties.getReact();
+        JsonNode value = tokenMeter.count(node) > cfg.getObservationMaxTokens()
+            ? EvidenceView.of(evidenceId, node, cfg) : node;
+        return new EvidencePage.Value(evidenceId, path, value).toJson();
     }
 
     /**

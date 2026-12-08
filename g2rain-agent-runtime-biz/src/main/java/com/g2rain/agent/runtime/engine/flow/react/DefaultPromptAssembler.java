@@ -118,7 +118,9 @@ public class DefaultPromptAssembler implements PromptAssembler {
                 continue;
             }
 
-            DataBlock dataBlock = new DataBlock(taggedBlock.tag(), taggedBlock.payload());
+            DataBlock dataBlock = new DataBlock(taggedBlock.tag(), taggedBlock.payload(),
+                runtimeProperties.getReact().getOmittedRefsMax(),
+                ReactProjectionFactory.PRIOR_TAG.equals(taggedBlock.tag()));
             String text = dataBlock.render();
             dataBlocks.add(dataBlock);
             dataSlots.add(rendered.size());

@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.dto.ToolBlockRecordDto;
 import com.g2rain.agent.runtime.engine.state.repo.BlockRepository;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
@@ -46,7 +47,7 @@ class DefaultToolInvokerBlockTest {
         ToolInterceptor blocker = new RejectingInterceptor(
             Observation.rejected(RuntimeErrorCode.ARG_REJECTED, "缺参", "补齐", "R1"));
         DefaultToolInvoker invoker = new DefaultToolInvoker(List.of(blocker), mock(ToolEvents.class),
-            mock(RuntimeProperties.class), blocks);
+            mock(RuntimeProperties.class), blocks, mock(TokenMeter.class));
 
         ToolInvokeRequest request = businessRequest();
         Observation obs = invoker.invoke(request);
@@ -73,7 +74,7 @@ class DefaultToolInvokerBlockTest {
         ToolInterceptor blocker = new RejectingInterceptor(
             Observation.rejected(RuntimeErrorCode.ARG_REJECTED, "缺参", "补齐"));
         DefaultToolInvoker invoker = new DefaultToolInvoker(List.of(blocker), mock(ToolEvents.class),
-            mock(RuntimeProperties.class), blocks);
+            mock(RuntimeProperties.class), blocks, mock(TokenMeter.class));
 
         ToolCallback delegate = mock(ToolCallback.class);
         ToolInvokeRequest request = mock(ToolInvokeRequest.class);
@@ -96,7 +97,7 @@ class DefaultToolInvokerBlockTest {
         ToolInterceptor blocker = new RejectingInterceptor(
             Observation.rejected(RuntimeErrorCode.GUARD_DENIED, "拦下", "停", "SHAPE"));
         DefaultToolInvoker invoker = new DefaultToolInvoker(List.of(blocker), mock(ToolEvents.class),
-            mock(RuntimeProperties.class), blocks);
+            mock(RuntimeProperties.class), blocks, mock(TokenMeter.class));
 
         Observation obs = invoker.invoke(businessRequest());
         assertEquals(Outcome.REJECTED, obs.outcome());

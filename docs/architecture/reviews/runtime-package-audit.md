@@ -186,7 +186,7 @@
 | 任务组 | `TurnFlushPlan.writeTask` | 元数据为哨兵（TTL 比组内短 `sentinel-gap`），其余 key 同 TTL | `task_instance` 等 | **逐 key**：Redis 无则取 MySQL | 入口闸门、内核 | 哨兵只用于 TTL，回灌没有按哨兵定组（P1-3） |
 | 断点 | `DefaultEffectHandler.saveSuspend` | `checkpoint`（无断点即 DEL） | `task_checkpoint`（消费时逻辑删除） | Redis 无 key 即取 MySQL | `DefaultTurnEntryGuard.isSuspended`：有断点即视为挂起 | DEL 与过期不可区分（P1-3） |
 | 证据头 | `EvidenceFlow.prewrite/settle/record/applyOutcome` | `node:<nid>:evidence` | `tool_call_record` | `openSpace`：Redis 空才取 MySQL | `EvidenceReader`、`FinishPolicy`、`WriteGate` | 中断规整只改 Redis 中的 `STARTED`（P1-4）；超大报文 `payload_id` 未落库（P2-4） |
-| 工具报文 | `EvidenceFlow.persistPayload`（Javadoc：Redis 始终写完整报文） | `payload:<eid>` | `response` 或 `task_node_payload` | `RuntimeStateFacade.payload` | `EvidenceReader`、`builtin_evidence_get`、`SourceVerifier` | 与 `flush-max-bytes` 冲突（P1-2）；读取不限作用域（P1-1） |
+| 工具报文 | `EvidenceFlow.persistPayload`（Javadoc：Redis 始终写完整报文） | `payload:<eid>` | `response` 或 `task_node_payload` | `RuntimeStateFacade.payload` | `EvidenceReader`、`builtin_evidence_read`、`SourceVerifier` | 与 `flush-max-bytes` 冲突（P1-2）；读取不限作用域（P1-1） |
 | 节点便签 | `DefaultNodeScope.note` | `space.state`（`Map<String,Object>`） | `task_graph_node.state` | `HashCodec.toObject` | 内置工具、拦截器 | 类型往返丢失（P2-8） |
 | 任务记录 | `TaskRecords.of`（两次） | `records` | `task_instance.task_record` | Redis 空取 MySQL | 前情、意图 | `closedAt` 两处不一致（P2-5） |
 | 恢复审计 | `DefaultTurnScope.resume`（轮级字段） | — | `task_resume_record`、`task_checkpoint` 逻辑删除 | — | 审计 | 换任务时按新任务 ID 消费（P2-1） |
@@ -197,7 +197,7 @@
 
 #### P1-1 证据读取与证据来源核验不限作用域
 
-- **位置**：`NodeBuiltinTools.evidenceGet`；`SourceVerifier.verify` 的 `EVIDENCE` 分支 → `EvidenceReader.matches`；底层 `DefaultRuntimeStateFacade.payload`。
+- **位置**：`NodeBuiltinTools.evidenceRead`；`SourceVerifier.verify` 的 `EVIDENCE` 分支 → `EvidenceReader.matches`；底层 `DefaultRuntimeStateFacade.payload`。
 - **现状**：`payload()` 依次读本轮内存 → 本任务 Redis → `CallRepository.response(evidenceId)` → `PayloadRepository.loadArtifact(evidenceId)`，后两步只按 ID 查，租户拦截器只加 `organ_id`。模型给出同组织任一 evidenceId，就能读到其他会话、其他用户的完整报文（未脱敏），也能在 `builtin_output_set` 里引用它，通过来源核验。
 - **依据**：CONTRACT_SPEC 来源定义中 `EVIDENCE` 是“本节点或任一上游节点（沿依赖边追溯，含委派）某条成功证据”；STATE_SPEC 5.6 也只允许读前置节点证据。`ArgBinding`、`SourceResolver` 走的 `successfulEvidenceNewestFirst` 守住了这个范围，`output_set` 和 `evidence_get` 这两个入口没有守。
 - **利用条件**：需要知道 UUID，模型正常只看到本会话的 ID，所以定为 P1，不是 P0。
@@ -314,7 +314,7 @@
 ### 5.1 证据可达范围（P1-1）
 
 - `EvidenceReader` 新增 `reachable(ctx, evidenceId)`：判定口径与 `successfulEvidenceNewestFirst` 相同（本节点 + `TaskGraph.upstream`）。
-- `builtin_evidence_get` 与 `SourceVerifier` 的 `EVIDENCE` 分支先调用它，不可达时抛 `ToolRejectedException`（复用 `EVIDENCE_PATH_INVALID`，或新增 `EVIDENCE_UNREACHABLE`）。
+- `builtin_evidence_read` 与 `SourceVerifier` 的 `EVIDENCE` 分支先调用它，不可达时抛 `ToolRejectedException`（复用 `EVIDENCE_PATH_INVALID`，或新增 `EVIDENCE_UNREACHABLE`）。
 - `RuntimeStateFacade.payload` 保持为内部读取。
 
 ### 5.2 报文不受状态上限约束（P1-2）

@@ -15,7 +15,7 @@
 
 ### 1.1 P1-1：证据读取不限作用域
 
-`builtin_evidence_get` 和来源核验中的 `EVIDENCE` 分支（`SourceVerifier.verify` → `EvidenceReader.matches`）都直接调用 `RuntimeStateFacade.payload(evidenceId)`。这个方法依次查：本轮内存 → 本任务 Redis → `tool_call_record.response` → `task_node_payload`。后两步**只按 ID 查询**，租户拦截器只追加 `organ_id` 条件。
+`builtin_evidence_read` 和来源核验中的 `EVIDENCE` 分支（`SourceVerifier.verify` → `EvidenceReader.matches`）都直接调用 `RuntimeStateFacade.payload(evidenceId)`。这个方法依次查：本轮内存 → 本任务 Redis → `tool_call_record.response` → `task_node_payload`。后两步**只按 ID 查询**，租户拦截器只追加 `organ_id` 条件。
 
 所以模型只要给出同一机构下任意一个 evidenceId，就能：
 - 读到其他会话、其他用户的完整报文（未脱敏）；
@@ -35,14 +35,14 @@ CONTRACT_SPEC 对 `EVIDENCE` 来源的定义是：“本节点或任一上游节
 
 | 入口 | 允许的证据 |
 |---|---|
-| `builtin_evidence_get` | 本节点或上游节点的**任意状态**证据（模型可能要看失败调用的报文） |
+| `builtin_evidence_read` | 本节点或上游节点的**任意状态**证据（模型可能要看失败调用的报文）。`path` 用点号与下标，留空为整份；数组按 `offset`、`limit` 分页 |
 | 来源核验 `EVIDENCE`（`matches`） | 本节点或上游节点的**成功**证据（按 CONTRACT_SPEC） |
 
 - “上游节点”沿用 `TaskGraph.upstream(nodeId)`，与 `successfulEvidenceNewestFirst` 的口径一致。
 - 判定通过才读报文；不通过时**不调用** `payload`，避免任何读取。
 - `RuntimeStateFacade.payload` 保持为内部读取，不加范围限制：写操作复用（`adopt`）需要读同任务其他节点的报文，这是运行时自己的行为，不是模型的请求。
 
-`builtin_evidence_get` 不通过时，抛 `ToolRejectedException(EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_ID.text(), 说明)`，复用现有错误码，不新增 i18n。说明文案写法与同文件中“evidenceId 为空”一致。
+`builtin_evidence_read` 不通过时，抛 `ToolRejectedException(EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_ID.text(), 说明)`，复用现有错误码，不新增 i18n。说明文案写法与同文件中“evidenceId 为空”一致。
 
 ### 2.2 前序调用的完整参数（X-1）
 
@@ -80,10 +80,11 @@ Map<String, JsonNode> argsOf(TurnScope turn, Collection<String> evidenceIds);
    - 删除 `argsOf(String argsBrief)`；
    - 更新方法 Javadoc（现在写的是“入参取证据头 argsBrief”）。
 
-### 3.2 `NodeBuiltinTools.evidenceGet`
+### 3.2 `NodeBuiltinTools.evidenceRead`
 
 - 构造器注入 `EvidenceReader`。
 - 非空检查之后、读报文之前，调用 `evidenceReader.reachable(ctx, id)`，不可达就按 2.1 拒绝。
+- 可达后按 `path` 取值（点号与下标，留空为整份）；数组按 `offset`、`limit` 分页。路径不存在或下标越界时拒绝，下一步用 `NEXT_EVIDENCE_PATH`。
 - 工具描述补一句：“只能读取本节点及上游节点的证据”。
 
 ### 3.3 `RuntimeStateFacade` / `DefaultRuntimeStateFacade`
@@ -119,8 +120,8 @@ public Map<String, String> requests(String taskId, Collection<String> callIds)
 
 | 位置 | 修改 |
 |---|---|
-| CONTRACT_SPEC 来源定义 `EVIDENCE` | 补充：“`builtin_evidence_get` 与来源核验都按此范围校验；越界的 evidenceId 会被拒绝” |
-| STATE_SPEC 5.6 | 补充：“`builtin_evidence_get` 只能读本节点和上游节点的证据” |
+| CONTRACT_SPEC 来源定义 `EVIDENCE` | 补充：“`builtin_evidence_read` 与来源核验都按此范围校验；越界的 evidenceId 会被拒绝” |
+| STATE_SPEC 5.6 | 补充：“`builtin_evidence_read` 只能读本节点和上游节点的证据” |
 | SPI 相关说明（若 `docs` 中有 `Call.arguments` 的说明） | 改为“完整入参（`tool_call_record.request`）；查不到时为空对象” |
 
 ---
@@ -142,11 +143,11 @@ public Map<String, String> requests(String taskId, Collection<String> callIds)
 
 | # | 场景 | 期望 |
 |---|---|---|
-| E1 | `evidenceGet`：本节点的证据 | 返回报文 |
-| E2 | `evidenceGet`：上游节点的证据 | 返回报文 |
-| E3 | `evidenceGet`：同任务中非上游节点（兄弟节点）的证据 | 抛 `ToolRejectedException`（`EVIDENCE_PATH_INVALID`），**`payload` 未被调用** |
-| E4 | `evidenceGet`：不属于本任务的 id | 同 E3 |
-| E5 | `evidenceGet`：本节点失败状态的证据 | 返回报文（任意状态均可读） |
+| E1 | `evidenceRead`：本节点的证据 | 返回报文 |
+| E2 | `evidenceRead`：上游节点的证据 | 返回报文 |
+| E3 | `evidenceRead`：同任务中非上游节点（兄弟节点）的证据 | 抛 `ToolRejectedException`（`EVIDENCE_PATH_INVALID`），**`payload` 未被调用** |
+| E4 | `evidenceRead`：不属于本任务的 id | 同 E3 |
+| E5 | `evidenceRead`：本节点失败状态的证据 | 返回报文（任意状态均可读） |
 | E6 | `matches`：不可达的 evidenceId | 返回 false，`payload` 未被调用 |
 | E7 | `matches`：本节点失败状态的证据 | 返回 false，`payload` 未被调用 |
 | E8 | `nodeCalls`：参数中含敏感字段和超长字符串 | `Call.arguments` 与 `request` 完全一致（未脱敏、未截短） |

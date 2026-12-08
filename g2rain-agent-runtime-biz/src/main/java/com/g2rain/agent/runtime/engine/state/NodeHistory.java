@@ -3,11 +3,15 @@ package com.g2rain.agent.runtime.engine.state;
 import com.g2rain.agent.runtime.domain.react.ChatRole;
 import com.g2rain.agent.runtime.domain.react.ChatTurn;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
+import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
+import com.g2rain.agent.runtime.domain.state.task.EvidenceReadMark;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
+import com.g2rain.agent.runtime.domain.state.task.NodeAction;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.enums.ModelHint;
-import com.g2rain.agent.runtime.support.JsonClip;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.common.json.JsonCodec;
@@ -64,12 +68,13 @@ final class NodeHistory {
      * @param current  当前节点
      * @param tools    本节点可见工具，用于识别追问调用
      * @param body     按 evidenceId 读证据报文；读不到返回 JSON null
-     * @param maxChars 成功报文给模型的字符上限，超出时保结构裁剪
+     * @param meter    成功报文的 token 估算
+     * @param react    成功报文的 token 上限与证据视图配置
      * @param callArgs 有证据调用的完整脱敏入参（evidenceId → JSON 文本）；缺省时退回 argsBrief
      * @return 含 USER / ASSISTANT / TOOL 的跨轮历史
      */
     static List<ChatTurn> build(DefaultNodeScope current, List<ToolCallback> tools, Function<String, JsonNode> body,
-                                int maxChars, Map<String, String> callArgs) {
+                                TokenMeter meter, RuntimeProperties.React react, Map<String, String> callArgs) {
         String nodeId = current.nodeId();
         List<ChatTurn> leadingUser = new ArrayList<>();
         List<String> textsWithoutRound = new ArrayList<>();
@@ -106,7 +111,7 @@ final class NodeHistory {
             slice.calls.add(new RecordedCall(
                 new ChatTurn.ToolCallPart(Objects.toString(action.callId(), ""), Objects.toString(action.toolName(), ""),
                     Strings.defaultIfBlank(action.arguments(), "{}")),
-                action.message()
+                toolText(action)
             ));
         });
         current.evidence().forEach(head -> {
@@ -117,7 +122,7 @@ final class NodeHistory {
             rounds.computeIfAbsent(head.round(), _ -> new RoundSlice()).calls.add(
                 new RecordedCall(
                     new ChatTurn.ToolCallPart(head.evidenceId(), head.toolName(), arguments),
-                    resultOf(head, body, maxChars)
+                    resultOf(head, body, meter, react)
                 )
             );
         });
@@ -171,14 +176,40 @@ final class NodeHistory {
     }
 
     /**
-     * 业务证据给模型的返回：未成功取完整说明，成功取报文（超长保结构裁剪），都没有时退回结果摘要。
+     * 无证据动作给模型的返回。成功的证据回读还原为读取存根，其余沿用动作上的说明。
      *
-     * @param head     证据头
-     * @param body     按 evidenceId 读证据报文
-     * @param maxChars 成功报文字符上限
+     * @param action 节点动作
      * @return 返回内容
      */
-    private static String resultOf(EvidenceHead head, Function<String, JsonNode> body, int maxChars) {
+    private static String toolText(NodeAction action) {
+        if (!EvidenceReadMark.TOOL.equals(action.toolName())) {
+            return action.message();
+        }
+
+        EvidenceReadMark mark = EvidenceReadMark.parse(action.message());
+        if (Objects.isNull(mark)) {
+            return action.message();
+        }
+        String path = Strings.isBlank(mark.path()) ? ModelHint.EVIDENCE_READ_WHOLE.text() : mark.path();
+        return ModelHint.EVIDENCE_READ_MARK.text(
+            "evidenceId", mark.evidenceId(),
+            "path", path,
+            "offset", Integer.toString(mark.offset()),
+            "end", Integer.toString(mark.end())
+        );
+    }
+
+    /**
+     * 业务证据给模型的返回：未成功取完整说明，成功取报文（超 token 改为证据视图），都没有时退回结果摘要。
+     *
+     * @param head  证据头
+     * @param body  按 evidenceId 读证据报文
+     * @param meter token 估算
+     * @param react 成功报文的 token 上限与证据视图配置
+     * @return 返回内容
+     */
+    private static String resultOf(EvidenceHead head, Function<String, JsonNode> body, TokenMeter meter,
+                                   RuntimeProperties.React react) {
         if (Strings.isNotBlank(head.detail())) {
             return head.detail();
         }
@@ -186,8 +217,10 @@ final class NodeHistory {
         if (head.status() == EvidenceStatus.SUCCESS) {
             JsonNode payload = body.apply(head.evidenceId());
             if (JSON.hasValue(payload)) {
-                String json = JSON.obj2str(payload);
-                return json.length() <= maxChars ? json : JsonClip.of(payload, maxChars) + ModelHint.OBSERVATION_CLIPPED.text();
+                if (meter.count(payload) <= react.getObservationMaxTokens()) {
+                    return JSON.obj2str(payload);
+                }
+                return JSON.obj2str(EvidenceView.of(head.evidenceId(), payload, react));
             }
         }
 

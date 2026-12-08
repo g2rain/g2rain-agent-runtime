@@ -12,7 +12,10 @@ import com.g2rain.agent.runtime.engine.state.OutputContractValidator;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
+import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidencePage;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SideEffect;
@@ -43,7 +46,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link NodeBuiltinTools#evidenceGet} 范围用例 E1～E5。
+ * {@link NodeBuiltinTools#evidenceRead} 范围用例 E1～E5。
  *
  * @author alpha
  * @since 2026/11/22
@@ -72,8 +75,9 @@ class NodeBuiltinToolsEvidenceTest {
     void setUp() {
         stateFacade = mock(RuntimeStateFacade.class);
         evidenceReader = new EvidenceReader(stateFacade, new CapabilityCatalog(List.of()));
+        RuntimeProperties properties = new RuntimeProperties();
         tools = new NodeBuiltinTools(mock(OutputContractValidator.class), evidenceReader,
-            mock(SourceVerifier.class), mock(PlatformCatalog.class));
+            mock(SourceVerifier.class), mock(PlatformCatalog.class), properties, new TokenMeter(properties));
         ctx = mock(ToolExecutionContext.class);
         scope = mock(NodeScope.class);
         turn = mock(TurnScope.class);
@@ -96,7 +100,7 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"ok\":true}");
         when(stateFacade.payload(turn, "t1", "e-local")).thenReturn(payload);
 
-        assertThat(tools.evidenceGet("e-local", toolContext)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-local", null, null, null, toolContext).get(EvidencePage.VALUE)).isEqualTo(payload);
         verify(stateFacade).payload(turn, "t1", "e-local");
     }
 
@@ -108,7 +112,7 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"from\":\"up\"}");
         when(stateFacade.payload(turn, "t1", "e-up")).thenReturn(payload);
 
-        assertThat(tools.evidenceGet("e-up", toolContext)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-up", null, null, null, toolContext).get(EvidencePage.VALUE)).isEqualTo(payload);
     }
 
     /** E3：兄弟节点证据 → 拒绝，不读 payload。 */
@@ -117,7 +121,7 @@ class NodeBuiltinToolsEvidenceTest {
         when(scope.evidence()).thenReturn(List.of());
         when(stateFacade.evidenceOf(turn, "n0")).thenReturn(List.of());
 
-        assertThatThrownBy(() -> tools.evidenceGet("e-sibling", toolContext))
+        assertThatThrownBy(() -> tools.evidenceRead("e-sibling", null, null, null, toolContext))
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).error())
             .isEqualTo(RuntimeErrorCode.EVIDENCE_PATH_INVALID);
@@ -130,7 +134,7 @@ class NodeBuiltinToolsEvidenceTest {
         when(scope.evidence()).thenReturn(List.of(head("e-local", EvidenceStatus.SUCCESS)));
         when(stateFacade.evidenceOf(turn, "n0")).thenReturn(List.of());
 
-        assertThatThrownBy(() -> tools.evidenceGet("e-other-task", toolContext))
+        assertThatThrownBy(() -> tools.evidenceRead("e-other-task", null, null, null, toolContext))
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).error())
             .isEqualTo(RuntimeErrorCode.EVIDENCE_PATH_INVALID);
@@ -144,21 +148,22 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"err\":1}");
         when(stateFacade.payload(turn, "t1", "e-fail")).thenReturn(payload);
 
-        assertThat(tools.evidenceGet("e-fail", toolContext)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-fail", null, null, null, toolContext).get(EvidencePage.VALUE)).isEqualTo(payload);
     }
 
     /** E6：外部能力工具的证据 → 包裹外部内容标记。 */
     @Test
     void e6_evidenceGet_externalCapability_wrapsPayload() {
         EvidenceReader reader = new EvidenceReader(stateFacade, new CapabilityCatalog(List.of(webFetch())));
+        RuntimeProperties properties = new RuntimeProperties();
         NodeBuiltinTools external = new NodeBuiltinTools(mock(OutputContractValidator.class), reader,
-            mock(SourceVerifier.class), mock(PlatformCatalog.class));
+            mock(SourceVerifier.class), mock(PlatformCatalog.class), properties, new TokenMeter(properties));
         when(scope.evidence()).thenReturn(List.of(head("e-web", WEB_FETCH, EvidenceStatus.SUCCESS)));
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"title\":\"示例\"}");
         when(stateFacade.payload(turn, "t1", "e-web")).thenReturn(payload);
 
-        JsonNode body = external.evidenceGet("e-web", toolContext);
-        assertThat(body.asString()).isEqualTo(ExternalContent.wrap(WEB_FETCH, "{\"title\":\"示例\"}"));
+        JsonNode body = external.evidenceRead("e-web", null, null, null, toolContext);
+        assertThat(body.get(EvidencePage.VALUE).asString()).isEqualTo(ExternalContent.wrap(WEB_FETCH, "{\"title\":\"示例\"}"));
     }
 
     private static EvidenceHead head(String evidenceId, EvidenceStatus status) {
