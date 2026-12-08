@@ -25,12 +25,13 @@ import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceEvent;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
+import com.g2rain.common.exception.ErrorKind;
+import com.g2rain.common.exception.protocol.JsonRpcCodes;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.common.web.PrincipalContextHolder;
 import io.modelcontextprotocol.spec.McpError;
-import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
@@ -546,19 +547,26 @@ public class DefaultToolInvoker implements ToolInvoker {
     }
 
     /**
-     * 将 MCP JSON-RPC 错误映射为执行失败观测。
+     * 将 MCP JSON-RPC 错误按语义类别归入三类观测：参数或请求体过大、执行前被拒、内部错误或依赖失败。
+     *
+     * <p>自定义区间只对 g2rain 自己的 registry 有意义；接入第三方 MCP Server 时在 F3 中按连接器区分。</p>
      *
      * @param mcpError MCP 返回的 RPC 错误
      * @param root     原始异常，用于保留用户可读消息
-     * @return MCP 参数错误或通用 RPC 错误观测
+     * @return 参数错误、工具错误或协议层错误观测
      */
     private static Observation mcpFailure(McpError mcpError, RuntimeException root) {
         var rpc = mcpError.getJsonRpcError();
-        if (Objects.nonNull(rpc) && rpc.code() == McpSchema.ErrorCodes.INVALID_PARAMS) {
-            return ToolErrors.MCP_INVALID_PARAMS.observe(messageOf(root));
-        }
-
-        return ToolErrors.MCP_RPC_ERROR.observe(messageOf(root));
+        // 没有 RPC 体时按内部错误归入协议层失败
+        ErrorKind kind = Objects.isNull(rpc) ? ErrorKind.INTERNAL : JsonRpcCodes.kindOf(rpc.code());
+        return switch (kind) {
+            case INVALID_ARGUMENT, PAYLOAD_TOO_LARGE -> ToolErrors.MCP_INVALID_PARAMS.observe(messageOf(root));
+            case UNAUTHENTICATED, PERMISSION_DENIED, NOT_FOUND, CONFLICT, FAILED_PRECONDITION,
+                 QUOTA_EXCEEDED, RATE_LIMITED, UNIMPLEMENTED -> ToolErrors.MCP_TOOL_ERROR.observe(
+                     ModelHint.MCP_TOOL_FAILED.text("message", RuntimeUtils.fenced(messageOf(root))));
+            case INTERNAL, UPSTREAM_FAILED, UNAVAILABLE, TIMEOUT, CANCELLED ->
+                ToolErrors.MCP_RPC_ERROR.observe(messageOf(root));
+        };
     }
 
     /**

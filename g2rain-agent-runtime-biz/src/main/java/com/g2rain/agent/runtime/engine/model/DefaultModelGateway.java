@@ -9,14 +9,15 @@ import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceEvent;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
+import com.g2rain.common.exception.ErrorKind;
+import com.g2rain.common.exception.protocol.OpenAiErrorBody;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.common.web.PrincipalContext;
-import com.g2rain.common.web.PrincipalContextHolder;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.dto.EmbeddingsRequest;
+import com.g2rain.model.nexus.enums.NexusErrorCode;
 import com.g2rain.model.nexus.schema.ChatCompletionChoice;
 import com.g2rain.model.nexus.schema.ChatCompletionUsage;
 import com.g2rain.model.nexus.schema.ChatMessage;
@@ -32,20 +33,19 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * DefaultModelGateway（默认模型网关）：经 {@link RestClient} 把请求 POST 到模型服务。
  * <p>
  * 路径：聊天 {@code /v1/chat/completions}，向量 {@code /v1/embeddings}。
- * 出站时透传当前 Principal 请求头（如租户、TRACE_ID）；对网络失败与 5xx 按配置重试，
- * 耗尽或非 5xx / 空 body 时抛 {@link BusinessException}（{@link RuntimeErrorCode#DEPENDENCY_UNAVAILABLE}）。
+ * 出站时透传当前 Principal 请求头（如租户、TRACE_ID）；连接失败与可立即重试的类别（502、503）按配置重试，
+ * 其余按类别抛出模型错误码，nexus 返回 500 不重试。耗尽后抛
+ * {@link BusinessException}（{@link RuntimeErrorCode#DEPENDENCY_UNAVAILABLE}）。
  * </p>
  *
  * @author alpha
@@ -62,9 +62,24 @@ public class DefaultModelGateway implements ModelGateway {
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
-     * 表示额度不足的厂商错误码（OpenAI / Anthropic）。
+     * OpenAI 错误体的 {@code error} 对象键。
      */
-    private static final Set<String> QUOTA_CODES = Set.of("insufficient_quota", "billing_error");
+    private static final String ERROR = "error";
+
+    /**
+     * 错误对象中的 {@code type}。
+     */
+    private static final String TYPE = "type";
+
+    /**
+     * 错误对象中的 {@code code}。
+     */
+    private static final String CODE = "code";
+
+    /**
+     * 错误对象中的 {@code message}。
+     */
+    private static final String MESSAGE = "message";
 
     /**
      * 指向模型服务的 RestClient（已配 baseUrl 等）。
@@ -150,10 +165,10 @@ public class DefaultModelGateway implements ModelGateway {
     }
 
     /**
-     * 带重试的 JSON POST：透传 Principal 头，解析响应体。
+     * 带重试的 JSON POST，解析响应体；Principal 头由 modelRestClient 上的拦截器透传。
      * <p>
      * 总尝试次数 = 1 + max(0, maxRetries)。
-     * {@link ResourceAccessException} 与 5xx 可重试；其它 HTTP 错误立即包装抛出；
+     * 连接失败与可立即重试的类别（502、503）进入下一次；其余按类别抛出模型错误码，nexus 返回 500 不重试；
      * 全部失败后以最后一次访问错误为 cause 抛依赖不可用。
      * </p>
      *
@@ -176,18 +191,6 @@ public class DefaultModelGateway implements ModelGateway {
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON);
 
-                // 透传当前 Principal 出站头（租户 / TRACE_ID 等），无上下文则不带头
-                Optional.ofNullable(PrincipalContextHolder.get())
-                    .map(PrincipalContext::getHeaders)
-                    .orElseGet(Map::of)
-                    .forEach((name, values) -> Optional
-                        .ofNullable(values)
-                        .stream()
-                        .flatMap(Collection::stream)
-                        .filter(Strings::isNotBlank)
-                        .forEach(v -> spec.header(name, v))
-                    );
-
                 // 发送并反序列化响应
                 T response = spec.body(body).retrieve().body(responseType);
                 if (Objects.isNull(response)) {
@@ -206,17 +209,18 @@ public class DefaultModelGateway implements ModelGateway {
                     path, i + 1, j - 1, ex.getMessage()
                 );
             } catch (RestClientResponseException ex) {
-                // 4xx 与超时：重试也无法恢复，按上游状态码与错误码分类后直接抛出
-                RuntimeErrorCode classified = classify(ex);
-                if (Objects.nonNull(classified)) {
-                    throw new BusinessException(classified, ex, upstreamMessage(ex));
+                // 可立即重试的类别（502、503）进入下一次；其余按类别抛出，500 不重试
+                ErrorKind kind = OpenAiErrorBody.kindOf(ex.getStatusCode().value(), errorType(ex));
+                if (kind.retryable()) {
+                    lastAccessError = ex;
+                    log.warn(
+                        "Model Nexus {} 5xx, will retry ({}/{}): {}",
+                        path, i + 1, j - 1, ex.getMessage()
+                    );
+                    continue;
                 }
-                // 5xx：可重试
-                lastAccessError = ex;
-                log.warn(
-                    "Model Nexus {} 5xx, will retry ({}/{}): {}",
-                    path, i + 1, j - 1, ex.getMessage()
-                );
+
+                throw new BusinessException(modelErrorOf(kind, errorCode(ex)), ex, upstreamMessage(ex));
             }
         }
 
@@ -233,35 +237,54 @@ public class DefaultModelGateway implements ModelGateway {
     }
 
     /**
-     * 按 model-nexus 透传的上游状态码与错误码分类；可重试的 5xx（不含 504 与 invalid_response）返回 {@code null}。
+     * 按语义类别映射 runtime 模型错误码。
+     *
+     * @param kind 由状态码与 {@code type} 反查的类别
+     * @param code 错误对象中的 {@code code}；可空
+     * @return 模型类错误码
+     */
+    private static RuntimeErrorCode modelErrorOf(ErrorKind kind, @Nullable String code) {
+        return switch (kind) {
+            case QUOTA_EXCEEDED -> RuntimeErrorCode.MODEL_QUOTA;
+            case UNAUTHENTICATED, PERMISSION_DENIED -> RuntimeErrorCode.MODEL_AUTH;
+            case RATE_LIMITED -> RuntimeErrorCode.MODEL_RATE_LIMIT;
+            case TIMEOUT -> RuntimeErrorCode.MODEL_TIMEOUT;
+            case NOT_FOUND, FAILED_PRECONDITION, UNIMPLEMENTED -> RuntimeErrorCode.MODEL_CONFIG;
+            case INVALID_ARGUMENT, CONFLICT, PAYLOAD_TOO_LARGE -> RuntimeErrorCode.MODEL_PARAM;
+            // runtime 不取消模型调用，出现即视为依赖异常
+            case CANCELLED -> RuntimeErrorCode.DEPENDENCY_UNAVAILABLE;
+            case INTERNAL -> {
+                // 响应不合协议：与 nexus 错误码比较，不写字面量
+                if (Objects.equals(code, NexusErrorCode.UPSTREAM_INVALID_RESPONSE.code())) {
+                    yield RuntimeErrorCode.MODEL_RESPONSE;
+                }
+                yield RuntimeErrorCode.DEPENDENCY_UNAVAILABLE;
+            }
+            // 可立即重试，调用方已处理；写在这里只为 switch 覆盖全部类别
+            case UPSTREAM_FAILED, UNAVAILABLE -> RuntimeErrorCode.DEPENDENCY_UNAVAILABLE;
+        };
+    }
+
+    /**
+     * 错误对象中的 {@code type}；没有时为空。
      *
      * @param ex 模型服务的错误响应
-     * @return 模型类错误码；可重试时为空
+     * @return type；可空
      */
-    private static @Nullable RuntimeErrorCode classify(RestClientResponseException ex) {
-        int status = ex.getStatusCode().value();
-        String code = Strings.defaultIfBlank(Objects.toString(upstreamError(ex).get("code"), null), "");
-        if (status == 402 || QUOTA_CODES.contains(code)) {
-            return RuntimeErrorCode.MODEL_QUOTA;
-        }
-        if (status == 401 || status == 403) {
-            return RuntimeErrorCode.MODEL_AUTH;
-        }
-        if (status == 429) {
-            return RuntimeErrorCode.MODEL_RATE_LIMIT;
-        }
-        if (status == 504 || "timeout".equals(code)) {
-            return RuntimeErrorCode.MODEL_TIMEOUT;
-        }
-        // 上游返回格式不合规：同一请求重试也不会恢复
-        if ("invalid_response".equals(code)) {
-            return RuntimeErrorCode.MODEL_RESPONSE;
-        }
-        if (!ex.getStatusCode().is4xxClientError()) {
-            return null;
-        }
-        // 平台错误码形如 system.40401 / model_nexus.40001，属于模型配置问题；其余为上游参数问题
-        return status == 404 || code.contains(".") ? RuntimeErrorCode.MODEL_CONFIG : RuntimeErrorCode.MODEL_PARAM;
+    private static @Nullable String errorType(RestClientResponseException ex) {
+        Object type = upstreamError(ex).get(TYPE);
+        return Objects.isNull(type) ? null : type.toString();
+    }
+
+    /**
+     * 错误对象中的 {@code code}；没有时为空。
+     *
+     * @param ex 模型服务的错误响应
+     * @return code；可空
+     */
+    private static @Nullable String errorCode(RestClientResponseException ex) {
+        Object code = upstreamError(ex).get(CODE);
+        return Objects.isNull(code) ? null : code.toString();
     }
 
     /**
@@ -271,7 +294,7 @@ public class DefaultModelGateway implements ModelGateway {
      * @return 错误原文
      */
     private static String upstreamMessage(RestClientResponseException ex) {
-        Object message = upstreamError(ex).get("message");
+        Object message = upstreamError(ex).get(MESSAGE);
         return Objects.nonNull(message) ? message.toString() : ex.getStatusText();
     }
 
@@ -283,7 +306,7 @@ public class DefaultModelGateway implements ModelGateway {
      */
     private static Map<?, ?> upstreamError(RestClientResponseException ex) {
         try {
-            return JSON.str2map(ex.getResponseBodyAsString()).get("error") instanceof Map<?, ?> error ? error : Map.of();
+            return JSON.str2map(ex.getResponseBodyAsString()).get(ERROR) instanceof Map<?, ?> error ? error : Map.of();
         } catch (RuntimeException _) {
             return Map.of();
         }

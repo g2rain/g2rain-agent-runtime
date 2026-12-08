@@ -5,6 +5,7 @@ import com.g2rain.agent.runtime.support.OriginResolver;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.common.web.PrincipalContext;
 import com.g2rain.common.web.PrincipalContextHolder;
+import com.g2rain.web.client.PrincipalHeaderInterceptor;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
@@ -22,7 +23,6 @@ import org.springframework.context.annotation.Configuration;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
-import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 
@@ -111,20 +111,9 @@ public class McpClientConfig {
      * @param context MCP 传输上下文
      */
     private static void applyPrincipalHeaders(HttpRequest.Builder builder, McpTransportContext context) {
-        Object headers = context.get(PRINCIPAL_HEADERS_KEY);
-        // 上下文里没有主体头则跳过
-        if (!(headers instanceof Map<?, ?> headerMap)) {
-            return;
-        }
-
-        // 值是多值 Collection：逐个写成同名 HTTP header
-        for (Map.Entry<?, ?> e : headerMap.entrySet()) {
-            Object key = e.getKey(), val = e.getValue();
-            if (!(key instanceof String k) || !(val instanceof Collection<?> v)) {
-                continue;
-            }
-
-            v.forEach(value -> builder.header(k, String.valueOf(value)));
+        // 上下文里有主体头才写；主体头为单值，覆盖写入
+        if (context.get(PRINCIPAL_HEADERS_KEY) instanceof Map<?, ?> headers) {
+            PrincipalHeaderInterceptor.write(headers, builder::setHeader);
         }
     }
 

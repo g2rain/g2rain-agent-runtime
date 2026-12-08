@@ -73,8 +73,8 @@
 | 产生方 | 情况 | 错误码 | 归类 |
 |---|---|---|---|
 | `DefaultToolInvoker` | 工具返回 | — | `SUCCESS` |
-| `DefaultToolInvoker` | 超时、不可达、IO、MCP RPC / 参数错误、兜底异常 | `TOOL_TIMEOUT` / `TOOL_UNREACHABLE` / `TOOL_IO_ERROR` / `MCP_RPC_ERROR` / `MCP_INVALID_PARAMS` / `TOOL_ERROR` | `FAILED` |
-| `DefaultToolInvoker` | MCP 工具抛出业务异常 | `MCP_TOOL_ERROR` | `FAILED` |
+| `DefaultToolInvoker` | 超时、不可达、IO、MCP 内部错误或依赖失败 / 参数错误、兜底异常 | `TOOL_TIMEOUT` / `TOOL_UNREACHABLE` / `TOOL_IO_ERROR` / `MCP_RPC_ERROR` / `MCP_INVALID_PARAMS` / `TOOL_ERROR` | `FAILED` |
+| `DefaultToolInvoker` | MCP 工具抛出业务异常；MCP 服务执行前拒绝（JSON-RPC 未认证、无权限、不存在、冲突、前置条件不满足、额度、频率） | `MCP_TOOL_ERROR` | `FAILED` |
 | `DefaultToolInvoker` | 内置工具抛出 `ToolRejectedException`（如申请确认未经拦截、产出来源不符、委派越界） | 异常自带错误码 | `REJECTED` |
 | `DefaultToolInvoker` | 内置工具抛出其它业务异常（运行态缺失、契约配置错误等） | `TOOL_ERROR` | `FAILED` |
 | `ResponseContractInterceptor` | 按契约判定业务失败；下游错误码写进原因 | `TOOL_BUSINESS_FAILED` | `FAILED` |

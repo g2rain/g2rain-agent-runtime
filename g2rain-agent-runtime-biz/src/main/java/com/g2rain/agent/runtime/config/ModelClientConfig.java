@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.config;
 
 
+import com.g2rain.web.client.PrincipalHeaderInterceptor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.restclient.autoconfigure.RestClientBuilderConfigurer;
 import org.springframework.cloud.client.loadbalancer.LoadBalanced;
@@ -41,7 +42,11 @@ public class ModelClientConfig {
         // 0 = 无限读超时（等模型返回）；>0 才启用有限读超时
         factory.setReadTimeout(cfg.getReadTimeoutMs());
         // baseUrl 可以是 lb:// 服务名或 http(s) 直连
-        return configurer.configure(RestClient.builder()).requestFactory(factory).baseUrl(cfg.getEndpoint());
+        // 调用的是体系内的 model-nexus：透传当前主体头（租户 / TRACE_ID 等）
+        return configurer.configure(RestClient.builder())
+            .requestFactory(factory)
+            .requestInterceptor(new PrincipalHeaderInterceptor())
+            .baseUrl(cfg.getEndpoint());
     }
 
     /**

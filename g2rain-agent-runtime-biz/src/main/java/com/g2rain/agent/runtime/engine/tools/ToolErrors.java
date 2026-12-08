@@ -48,7 +48,7 @@ public enum ToolErrors {
         ModelHint.TOOL_FAILED),
 
     /**
-     * MCP 工具返回错误结果：按业务失败处理，读写都记 FAILED。
+     * MCP 工具返回错误结果，或 MCP 服务在执行前拒绝了调用（工具不存在、无权限、未登录等）：确定未生效，读写都记 FAILED。
      */
     MCP_TOOL_ERROR(RuntimeErrorCode.MCP_TOOL_ERROR, FailureKind.BUSINESS_FAILURE, EvidenceStatus.FAILED, EvidenceStatus.FAILED, ModelHint.NEXT_BUSINESS,
         null),
@@ -60,7 +60,7 @@ public enum ToolErrors {
         null),
 
     /**
-     * MCP 协议层错误：读工具记 FAILED，写工具记 UNKNOWN，提示模型可重试。
+     * MCP 协议层的内部错误或依赖失败：读工具记 FAILED，写工具可能已生效记 UNKNOWN。
      */
     MCP_RPC_ERROR(RuntimeErrorCode.MCP_RPC_ERROR, FailureKind.UNKNOWN, EvidenceStatus.FAILED, EvidenceStatus.UNKNOWN, ModelHint.NEXT_RETRY,
         null);
