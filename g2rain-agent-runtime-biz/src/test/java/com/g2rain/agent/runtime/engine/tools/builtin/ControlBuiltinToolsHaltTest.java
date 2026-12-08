@@ -65,7 +65,7 @@ class ControlBuiltinToolsHaltTest {
             switch (this) {
                 case FOLLOW_UP -> tools.followUp(QUESTION, DECISION_FIELDS, List.of("先停用再删除"), toolContext);
                 case FAIL -> tools.fail("无法删除", toolContext);
-                case FINISH -> tools.finish("已处理", toolContext);
+                case FINISH -> tools.finish("已处理", null, toolContext);
             }
         }
     }

@@ -123,6 +123,7 @@ CREATE TABLE `task_graph_node` (
     `delegate_depth` INT NOT NULL DEFAULT 0 COMMENT                                                     '委派深度',
     `status` VARCHAR(32) NOT NULL DEFAULT 'PENDING' COMMENT                                             '步骤状态[PENDING, READY, RUNNING, WAITING_DELEGATE, SUSPENDED, DONE, FAILED, SKIPPED, CANCELLED, TIMEOUT]',
     `result` VARCHAR(2000) DEFAULT NULL COMMENT                                                         '节点结论：完成时给用户的结论',
+    `result_tables` JSON DEFAULT NULL COMMENT                                                           '节点结论引用的表格数据（证据 id + 路径 + 标题）',
     `state` JSON DEFAULT NULL COMMENT                                                                   '节点空间（便签、轮次、动作）',
     `error_code` VARCHAR(64) DEFAULT NULL COMMENT                                                       '错误码',
     `error_message` VARCHAR(1000) DEFAULT NULL COMMENT                                                  '错误信息',
@@ -346,3 +347,6 @@ CREATE TABLE `tool_block_record` (
     INDEX `idx_organ_tool_time` (`organ_id`, `tool_name`, `create_time`),
     INDEX `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT=                             '工具调用拦截记录表';
+
+ALTER TABLE `task_graph_node`
+    ADD COLUMN `result_tables` JSON DEFAULT NULL COMMENT '节点结论引用的表格数据（证据 id + 路径 + 标题）' AFTER `result`;

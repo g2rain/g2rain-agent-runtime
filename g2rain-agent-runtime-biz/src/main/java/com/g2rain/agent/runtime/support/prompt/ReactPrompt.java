@@ -54,7 +54,7 @@ public final class ReactPrompt {
         - 只有 output_schema 中 required=true 的产出必须写入，其余可以不写。
 
         【结束节点】
-        - 目标已完成：调用 builtin_node_finish，output 写给用户看的结论（查询要写清有哪些或没有），不能为空。
+        - 目标已完成：调用 builtin_node_finish。output 写给用户看的结论：判断、汇总、需要注意的点。列表或明细不要逐条写进 output，用 tables 引用对应证据和路径，系统会把完整数据附在答复后面；这样数据不会因为你看到的是省略过的内容而出错。
         - 查询结果表明本节点的写操作不需要执行（如对象已存在）：调用 builtin_node_skip（提供该工具时），reason 写明依据。
         - 需要用户回答：调用 builtin_node_follow_up，节点挂起等待回复。
         - 无法继续完成：调用 builtin_node_fail，说明原因和用户可以怎么做。

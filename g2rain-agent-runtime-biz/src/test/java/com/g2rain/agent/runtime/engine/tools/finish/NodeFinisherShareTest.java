@@ -17,7 +17,9 @@ import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.DefaultNodeScope;
 import com.g2rain.agent.runtime.engine.state.DefaultTurnScope;
 import com.g2rain.agent.runtime.engine.state.EntityExtractor;
+import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.state.TurnScopes;
+import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
@@ -55,7 +57,8 @@ class NodeFinisherShareTest {
         finishPolicy = mock(FinishPolicy.class);
         when(finishPolicy.evaluate(any())).thenReturn(FinishDecision.allow());
         platformCatalog = mock(PlatformCatalog.class);
-        finisher = new NodeFinisher(finishPolicy, new EntityExtractor(platformCatalog, mock(RuntimeProperties.class)));
+        finisher = new NodeFinisher(finishPolicy, new EntityExtractor(platformCatalog, mock(RuntimeProperties.class)),
+            mock(EvidenceReader.class), mock(RuntimeStateFacade.class), new RuntimeProperties());
     }
 
     /** N8：平台同名 share 输出 → 拒绝且未 DONE、未写共享。 */

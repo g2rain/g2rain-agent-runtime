@@ -9,12 +9,17 @@ import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
+import com.g2rain.agent.runtime.domain.task.TableRef;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.spec.SideEffect;
+import com.g2rain.common.json.JsonCodecFactory;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.NullNode;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,9 +54,34 @@ class GoalEvidenceAssemblerTest {
         TurnContext ctx = new TurnContext(new TurnRequest(), turn);
 
         GoalEvidencePack pack = GoalEvidenceAssembler.assemble(ctx, new RuntimeProperties.GoalGate(),
-            _ -> List.of(failed));
+            _ -> List.of(failed), _ -> NullNode.getInstance());
 
         assertThat(pack.nodes()).hasSize(1);
         assertThat(pack.nodes().getFirst().evidence()).isEmpty();
+    }
+
+    /** 节点引用的表格只带标题、总数和列名。 */
+    @Test
+    void tables_summaryOmitsRows() {
+        TaskNode node = new TaskNode();
+        node.setNodeId("n1");
+        node.setStatus(NodeStatus.DONE);
+        node.setResultTables(List.of(new TableRef("e1", "data.list", "订单")));
+        TaskGraph graph = new TaskGraph();
+        graph.setNodes(List.of(node));
+        TaskMetadata meta = new TaskMetadata();
+        meta.setGoalSummary("goal");
+        TurnScope turn = mock(TurnScope.class);
+        when(turn.task()).thenReturn(Optional.of(meta));
+        when(turn.graph()).thenReturn(graph);
+        when(turn.dialogue(anyInt())).thenReturn(List.of());
+        TurnContext ctx = new TurnContext(new TurnRequest(), turn);
+        JsonNode payload = JsonCodecFactory.instance().str2node("{\"data\":{\"list\":[{\"id\":1,\"name\":\"a\"},{\"id\":2}]}}");
+
+        GoalEvidencePack pack = GoalEvidenceAssembler.assemble(ctx, new RuntimeProperties.GoalGate(),
+            _ -> List.of(), evidenceId -> Objects.equals(evidenceId, "e1") ? payload : NullNode.getInstance());
+
+        assertThat(pack.nodes().getFirst().tables()).containsExactly(
+            new GoalNodeSummary.TableBrief("订单", 2, List.of("id", "name")));
     }
 }

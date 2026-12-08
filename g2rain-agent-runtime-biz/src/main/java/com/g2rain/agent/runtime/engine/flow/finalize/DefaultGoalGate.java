@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
@@ -111,7 +112,9 @@ public final class DefaultGoalGate implements GoalGate {
 
         RuntimeProperties.GoalGate cfg = runtimeProperties.getGoalGate();
         GoalEvidencePack pack = GoalEvidenceAssembler.assemble(ctx, cfg,
-            nodeId -> stateFacade.evidenceOf(ctx.getTurn(), nodeId));
+            nodeId -> stateFacade.evidenceOf(ctx.getTurn(), nodeId),
+            evidenceId -> stateFacade.payload(ctx.getTurn(),
+                ctx.getTurn().task().map(TaskMetadata::getTaskId).orElse(""), evidenceId));
         String adopted = adoptable(pack);
         if (Objects.nonNull(adopted)) {
             return traced(adopted, ReplySource.NODE);
@@ -284,17 +287,20 @@ public final class DefaultGoalGate implements GoalGate {
      * @param ref       结论的引用标记；没有结论时为 null
      * @param truncated 结论被截短时为 true；否则为 null
      * @param evidence  节点最近的成功调用摘要
+     * @param tables    附带的数据表格概要，不含行数据；没有时为 {@code null}
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record NodeView(@Nullable String title, @Nullable String objective, String status, @Nullable String target,
                             boolean claimed, boolean writable, boolean delegated, @Nullable String result,
-                            @Nullable String ref, @Nullable Boolean truncated, List<GoalNodeSummary.Call> evidence) {
+                            @Nullable String ref, @Nullable Boolean truncated, List<GoalNodeSummary.Call> evidence,
+                            @Nullable List<GoalNodeSummary.TableBrief> tables) {
 
         static NodeView from(GoalNodeSummary node, String ref, int maxChars) {
             String clipped = clip(node.result(), maxChars);
+            List<GoalNodeSummary.TableBrief> tables = node.tables();
             return new NodeView(node.title(), clip(node.objective(), maxChars), node.status(), node.target(),
                 node.claimed(), node.writable(), node.delegated(), clipped, Objects.isNull(clipped) ? null : ref,
-                truncatedFlag(node.result(), clipped), node.evidence());
+                truncatedFlag(node.result(), clipped), node.evidence(), tables.isEmpty() ? null : tables);
         }
     }
 

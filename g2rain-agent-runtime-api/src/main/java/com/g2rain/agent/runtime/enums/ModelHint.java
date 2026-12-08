@@ -100,6 +100,7 @@ public enum ModelHint {
     NEXT_CALL_WRITE("model.next.call_write", "先直接调用写工具，被拦下要求确认后再调用 builtin_node_approval"),
     NEXT_APPROVAL_TOOL("model.next.approval_tool", "toolName 改填 {tool} 后重新申请"),
     NEXT_FINISH("model.next.finish", "调用 builtin_node_finish 结束本节点"),
+    NEXT_FINISH_TABLE("model.next.finish_table", "修正 tables 后重新调用 builtin_node_finish：每条须引用本节点或上游可达证据，path 取到数组或对象，条数不超过上限"),
     NEXT_DECISION("model.next.decision", "不要执行其他写操作，也不要直接失败；调用 builtin_node_follow_up 向用户说明被拦下的全部原因，由用户决定如何处理"),
     NEXT_LOOKUP("model.next.lookup", "先按 [{tool}] 被拦下时的提示完成查询，再重新调用 [{tool}]"),
     NEXT_SKIP("model.next.skip", "先查询确认该写操作是否需要执行；需要执行就调用写工具"),

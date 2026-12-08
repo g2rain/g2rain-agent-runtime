@@ -14,6 +14,7 @@ import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
 import com.g2rain.agent.runtime.spec.SideEffect;
+import com.g2rain.agent.runtime.domain.task.TableRef;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
@@ -172,24 +173,28 @@ public class ControlBuiltinTools implements BuiltinTools {
      * 本节点完成：结束本节点循环。
      *
      * <p>有补查待完成时拒绝。先过 finish 门槛（必填产出、节点完成目标等）。通过则节点标 DONE、落下 output，并沉淀实体候选。
-     * 未达标只记下拒绝原因，节点状态不变，循环可继续。{@code output} 须是给用户看的结论。
-     * 例：{@code finish("已查到 2 条待发货订单", toolContext)}</p>
+     * 未达标只记下拒绝原因，节点状态不变，循环可继续。{@code output} 写判断与汇总，列表用 {@code tables} 引用证据。
+     * 例：{@code finish("共 2 条待发货订单", List.of(new TableRef("e1", "data.list", "待发货")), toolContext)}</p>
      *
      * @param output      节点正式产出
+     * @param tables      列表或明细引用；可空
      * @param toolContext Spring AI 工具上下文，内含本节点执行现场
      * @return 控流后的节点状态名；finish 被拒时 message 为拒绝原因，通过时 message 为空
      */
     @Tool(
         name = "builtin_node_finish",
         description = """
-            本节点完成, 结束本节点循环。output 必须是给用户看的结论（查询写清有哪些或没有），禁止空。
+            本节点完成, 结束本节点循环。output 写给用户看的结论：判断、汇总、需要注意的点，禁止空。列表或明细不要逐条写进 output，用 tables 引用对应证据和路径。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.FINISH, step = RuntimeMessage.STEP_FINISH)
-    public NodeActionResult finish(@ToolParam(description = "节点正式产出") String output, ToolContext toolContext) {
+    public NodeActionResult finish(@ToolParam(description = "节点正式产出：判断、汇总、需要注意的点") String output,
+                                   @ToolParam(required = false, description = "列表或明细数据：引用证据，系统会把完整数据作为表格附在答复后")
+                                   @Nullable List<TableRef> tables,
+                                   ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         HaltResolver.requireNoLookup(ctx);
-        nodeFinisher.finish(ctx, RuntimeUtils.unescapeLiteral(output));
+        nodeFinisher.finish(ctx, RuntimeUtils.unescapeLiteral(output), tables);
         return new NodeActionResult(ctx.getNodeStatus().name(), ctx.getFinishRejectedReason());
     }
 

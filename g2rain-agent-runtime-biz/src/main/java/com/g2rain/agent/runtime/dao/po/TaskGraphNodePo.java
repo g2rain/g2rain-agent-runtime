@@ -82,6 +82,11 @@ public class TaskGraphNodePo extends BasePo {
     private String result;
 
     /**
+     * 节点结论引用的表格数据（证据 id + 路径 + 标题）
+     */
+    private String resultTables;
+
+    /**
      * 错误码
      */
     private String errorCode;

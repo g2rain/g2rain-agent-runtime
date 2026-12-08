@@ -2,12 +2,15 @@ package com.g2rain.agent.runtime.service.impl;
 
 import com.g2rain.agent.runtime.dao.TaskGraphNodeDao;
 import com.g2rain.agent.runtime.dao.TaskInstanceDao;
+import com.g2rain.agent.runtime.dao.TaskNodePayloadDao;
 import com.g2rain.agent.runtime.dao.ToolBlockRecordDao;
 import com.g2rain.agent.runtime.dao.ToolCallRecordDao;
 import com.g2rain.agent.runtime.dao.po.TaskGraphNodePo;
 import com.g2rain.agent.runtime.dao.po.TaskInstancePo;
+import com.g2rain.agent.runtime.dao.po.TaskNodePayloadPo;
 import com.g2rain.agent.runtime.dao.po.ToolBlockRecordPo;
 import com.g2rain.agent.runtime.dao.po.ToolCallRecordPo;
+import com.g2rain.agent.runtime.domain.state.task.PayloadType;
 import com.g2rain.agent.runtime.dto.TaskInstanceSelectDto;
 import com.g2rain.agent.runtime.vo.TrajectoryVo;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +41,7 @@ class TrajectoryServiceTest {
     private TaskGraphNodeDao taskGraphNodeDao;
     private ToolCallRecordDao toolCallRecordDao;
     private ToolBlockRecordDao toolBlockRecordDao;
+    private TaskNodePayloadDao taskNodePayloadDao;
     private TrajectoryServiceImpl service;
 
     @BeforeEach
@@ -46,11 +50,13 @@ class TrajectoryServiceTest {
         taskGraphNodeDao = mock(TaskGraphNodeDao.class);
         toolCallRecordDao = mock(ToolCallRecordDao.class);
         toolBlockRecordDao = mock(ToolBlockRecordDao.class);
+        taskNodePayloadDao = mock(TaskNodePayloadDao.class);
         service = new TrajectoryServiceImpl();
         setField(service, "taskInstanceDao", taskInstanceDao);
         setField(service, "taskGraphNodeDao", taskGraphNodeDao);
         setField(service, "toolCallRecordDao", toolCallRecordDao);
         setField(service, "toolBlockRecordDao", toolBlockRecordDao);
+        setField(service, "taskNodePayloadDao", taskNodePayloadDao);
     }
 
     @Test
@@ -121,6 +127,34 @@ class TrajectoryServiceTest {
         assertEquals(1, vo.getBlocks().size());
         assertEquals("c-block", vo.getBlocks().getFirst().getCallId());
         assertEquals("WriteGate", vo.getBlocks().getFirst().getBlockedBy());
+        verify(taskNodePayloadDao, never()).selectByPayloadIds(anyCollection(), any());
+    }
+
+    /** 行内 response 直接带上；溢出报文按 payload id 批量读取，不逐条查。 */
+    @Test
+    void response_inlineAndPayloadBatch() {
+        LocalDateTime t1 = LocalDateTime.of(2026, 12, 8, 10, 0);
+        when(taskInstanceDao.selectSummaryList(any())).thenReturn(List.of(task("task-a", 1L, "SUCCEEDED", "trace", t1, t1)));
+        when(taskGraphNodeDao.selectByTaskIds(anyCollection())).thenReturn(List.of());
+        ToolCallRecordPo inline = call("c-inline", "task-a", "n1", 1, t1);
+        inline.setResponse("{\"inline\":true}");
+        ToolCallRecordPo spilled = call("c-spill", "task-a", "n1", 2, t1.plusSeconds(1));
+        spilled.setPayloadId("p1");
+        spilled.setResponse("stub");
+        when(toolCallRecordDao.selectByTaskIds(anyCollection())).thenReturn(List.of(inline, spilled));
+        when(toolBlockRecordDao.selectByTaskIds(anyCollection())).thenReturn(List.of());
+        TaskNodePayloadPo payload = new TaskNodePayloadPo();
+        payload.setPayloadId("p1");
+        payload.setPayloadData("{\"rows\":[1,2,3]}");
+        when(taskNodePayloadDao.selectByPayloadIds(anyCollection(), org.mockito.ArgumentMatchers.eq(PayloadType.ARTIFACT.name())))
+            .thenReturn(List.of(payload));
+
+        TrajectoryVo vo = service.conversation("conv-1");
+
+        assertEquals("{\"inline\":true}", vo.getCalls().get(0).getResponse());
+        assertEquals("{\"rows\":[1,2,3]}", vo.getCalls().get(1).getResponse());
+        verify(taskNodePayloadDao).selectByPayloadIds(org.mockito.ArgumentMatchers.eq(List.of("p1")),
+            org.mockito.ArgumentMatchers.eq(PayloadType.ARTIFACT.name()));
     }
 
     private static TaskInstancePo task(String taskId, Long agentId, String status, String traceId,

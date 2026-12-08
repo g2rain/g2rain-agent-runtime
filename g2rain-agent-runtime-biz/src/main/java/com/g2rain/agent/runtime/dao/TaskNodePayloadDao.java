@@ -5,7 +5,9 @@ import com.g2rain.agent.runtime.dto.TaskNodePayloadSelectDto;
 import com.g2rain.data.isolation.annotations.DataIsolation;
 import com.g2rain.data.isolation.annotations.IgnoreIsolation;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -109,4 +111,14 @@ public interface TaskNodePayloadDao {
      */
     @IgnoreIsolation
     List<TaskNodePayloadPo> selectListWithoutIsolation(TaskNodePayloadSelectDto selectDto);
+
+    /**
+     * 按报文 id 批量取指定类型的报文。
+     *
+     * @param payloadIds  报文 id；调用方保证非空
+     * @param payloadType 报文类型
+     * @return 报文行
+     */
+    List<TaskNodePayloadPo> selectByPayloadIds(@Param("payloadIds") Collection<String> payloadIds,
+                                               @Param("payloadType") String payloadType);
 }

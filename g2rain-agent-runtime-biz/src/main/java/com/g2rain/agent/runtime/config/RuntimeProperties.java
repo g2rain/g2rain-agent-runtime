@@ -237,6 +237,11 @@ public class RuntimeProperties {
         private int maxNoProgressRounds = 3;
 
         /**
+         * finish 的 tables 最多条数
+         */
+        private int finishTablesMax = 3;
+
+        /**
          * 数据块、节点历史、输出三份 token 预算的比例。
          */
         private final BudgetRatio budgetRatio = new BudgetRatio();
@@ -492,6 +497,11 @@ public class RuntimeProperties {
          * 单个附件 content 最大字符数
          */
         private int maxChars = 500000;
+
+        /**
+         * 单张表写入附件的最大行数；超出后只保留前若干行，total 仍为真实行数
+         */
+        private int tableRowsMax = 1000;
     }
 
     /**

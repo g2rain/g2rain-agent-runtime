@@ -138,6 +138,11 @@ public enum RuntimeErrorCode implements ErrorCode {
     MODEL_CONTEXT_OVERFLOW("agent_runtime.40035", ErrorKind.INVALID_ARGUMENT, "本次输入超过了模型的上下文长度"),
 
     /**
+     * finish 的 tables 不合法：条数超限、证据不可达，或路径不是数组或对象。
+     */
+    FINISH_TABLE_INVALID("agent_runtime.40036", ErrorKind.INVALID_ARGUMENT, "结论引用的表格不合法：条数超限、证据不可达，或路径不是数组或对象"),
+
+    /**
      * 模型限流（上游 429）。
      */
     MODEL_RATE_LIMIT("agent_runtime.42901", ErrorKind.RATE_LIMITED, "{0:message}"),

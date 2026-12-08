@@ -123,7 +123,7 @@ public interface ToolCallRecordDao {
                                          @Param("callIds") Collection<String> callIds);
 
     /**
-     * 按任务主键集合查询调用记录（不含响应原文），按创建时间、主键升序。
+     * 按任务主键集合查询调用记录（含响应列），按创建时间、主键升序。
      *
      * @param taskIds 任务业务标识集合；调用方保证非空
      * @return 调用记录列表

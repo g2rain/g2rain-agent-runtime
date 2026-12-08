@@ -67,6 +67,7 @@ g2rain:
       react:
         max-rounds: 32
         max-no-progress-rounds: 3
+        finish-tables-max: 3
         budget-ratio:
           data: 3
           history: 5
@@ -84,6 +85,8 @@ g2rain:
         omitted-refs-max: 20
         brief-max-chars: 200
         fingerprint-trip-limit: 3
+      attachment:
+        table-rows-max: 1000
       goal-gate:
         enabled: true
         prompt-max-chars: 500

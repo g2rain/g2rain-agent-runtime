@@ -20,15 +20,17 @@ import java.util.List;
  * @param delegated 是否为委派出的前置节点
  * @param result    节点结论；未完成为空
  * @param evidence  节点最近的成功调用摘要，用于核对结论是否有依据
+ * @param tables    附带的数据表格概要，不含行数据
  * @author alpha
  * @since 2026/8/21
  */
 public record GoalNodeSummary(String nodeId, @Nullable String title, @Nullable String objective, String status,
                               @Nullable String target, boolean claimed, boolean writable, boolean delegated,
-                              @Nullable String result, List<Call> evidence) {
+                              @Nullable String result, List<Call> evidence, List<TableBrief> tables) {
 
     public GoalNodeSummary {
         evidence = List.copyOf(evidence);
+        tables = List.copyOf(tables);
     }
 
     /**
@@ -39,5 +41,19 @@ public record GoalNodeSummary(String nodeId, @Nullable String title, @Nullable S
      */
     public record Call(String tool, String result) {
 
+    }
+
+    /**
+     * 一张表的概要，不含行数据。
+     *
+     * @param title   标题；可空
+     * @param total   真实行数
+     * @param columns 列名
+     */
+    public record TableBrief(@Nullable String title, int total, List<String> columns) {
+
+        public TableBrief {
+            columns = List.copyOf(columns);
+        }
     }
 }

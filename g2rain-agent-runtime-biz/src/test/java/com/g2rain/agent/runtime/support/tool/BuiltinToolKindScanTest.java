@@ -1,7 +1,6 @@
 package com.g2rain.agent.runtime.support.tool;
 
 import com.g2rain.agent.runtime.engine.tools.builtin.ControlBuiltinTools;
-import com.g2rain.agent.runtime.engine.tools.builtin.EnvBuiltinTools;
 import com.g2rain.agent.runtime.engine.tools.builtin.NodeBuiltinTools;
 import com.g2rain.agent.runtime.engine.tools.builtin.SessionBuiltinTools;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
@@ -29,8 +28,7 @@ class BuiltinToolKindScanTest {
     private static final List<Class<?>> TOOL_CLASSES = List.of(
         ControlBuiltinTools.class,
         NodeBuiltinTools.class,
-        SessionBuiltinTools.class,
-        EnvBuiltinTools.class
+        SessionBuiltinTools.class
     );
 
     private static final Set<RuntimeMessage> MESSAGES = EnumSet.allOf(RuntimeMessage.class);

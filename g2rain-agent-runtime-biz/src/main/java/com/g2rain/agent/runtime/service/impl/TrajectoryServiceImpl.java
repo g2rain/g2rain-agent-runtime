@@ -2,12 +2,15 @@ package com.g2rain.agent.runtime.service.impl;
 
 import com.g2rain.agent.runtime.dao.TaskGraphNodeDao;
 import com.g2rain.agent.runtime.dao.TaskInstanceDao;
+import com.g2rain.agent.runtime.dao.TaskNodePayloadDao;
 import com.g2rain.agent.runtime.dao.ToolBlockRecordDao;
 import com.g2rain.agent.runtime.dao.ToolCallRecordDao;
 import com.g2rain.agent.runtime.dao.po.TaskGraphNodePo;
 import com.g2rain.agent.runtime.dao.po.TaskInstancePo;
+import com.g2rain.agent.runtime.dao.po.TaskNodePayloadPo;
 import com.g2rain.agent.runtime.dao.po.ToolBlockRecordPo;
 import com.g2rain.agent.runtime.dao.po.ToolCallRecordPo;
+import com.g2rain.agent.runtime.domain.state.task.PayloadType;
 import com.g2rain.agent.runtime.dto.TaskInstanceSelectDto;
 import com.g2rain.agent.runtime.service.TrajectoryService;
 import com.g2rain.agent.runtime.vo.TrajectoryVo;
@@ -47,6 +50,9 @@ public class TrajectoryServiceImpl implements TrajectoryService {
     @Resource
     private ToolBlockRecordDao toolBlockRecordDao;
 
+    @Resource
+    private TaskNodePayloadDao taskNodePayloadDao;
+
     @Override
     public TrajectoryVo conversation(String conversationId) {
         TrajectoryVo vo = new TrajectoryVo();
@@ -81,8 +87,10 @@ public class TrajectoryServiceImpl implements TrajectoryService {
             task.getNodes().add(toNode(node));
         }
 
-        for (ToolCallRecordPo call : toolCallRecordDao.selectByTaskIds(taskIds)) {
-            vo.getCalls().add(toCall(call));
+        List<ToolCallRecordPo> calls = toolCallRecordDao.selectByTaskIds(taskIds);
+        Map<String, String> payloads = payloadsOf(calls);
+        for (ToolCallRecordPo call : calls) {
+            vo.getCalls().add(toCall(call, payloads));
         }
 
         for (ToolBlockRecordPo block : toolBlockRecordDao.selectByTaskIds(taskIds)) {
@@ -113,7 +121,32 @@ public class TrajectoryServiceImpl implements TrajectoryService {
         return node;
     }
 
-    private static TrajectoryVo.Call toCall(ToolCallRecordPo po) {
+    /**
+     * 溢出到报文表的响应，一次按 payload id 查出。
+     *
+     * @param calls 调用记录
+     * @return payloadId → 报文原文
+     */
+    private Map<String, String> payloadsOf(List<ToolCallRecordPo> calls) {
+        List<String> payloadIds = new ArrayList<>();
+        for (ToolCallRecordPo call : calls) {
+            if (Strings.isNotBlank(call.getPayloadId())) {
+                payloadIds.add(call.getPayloadId());
+            }
+        }
+        if (payloadIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> payloads = new LinkedHashMap<>();
+        for (TaskNodePayloadPo row : taskNodePayloadDao.selectByPayloadIds(payloadIds, PayloadType.ARTIFACT.name())) {
+            if (Strings.isNotBlank(row.getPayloadId()) && Strings.isNotBlank(row.getPayloadData())) {
+                payloads.put(row.getPayloadId(), row.getPayloadData());
+            }
+        }
+        return payloads;
+    }
+
+    private static TrajectoryVo.Call toCall(ToolCallRecordPo po, Map<String, String> payloads) {
         TrajectoryVo.Call call = new TrajectoryVo.Call();
         call.setCallId(po.getCallId());
         call.setTaskId(po.getTaskId());
@@ -122,6 +155,7 @@ public class TrajectoryServiceImpl implements TrajectoryService {
         call.setToolName(po.getToolName());
         call.setSideEffect(po.getSideEffect());
         call.setRequest(po.getRequest());
+        call.setResponse(responseOf(po, payloads));
         call.setCallStatus(po.getCallStatus());
         call.setBusinessOk(po.getBusinessOk());
         call.setEmptyResult(po.getEmptyResult());
@@ -131,6 +165,20 @@ public class TrajectoryServiceImpl implements TrajectoryService {
         call.setTraceId(po.getTraceId());
         call.setCreateTime(po.getCreateTime());
         return call;
+    }
+
+    /**
+     * 响应原文：报文 id 有值时取批量查回的报文，否则取调用记录上的 response。
+     *
+     * @param po       调用记录
+     * @param payloads payloadId → 报文原文
+     * @return 响应原文；两边都没有时为 {@code null}
+     */
+    private static String responseOf(ToolCallRecordPo po, Map<String, String> payloads) {
+        if (Strings.isBlank(po.getPayloadId())) {
+            return po.getResponse();
+        }
+        return payloads.get(po.getPayloadId());
     }
 
     private static TrajectoryVo.Block toBlock(ToolBlockRecordPo po) {

@@ -102,7 +102,7 @@ public class TrajectoryVo {
     }
 
     /**
-     * 工具调用摘要（不含响应原文）。
+     * 工具调用摘要。响应原文来自调用记录；溢出到报文表时为报文内容。
      */
     @Setter
     @Getter
@@ -130,6 +130,9 @@ public class TrajectoryVo {
 
         @Schema(description = "请求内容（已脱敏）")
         private String request;
+
+        @Schema(description = "响应原文；溢出到报文表时为报文内容")
+        private String response;
 
         @Schema(description = "调用状态")
         private String callStatus;

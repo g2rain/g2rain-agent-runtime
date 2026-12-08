@@ -1,13 +1,25 @@
 package com.g2rain.agent.runtime.engine.tools.finish;
 
+import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.domain.task.TableRef;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
+import com.g2rain.agent.runtime.engine.flow.finalize.TableMaterial;
 import com.g2rain.agent.runtime.engine.state.EntityExtractor;
+import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
+import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
+import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.enums.ModelHint;
+import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
+import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -34,20 +46,50 @@ public class NodeFinisher {
     private final EntityExtractor entityExtractor;
 
     /**
-     * 尝试完成节点。
+     * 证据是否在本节点或上游可达。
+     */
+    private final EvidenceReader evidenceReader;
+
+    /**
+     * 读取完整证据报文。
+     */
+    private final RuntimeStateFacade stateFacade;
+
+    /**
+     * tables 条数上限。
+     */
+    private final RuntimeProperties properties;
+
+    /**
+     * 尝试完成节点。没有表格引用。
      *
      * @param ctx    节点执行现场
      * @param output 节点正式产出
      * @return 已完成为 {@code true}；被拒为 {@code false}，原因见 {@link ToolExecutionContext#getFinishRejectedReason()}
      */
     public boolean finish(ToolExecutionContext ctx, Object output) {
+        return finish(ctx, output, List.of());
+    }
+
+    /**
+     * 尝试完成节点。{@code tables} 在门槛通过后校验，不合法则拒绝且节点不完成。
+     *
+     * @param ctx    节点执行现场
+     * @param output 节点正式产出
+     * @param tables 结论引用的表格；可空
+     * @return 已完成为 {@code true}；门槛未过为 {@code false}
+     */
+    public boolean finish(ToolExecutionContext ctx, Object output, @Nullable List<TableRef> tables) {
         FinishDecision decision = finishPolicy.evaluate(new FinishContext(output, ctx));
         if (!decision.allowed()) {
             ctx.applyFinishRejected(Objects.requireNonNullElse(decision.reason(), ModelHint.FINISH_REJECTED.text()));
             return false;
         }
 
+        List<TableRef> refs = Objects.requireNonNullElse(tables, List.of());
+        requireTables(ctx, refs);
         entityExtractor.requireShareable(ctx.contract());
+        ctx.getNode().setResultTables(new ArrayList<>(refs));
         ctx.applyFinish(output);
         entityExtractor.captureOutputs(ctx.scope(), ctx.contract());
         // 技能有写工具、节点却无完成目标就结束：观察规划漏填 target 的频率
@@ -58,5 +100,38 @@ public class NodeFinisher {
                 .info();
         }
         return true;
+    }
+
+    /**
+     * 校验 tables：条数、证据可达，且路径取到数组或对象。
+     *
+     * @param ctx  节点执行现场
+     * @param refs 表格引用
+     */
+    private void requireTables(ToolExecutionContext ctx, List<TableRef> refs) {
+        if (refs.isEmpty()) {
+            return;
+        }
+        if (refs.size() > properties.getReact().getFinishTablesMax()) {
+            throw rejected();
+        }
+        for (TableRef ref : refs) {
+            if (Strings.isBlank(ref.evidenceId()) || !evidenceReader.reachable(ctx, ref.evidenceId())) {
+                throw rejected();
+            }
+            JsonNode payload = stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), ref.evidenceId());
+            if (TableMaterial.notTabular(TableMaterial.locate(payload, ref.path()))) {
+                throw rejected();
+            }
+        }
+    }
+
+    /**
+     * tables 不合法。
+     *
+     * @return 拒绝异常
+     */
+    private static ToolRejectedException rejected() {
+        return new ToolRejectedException(RuntimeErrorCode.FINISH_TABLE_INVALID, ModelHint.NEXT_FINISH_TABLE.text());
     }
 }

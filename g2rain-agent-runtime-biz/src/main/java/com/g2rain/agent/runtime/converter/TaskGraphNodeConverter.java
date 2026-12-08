@@ -1,15 +1,19 @@
 package com.g2rain.agent.runtime.converter;
 
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
+import com.g2rain.agent.runtime.domain.task.TableRef;
+import com.g2rain.agent.runtime.engine.state.StateCodec;
 import com.g2rain.common.converter.CommonConverter;
 import com.g2rain.agent.runtime.dao.po.TaskGraphNodePo;
 import com.g2rain.agent.runtime.dto.TaskGraphNodeDto;
 import com.g2rain.agent.runtime.vo.TaskGraphNodeVo;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.Named;
 import org.mapstruct.factory.Mappers;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 任务图步骤表转换器
@@ -63,5 +67,28 @@ public interface TaskGraphNodeConverter {
     @Mapping(target = "updateTime", ignore = true)
     @Mapping(target = "state", ignore = true)
     @Mapping(target = "status", source = "status")
+    @Mapping(target = "resultTables", source = "resultTables", qualifiedByName = "resultTablesListToJson")
     TaskGraphNodeDto node2dto(TaskNode node);
+
+    /**
+     * 库列 JSON → 表格引用。
+     *
+     * @param raw JSON 文本；可空
+     * @return 表格引用；空为 {@code null}
+     */
+    @Named("resultTablesJsonToList")
+    default List<TableRef> resultTablesJsonToList(String raw) {
+        return StateCodec.resultTables(raw);
+    }
+
+    /**
+     * 表格引用 → 库列 JSON。
+     *
+     * @param tables 表格引用；可空
+     * @return JSON；空为 {@code null}
+     */
+    @Named("resultTablesListToJson")
+    default String resultTablesListToJson(List<TableRef> tables) {
+        return StateCodec.resultTablesJson(tables);
+    }
 }

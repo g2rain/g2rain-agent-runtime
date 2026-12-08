@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.domain.graph;
 
 
 import com.g2rain.agent.runtime.domain.plan.PlanStep;
+import com.g2rain.agent.runtime.domain.task.TableRef;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -9,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 任务图上的一个可调度节点，对应计划中的一个步骤。
@@ -77,6 +79,11 @@ public class TaskNode {
     private @Nullable String result;
 
     /**
+     * 结论引用的表格（证据 id + 路径 + 标题）；Redis 快照随节点一起序列化。
+     */
+    private List<TableRef> resultTables = new ArrayList<>();
+
+    /**
      * 失败码；成功为空。
      */
     private @Nullable String errorCode;
@@ -100,6 +107,15 @@ public class TaskNode {
      * 进入终态（完成、失败、取消、跳过）的时间（毫秒）。
      */
     private @Nullable Long finishedAt;
+
+    /**
+     * 写入结论引用的表格；{@code null} 视为没有。
+     *
+     * @param resultTables 表格引用；可空
+     */
+    public void setResultTables(@Nullable List<TableRef> resultTables) {
+        this.resultTables = Objects.isNull(resultTables) ? new ArrayList<>() : resultTables;
+    }
 
     /**
      * 从计划步骤创建节点的运行时表示。

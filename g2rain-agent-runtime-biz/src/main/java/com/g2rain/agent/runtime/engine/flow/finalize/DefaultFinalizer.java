@@ -50,6 +50,11 @@ public final class DefaultFinalizer implements Finalizer {
     private final GoalGate goalGate;
 
     /**
+     * 把已完成节点引用的证据渲染成表格附件。
+     */
+    private final TableRenderer tableRenderer;
+
+    /**
      * 评估 → 呈现回执 → 终态任务关闭，并返回最终 {@link TurnResult}。
      *
      * @param ctx 本轮上下文
@@ -60,6 +65,7 @@ public final class DefaultFinalizer implements Finalizer {
         GoalEvaluation evaluation = evaluate(ctx);
         ctx.setGoalEvaluation(evaluation);
         present(ctx, evaluation);
+        tableRenderer.attach(ctx);
         TurnResult result = ensureResult(ctx);
         if (evaluation.terminal() && ctx.getTurn().task().isPresent()) {
             ctx.getTurn().close(evaluation.taskStatus(),

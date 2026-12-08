@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.state;
 
 
 import com.g2rain.agent.runtime.domain.graph.TaskEdge;
+import com.g2rain.agent.runtime.domain.task.TableRef;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
@@ -90,6 +91,13 @@ public final class StateCodec {
     };
 
     /**
+     * 节点结论引用的表格列表反序列化类型。
+     */
+    private static final TypeReference<List<TableRef>> RESULT_TABLES = new TypeReference<>() {
+
+    };
+
+    /**
      * 静态编解码工具，禁止实例化。
      */
     private StateCodec() {
@@ -120,6 +128,38 @@ public final class StateCodec {
         }
 
         List<Attachment> list = JSON.str2obj(raw, ATTACHMENTS);
+        if (list.isEmpty()) {
+            return null;
+        }
+
+        return List.copyOf(list);
+    }
+
+    /**
+     * 表格引用 → 库列 JSON；空列表返回 {@code null}（不写空数组）。
+     *
+     * @param tables 表格引用；可空
+     * @return JSON 文本；无可写内容时为 {@code null}
+     */
+    public static @Nullable String resultTablesJson(@Nullable List<TableRef> tables) {
+        if (Objects.isNull(tables) || tables.isEmpty()) {
+            return null;
+        }
+        return JSON.obj2str(tables);
+    }
+
+    /**
+     * 库列 JSON → 表格引用；空白或空数组返回 {@code null}。
+     *
+     * @param raw JSON 文本；可空
+     * @return 表格引用；无可读内容时为 {@code null}
+     */
+    public static @Nullable List<TableRef> resultTables(@Nullable String raw) {
+        if (Strings.isBlank(raw)) {
+            return null;
+        }
+
+        List<TableRef> list = JSON.str2obj(raw, RESULT_TABLES);
         if (list.isEmpty()) {
             return null;
         }

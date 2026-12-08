@@ -105,6 +105,7 @@ public class GraphRepository {
                 node.setTargetClaimed(Boolean.TRUE.equals(vo.getTargetClaimed()));
                 node.setProviderInserted(Boolean.TRUE.equals(vo.getProviderInserted()));
                 node.setResult(vo.getResult());
+                node.setResultTables(TaskGraphNodeConverter.INSTANCE.resultTablesJsonToList(vo.getResultTables()));
                 if (Objects.nonNull(vo.getDelegateDepth())) {
                     node.setDelegateDepth(vo.getDelegateDepth());
                 }
@@ -224,6 +225,7 @@ public class GraphRepository {
                 dto.setProviderInserted(node.isProviderInserted());
                 dto.setStatus(node.getStatus().name());
                 dto.setResult(RuntimeUtils.clip(node.getResult(), NODE_RESULT_MAX));
+                dto.setResultTables(TaskGraphNodeConverter.INSTANCE.resultTablesListToJson(node.getResultTables()));
                 dto.setDelegateDepth(node.getDelegateDepth());
                 dto.setErrorCode(node.getErrorCode());
                 dto.setErrorMessage(RuntimeUtils.clip(node.getErrorMessage(), NODE_ERROR_MESSAGE_MAX));
