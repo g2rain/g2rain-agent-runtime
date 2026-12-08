@@ -37,6 +37,14 @@ public class RuntimeConfig {
         if (state.getDialogueMax() <= state.getDialogueKeepTurns() * 2) {
             throw new IllegalStateException("dialogueMax 必须大于 dialogueKeepTurns 的两倍");
         }
+        RuntimeProperties.BudgetRatio ratio = properties.getReact().getBudgetRatio();
+        int data = ratio.getData();
+        int history = ratio.getHistory();
+        int output = ratio.getOutput();
+        long sum = (long) data + history + output;
+        if (data < 0 || history < 0 || output < 0 || sum == 0) {
+            throw new IllegalStateException("g2rain.agent.runtime.react.budget-ratio 无效：三项之和不能为 0，任一项不能为负");
+        }
     }
 
     /**

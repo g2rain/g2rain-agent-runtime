@@ -31,6 +31,17 @@ public final class TableMaterial {
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
+     * 表格附件正文：列名、单元格文本与截断前的真实行数。
+     *
+     * @param columns 列名，按各字段首次出现的顺序
+     * @param rows    单元格文本；嵌套值为紧凑 JSON
+     * @param total   截断前的行数
+     */
+    public record Content(List<String> columns, List<List<String>> rows, int total) {
+
+    }
+
+    /**
      * 禁止实例化。
      */
     private TableMaterial() {
@@ -100,7 +111,7 @@ public final class TableMaterial {
      * @param rowMax 最多保留的行数
      * @return 表格正文
      */
-    public static TableContent content(JsonNode node, int rowMax) {
+    public static Content content(JsonNode node, int rowMax) {
         List<String> names = columns(node);
         int all = total(node);
         int limit = Math.clamp(rowMax, 0, all);
@@ -108,7 +119,7 @@ public final class TableMaterial {
         for (int i = 0; i < limit; i++) {
             rows.add(cells(node.isArray() ? node.get(i) : node, names));
         }
-        return new TableContent(names, rows, all);
+        return new Content(names, rows, all);
     }
 
     /**

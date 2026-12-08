@@ -108,7 +108,7 @@ class DefaultPromptAssemblerBudgetTest {
         }
         TokenMeter tokenMeter = new TokenMeter(properties);
         DefaultPromptAssembler assembler = new DefaultPromptAssembler(factory, properties, new PromptClock(),
-            tokenMeter, new PromptBudgeter(properties));
+            tokenMeter);
         NodeScope node = mock(NodeScope.class);
         when(node.nodeId()).thenReturn("n1");
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),

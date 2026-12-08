@@ -135,14 +135,14 @@ public class TableRenderer {
      * @param maxChars 字符上限
      * @return 序列化后的正文；0 行仍放不下时为 {@code null}
      */
-    private static @Nullable String fit(TableContent content, int maxChars) {
+    private static @Nullable String fit(TableMaterial.Content content, int maxChars) {
         List<List<String>> rows = content.rows();
         int low = 0;
         int high = rows.size();
         String fitted = null;
         while (low <= high) {
             int mid = (low + high) >>> 1;
-            String json = JSON.obj2str(new TableContent(content.columns(), rows.subList(0, mid), content.total()));
+            String json = JSON.obj2str(new TableMaterial.Content(content.columns(), rows.subList(0, mid), content.total()));
             if (json.length() <= maxChars) {
                 fitted = json;
                 low = mid + 1;

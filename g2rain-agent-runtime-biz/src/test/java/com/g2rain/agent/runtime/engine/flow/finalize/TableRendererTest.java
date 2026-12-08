@@ -124,9 +124,9 @@ class TableRendererTest {
         for (int i = 0; i < kept; i++) {
             prefix.add(List.of(i + "-" + cell));
         }
-        assertThat(JSON.obj2str(new TableContent(List.of("id"), prefix, count)).length()).isLessThanOrEqualTo(maxChars);
+        assertThat(JSON.obj2str(new TableMaterial.Content(List.of("id"), prefix, count)).length()).isLessThanOrEqualTo(maxChars);
         prefix.add(List.of(kept + "-" + cell));
-        assertThat(JSON.obj2str(new TableContent(List.of("id"), prefix, count)).length()).isGreaterThan(maxChars);
+        assertThat(JSON.obj2str(new TableMaterial.Content(List.of("id"), prefix, count)).length()).isGreaterThan(maxChars);
     }
 
     /** 委派节点和未完成节点不渲染。 */

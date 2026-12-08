@@ -27,7 +27,7 @@ import com.g2rain.agent.runtime.support.trace.TraceEvent;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.exception.ErrorKind;
-import com.g2rain.common.exception.protocol.JsonRpcCodes;
+import com.g2rain.common.exception.protocol.JsonRpcErrorBody;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
@@ -573,7 +573,7 @@ public class DefaultToolInvoker implements ToolInvoker {
     private static Observation mcpFailure(McpError mcpError, RuntimeException root) {
         var rpc = mcpError.getJsonRpcError();
         // 没有 RPC 体时按内部错误归入协议层失败
-        ErrorKind kind = Objects.isNull(rpc) ? ErrorKind.INTERNAL : JsonRpcCodes.kindOf(rpc.code());
+        ErrorKind kind = Objects.isNull(rpc) ? ErrorKind.INTERNAL : JsonRpcErrorBody.kindOf(rpc.code());
         return switch (kind) {
             case INVALID_ARGUMENT, PAYLOAD_TOO_LARGE -> ToolErrors.MCP_INVALID_PARAMS.observe(messageOf(root));
             case UNAUTHENTICATED, PERMISSION_DENIED, NOT_FOUND, CONFLICT, FAILED_PRECONDITION,

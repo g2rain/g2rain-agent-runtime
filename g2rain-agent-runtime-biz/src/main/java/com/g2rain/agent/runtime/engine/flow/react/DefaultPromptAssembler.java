@@ -89,11 +89,6 @@ public class DefaultPromptAssembler implements PromptAssembler {
     private final TokenMeter tokenMeter;
 
     /**
-     * 按固定部分算出数据块和输出预算。
-     */
-    private final PromptBudgeter promptBudgeter;
-
-    /**
      * 组装本轮模型请求：先算固定部分和预算，再按数据块预算裁剪，输出不超过预算。
      *
      * @param request 组装入参
@@ -145,8 +140,10 @@ public class DefaultPromptAssembler implements PromptAssembler {
         List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
         List<ChatTool> tools = toChatTools(request.toolCallbacks());
         int fixed = fixedTokens(system, blocks, tools);
-        PromptBudget budget = promptBudgeter.budget(fixed);
-        int rest = promptBudgeter.rest(fixed);
+        RuntimeProperties.Capacity capacity = runtimeProperties.getCapacity();
+        RuntimeProperties.BudgetRatio ratio = runtimeProperties.getReact().getBudgetRatio();
+        PromptBudget budget = PromptBudget.of(fixed, capacity, ratio);
+        int rest = PromptBudget.rest(fixed, capacity, ratio);
         if (traceExhausted && rest <= 0) {
             Trace.at(TraceStage.REACT, EVENT_BUDGET_EXHAUSTED)
                 .kv(FIXED, fixed)
