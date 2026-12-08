@@ -33,7 +33,12 @@ public enum ModelUse {
     /**
      * 收口时的目标判定与润色。
      */
-    GOAL_GATE(RuntimeMessage.MODEL_GOAL_GATE);
+    GOAL_GATE(RuntimeMessage.MODEL_GOAL_GATE),
+
+    /**
+     * 会话滚动摘要。使用对话模型，不单独配置。
+     */
+    DIALOGUE_SUMMARY(RuntimeMessage.MODEL_DIALOGUE_SUMMARY);
 
     /**
      * 进度步骤上展示的用途文案。

@@ -59,6 +59,8 @@ class EvidenceReadTest {
 
     private ToolContext toolContext;
 
+    private ToolExecutionContext ctx;
+
     @BeforeEach
     void setUp() {
         stateFacade = mock(RuntimeStateFacade.class);
@@ -66,7 +68,7 @@ class EvidenceReadTest {
         EvidenceReader reader = new EvidenceReader(stateFacade, new CapabilityCatalog(List.of()));
         tools = new NodeBuiltinTools(mock(OutputContractValidator.class), reader, mock(SourceVerifier.class),
             mock(PlatformCatalog.class), properties, new TokenMeter(properties));
-        ToolExecutionContext ctx = mock(ToolExecutionContext.class);
+        ctx = mock(ToolExecutionContext.class);
         scope = mock(NodeScope.class);
         turn = mock(TurnScope.class);
         TaskGraph graph = mock(TaskGraph.class);
@@ -88,8 +90,11 @@ class EvidenceReadTest {
 
         JsonNode page = tools.evidenceRead("e1", null, null, null, toolContext);
 
-        assertThat(page.get(EvidencePage.PATH).asString()).isEmpty();
-        assertThat(page.get(EvidencePage.VALUE)).isEqualTo(payload);
+        assertThat(page.get(EvidenceView.PATH).asString()).isEmpty();
+        assertThat(page.get(EvidenceView.VALUE)).isEqualTo(payload);
+        verify(ctx).recap(ModelHint.EVIDENCE_READ_VALUE_MARK.text(
+            "evidenceId", "e1",
+            "path", ModelHint.EVIDENCE_READ_WHOLE.text()));
     }
 
     @Test
@@ -98,8 +103,8 @@ class EvidenceReadTest {
 
         JsonNode page = tools.evidenceRead("e1", "data", null, null, toolContext);
 
-        assertThat(page.get(EvidencePage.PATH).asString()).isEqualTo("data");
-        assertThat(page.get(EvidencePage.VALUE)).isEqualTo(json("{\"id\":1}"));
+        assertThat(page.get(EvidenceView.PATH).asString()).isEqualTo("data");
+        assertThat(page.get(EvidenceView.VALUE)).isEqualTo(json("{\"id\":1}"));
     }
 
     @Test
@@ -108,12 +113,12 @@ class EvidenceReadTest {
 
         JsonNode page = tools.evidenceRead("e1", null, null, 2, toolContext);
 
-        assertThat(page.get(EvidencePage.TOTAL).asInt()).isEqualTo(5);
-        assertThat(page.get(EvidencePage.OFFSET).asInt()).isZero();
-        assertThat(page.get(EvidencePage.ITEMS).size()).isEqualTo(2);
-        assertThat(page.get(EvidencePage.ITEMS).get(0).asInt()).isZero();
-        assertThat(page.get(EvidencePage.NEXT).asInt()).isEqualTo(2);
-        assertThat(page.get(EvidencePage.MORE).asBoolean()).isTrue();
+        assertThat(page.get(EvidenceView.TOTAL).asInt()).isEqualTo(5);
+        assertThat(page.get(EvidenceView.OFFSET).asInt()).isZero();
+        assertThat(page.get(EvidenceView.ITEMS).size()).isEqualTo(2);
+        assertThat(page.get(EvidenceView.ITEMS).get(0).asInt()).isZero();
+        assertThat(page.get(EvidenceView.NEXT).asInt()).isEqualTo(2);
+        assertThat(page.get(EvidenceView.MORE).asBoolean()).isTrue();
     }
 
     @Test
@@ -122,10 +127,10 @@ class EvidenceReadTest {
 
         JsonNode page = tools.evidenceRead("e1", null, 4, 2, toolContext);
 
-        assertThat(page.get(EvidencePage.ITEMS).size()).isEqualTo(1);
-        assertThat(page.get(EvidencePage.ITEMS).get(0).asInt()).isEqualTo(4);
-        assertThat(page.get(EvidencePage.MORE).asBoolean()).isFalse();
-        assertThat(page.get(EvidencePage.NEXT).isNull()).isTrue();
+        assertThat(page.get(EvidenceView.ITEMS).size()).isEqualTo(1);
+        assertThat(page.get(EvidenceView.ITEMS).get(0).asInt()).isEqualTo(4);
+        assertThat(page.get(EvidenceView.MORE).asBoolean()).isFalse();
+        assertThat(page.get(EvidenceView.NEXT).isNull()).isTrue();
     }
 
     @Test
@@ -145,9 +150,9 @@ class EvidenceReadTest {
 
         JsonNode page = tools.evidenceRead("e1", null, 0, 50, toolContext);
 
-        assertThat(page.get(EvidencePage.ITEMS).size()).isEqualTo(2);
-        assertThat(page.get(EvidencePage.NEXT).asInt()).isEqualTo(2);
-        assertThat(page.get(EvidencePage.MORE).asBoolean()).isTrue();
+        assertThat(page.get(EvidenceView.ITEMS).size()).isEqualTo(2);
+        assertThat(page.get(EvidenceView.NEXT).asInt()).isEqualTo(2);
+        assertThat(page.get(EvidenceView.MORE).asBoolean()).isTrue();
     }
 
     @Test
@@ -157,10 +162,15 @@ class EvidenceReadTest {
 
         JsonNode page = tools.evidenceRead("e1", null, 0, 20, toolContext);
 
-        assertThat(page.get(EvidencePage.ITEMS).size()).isEqualTo(1);
-        assertThat(page.get(EvidencePage.OFFSET).asInt()).isZero();
-        assertThat(page.get(EvidencePage.NEXT).asInt()).isEqualTo(1);
-        assertThat(page.get(EvidencePage.MORE).asBoolean()).isTrue();
+        assertThat(page.get(EvidenceView.ITEMS).size()).isEqualTo(1);
+        assertThat(page.get(EvidenceView.OFFSET).asInt()).isZero();
+        assertThat(page.get(EvidenceView.NEXT).asInt()).isEqualTo(1);
+        assertThat(page.get(EvidenceView.MORE).asBoolean()).isTrue();
+        verify(ctx).recap(ModelHint.EVIDENCE_READ_MARK.text(
+            "evidenceId", "e1",
+            "path", ModelHint.EVIDENCE_READ_WHOLE.text(),
+            "offset", "0",
+            "end", "1"));
     }
 
     @Test
@@ -169,12 +179,12 @@ class EvidenceReadTest {
         stub("e1", numbers(1));
 
         JsonNode page = tools.evidenceRead("e1", null, 0, 1, toolContext);
-        JsonNode item = page.get(EvidencePage.ITEMS).get(0);
+        JsonNode item = page.get(EvidenceView.ITEMS).get(0);
 
         assertThat(item.get(EvidenceView.PARTIAL).asBoolean()).isTrue();
         assertThat(item.get(EvidenceView.EVIDENCE_ID).asString()).isEqualTo("e1");
-        assertThat(page.get(EvidencePage.MORE).asBoolean()).isFalse();
-        assertThat(page.get(EvidencePage.NEXT).isNull()).isTrue();
+        assertThat(page.get(EvidenceView.MORE).asBoolean()).isFalse();
+        assertThat(page.get(EvidenceView.NEXT).isNull()).isTrue();
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.engine.state.repo;
 
+import com.g2rain.agent.runtime.dao.po.ChatConversationPo;
 import com.g2rain.agent.runtime.converter.ChatMessageConverter;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
@@ -206,6 +207,32 @@ public class ConversationRepository {
      */
     public void bindActiveTask(String conversationId, String taskId) {
         chatConversationService.bindActiveTask(conversationId, taskId);
+    }
+
+    /**
+     * 读取摘要与乐观锁版本。
+     *
+     * @param conversationId 会话 id
+     * @return 会话行；不存在时为 {@code null}
+     */
+    public @Nullable ChatConversationPo selectForSummary(String conversationId) {
+        return chatConversationService.selectForSummary(conversationId);
+    }
+
+    /**
+     * 一次写入摘要三列。版本不匹配时返回 0。
+     *
+     * @param conversationId        会话 id
+     * @param version               读到的版本
+     * @param summary               摘要正文
+     * @param summaryUntilMs        摘要边界时间
+     * @param summaryUntilMessageId 摘要边界消息
+     * @return 影响行数
+     */
+    public int updateSummary(String conversationId, int version, String summary, long summaryUntilMs,
+                             String summaryUntilMessageId) {
+        return chatConversationService.updateSummary(conversationId, version, summary, summaryUntilMs,
+            summaryUntilMessageId);
     }
 
     /**

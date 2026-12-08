@@ -87,6 +87,22 @@ public interface ChatConversationDao {
     int bindActiveTask(@Param("conversationId") String conversationId, @Param("taskId") String taskId);
 
     /**
+     * 按会话读取摘要与乐观锁版本。
+     *
+     * @param conversationId 会话 id
+     * @return 会话行；不存在时为空
+     */
+    ChatConversationPo selectForSummary(@Param("conversationId") String conversationId);
+
+    /**
+     * 一次写入摘要三列。{@code version} 不匹配时影响行数为 0。
+     *
+     * @param entity 含 conversationId、version、summary、summaryUntilMs、summaryUntilMessageId
+     * @return 影响行数
+     */
+    int updateSummary(ChatConversationPo entity);
+
+    /**
      * 根据 ID 查询记录
      *
      * @param id 主键 ID

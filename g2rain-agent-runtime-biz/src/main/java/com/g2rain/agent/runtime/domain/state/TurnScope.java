@@ -4,6 +4,7 @@ package com.g2rain.agent.runtime.domain.state;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.progress.TurnProgress;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
@@ -67,6 +68,15 @@ public interface TurnScope {
      * @return 已加载及本轮追加的全部消息
      */
     List<DialogueMessage> allDialogue();
+
+    /**
+     * 会话滚动摘要。没有摘要时为空，调用方不要把空摘要写进提示词。
+     *
+     * @return 摘要
+     */
+    default Optional<DialogueSummary> summary() {
+        return Optional.empty();
+    }
 
     /**
      * @return 已结束任务的回合摘要，时间正序（最新一条在末尾）

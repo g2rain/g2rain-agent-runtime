@@ -65,6 +65,15 @@ public interface StateStore {
     @Nullable String hGet(String key, String field);
 
     /**
+     * 写 Hash 单个 field。已有字段会被覆盖。
+     *
+     * @param key   Redis key
+     * @param field Hash 字段
+     * @param value 值
+     */
+    void hSet(String key, String field, String value);
+
+    /**
      * 读 List 区间。
      *
      * @param key   Redis key

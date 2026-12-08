@@ -6,7 +6,6 @@ import lombok.extern.slf4j.Slf4j;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.hydrate.OutputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
-import com.g2rain.agent.runtime.domain.state.task.EvidenceReadMark;
 import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
 import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.spec.SourceType;
@@ -15,7 +14,6 @@ import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.OutputContractValidator;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
-import com.g2rain.agent.runtime.engine.tools.evidence.EvidencePage;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
@@ -185,13 +183,13 @@ public class NodeBuiltinTools implements BuiltinTools {
      * @param toolContext Spring 工具上下文
      * @return 写入的键
      */
-    @SuppressWarnings("UnusedReturnValue")
     @Tool(
         name = "builtin_state_set",
         description = """
             写入本节点私有便签
             """
     )
+    @SuppressWarnings("UnusedReturnValue")
     @BuiltinToolKind(category = BuiltinToolCategory.NODE, action = BuiltinToolAction.WRITE, step = RuntimeMessage.STEP_STATE)
     public KeyResult stateSet(@ToolParam(description = "便签键") String key,
                               @ToolParam(description = "值") JsonNode value,
@@ -223,7 +221,7 @@ public class NodeBuiltinTools implements BuiltinTools {
      * @return 回读页或回读值
      */
     @Tool(
-        name = EvidenceReadMark.TOOL,
+        name = "builtin_evidence_read",
         description = """
             读取证据的完整内容。path 用点号与下标定位（如 data.list[3]），留空表示整份；目标是数组时按 offset、limit 分页
             """
@@ -252,14 +250,15 @@ public class NodeBuiltinTools implements BuiltinTools {
             throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_PATH.text(), "path 不存在");
         }
         if (node.isArray()) {
-            return pageOf(id, storedPath, node, offset, limit);
+            return pageOf(ctx, id, storedPath, node, offset, limit);
         }
-        return valueOf(id, storedPath, node);
+        return valueOf(ctx, id, storedPath, node);
     }
 
     /**
      * 数组的一页。超 token 时从尾部减条，至少留 1 条；这一条仍超限时改为证据视图。
      *
+     * @param ctx        工具上下文
      * @param evidenceId 证据 id
      * @param path       路径
      * @param array      目标数组
@@ -267,7 +266,8 @@ public class NodeBuiltinTools implements BuiltinTools {
      * @param limit      条数；缺省为页大小
      * @return 回读页
      */
-    private JsonNode pageOf(String evidenceId, String path, JsonNode array, @Nullable Integer offset, @Nullable Integer limit) {
+    private JsonNode pageOf(ToolExecutionContext ctx, String evidenceId, String path, JsonNode array,
+                            @Nullable Integer offset, @Nullable Integer limit) {
         RuntimeProperties.React cfg = runtimeProperties.getReact();
         int total = array.size();
         int start = Objects.isNull(offset) ? 0 : offset;
@@ -295,6 +295,13 @@ public class NodeBuiltinTools implements BuiltinTools {
             items.set(0, EvidenceView.of(evidenceId, items.getFirst(), cfg));
             page = itemsPage(evidenceId, path, total, start, items);
         }
+        String shown = Strings.isBlank(path) ? ModelHint.EVIDENCE_READ_WHOLE.text() : path;
+        ctx.recap(ModelHint.EVIDENCE_READ_MARK.text(
+            "evidenceId", evidenceId,
+            "path", shown,
+            "offset", Integer.toString(start),
+            "end", Integer.toString(start + items.size())
+        ));
         return page;
     }
 
@@ -312,22 +319,25 @@ public class NodeBuiltinTools implements BuiltinTools {
         int consumed = start + items.size();
         boolean more = consumed < total;
         Integer next = more ? consumed : null;
-        return new EvidencePage.Items(evidenceId, path, total, start, next, more, items).toJson();
+        return EvidenceView.page(evidenceId, path, total, start, next, more, items);
     }
 
     /**
      * 非数组的值。超 token 时改为该子树的证据视图。
      *
+     * @param ctx        工具上下文
      * @param evidenceId 证据 id
      * @param path       路径
      * @param node       取值
      * @return 回读值
      */
-    private JsonNode valueOf(String evidenceId, String path, JsonNode node) {
+    private JsonNode valueOf(ToolExecutionContext ctx, String evidenceId, String path, JsonNode node) {
         RuntimeProperties.React cfg = runtimeProperties.getReact();
         JsonNode value = tokenMeter.count(node) > cfg.getObservationMaxTokens()
             ? EvidenceView.of(evidenceId, node, cfg) : node;
-        return new EvidencePage.Value(evidenceId, path, value).toJson();
+        String shown = Strings.isBlank(path) ? ModelHint.EVIDENCE_READ_WHOLE.text() : path;
+        ctx.recap(ModelHint.EVIDENCE_READ_VALUE_MARK.text("evidenceId", evidenceId, "path", shown));
+        return EvidenceView.value(evidenceId, path, value);
     }
 
     /**

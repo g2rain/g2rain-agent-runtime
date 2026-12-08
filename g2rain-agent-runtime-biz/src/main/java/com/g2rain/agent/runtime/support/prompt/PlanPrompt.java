@@ -81,6 +81,7 @@ public final class PlanPrompt {
             - input：本轮用户输入；空串表示没有输入。
             - goal：任务目标摘要，节点要对准它；空串表示没有单独摘要。
             - priorTasks：接续前情时给出最近结束的任务（目标、状态、结论、用户原话），新计划要接上已有结论，避免重做或冲突；没有时不出现。
+            - dialogueSummary：较早对话的摘要，用于理解指代；其中的业务数据以本轮查询为准。没有时不出现。
             - agent.profileText：数字员工的身份与职责边界，只用于理解任务，不代表额外能力。
             - skills：候选技能、操作手册（skillManual）和写工具（writeTools，name 为工具名，label 为名称）；writeTools 为空表示该技能没有写操作。
             - capabilities：任一技能节点都能使用的通用能力及其用途；它们不是技能，不能作为 skillKey，也不单独拆成节点；没有时不出现。

@@ -81,4 +81,22 @@ public class ChatConversationDto extends BaseDto {
     @Size(max = 1073741824)
     @Schema(description = "会话级共享值（带来源与过期时间）", maxLength = 1073741824)
     private String sessionShared;
+
+    /**
+     * 会话滚动摘要：覆盖到摘要边界为止的对话
+     */
+    @Schema(description = "会话滚动摘要：覆盖到摘要边界为止的对话")
+    private String summary;
+
+    /**
+     * 摘要边界：覆盖到的最后一条消息的 created_at_ms
+     */
+    @Schema(description = "摘要边界：覆盖到的最后一条消息的 created_at_ms")
+    private Long summaryUntilMs;
+
+    /**
+     * 摘要边界：覆盖到的最后一条消息的 message_id
+     */
+    @Schema(description = "摘要边界：覆盖到的最后一条消息的 message_id")
+    private String summaryUntilMessageId;
 }

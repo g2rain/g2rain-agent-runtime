@@ -25,6 +25,7 @@ import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.tool.ToolCall;
 import com.g2rain.agent.runtime.domain.tool.ToolResult;
 import com.g2rain.agent.runtime.engine.TurnRequest;
+import com.g2rain.agent.runtime.engine.memory.DialogueSummarizer;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
 import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
@@ -138,6 +139,11 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
      * token 估算：历史里的成功报文按 token 决定给原文还是证据视图。
      */
     private final TokenMeter tokenMeter;
+
+    /**
+     * 落库成功后异步滚动摘要，不阻塞本轮回复。
+     */
+    private final DialogueSummarizer dialogueSummarizer;
 
     /**
      * 从热态或冷存储装载会话，并登记当前请求的用户消息。
@@ -514,6 +520,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
                 return;
             }
         }
+        dialogueSummarizer.submit(scope);
         flushPlan.finish(scope, records);
     }
 

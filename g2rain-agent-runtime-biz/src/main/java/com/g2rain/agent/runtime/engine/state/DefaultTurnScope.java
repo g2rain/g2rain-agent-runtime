@@ -9,6 +9,7 @@ import com.g2rain.agent.runtime.domain.state.Platform;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.progress.TurnProgress;
@@ -332,6 +333,23 @@ public final class DefaultTurnScope implements TurnScope {
     @Override
     public List<DialogueMessage> allDialogue() {
         return dialogue.all();
+    }
+
+    /**
+     * 记下会话滚动摘要。Redis 没有时由装载从库表回填。
+     *
+     * @param summary 摘要；没有时为 {@code null}
+     */
+    public void rememberSummary(@Nullable DialogueSummary summary) {
+        dialogue.remember(summary);
+    }
+
+    /**
+     * @return 会话滚动摘要；没有时为空
+     */
+    @Override
+    public Optional<DialogueSummary> summary() {
+        return Optional.ofNullable(dialogue.summary());
     }
 
     /**

@@ -20,11 +20,12 @@ import org.jspecify.annotations.Nullable;
  * @param toolName  工具名；用户动作为 {@code null}
  * @param arguments 入参；用户动作为 {@code null}
  * @param message   模型动作为返回给模型的说明，用户动作为动作描述
+ * @param recap     说明是工具写下的摘要时为 {@code true}
  * @author alpha
  * @since 2026/10/11
  */
 public record NodeAction(DialogueRole actor, int round, @Nullable String callId, @Nullable String toolName,
-                         @Nullable String arguments, String message) {
+                         @Nullable String arguments, String message, boolean recap) {
 
     /**
      * 模型的一次工具调用及其返回。
@@ -37,7 +38,23 @@ public record NodeAction(DialogueRole actor, int round, @Nullable String callId,
      * @return 模型动作
      */
     public static NodeAction model(int round, String callId, String toolName, @Nullable String arguments, String message) {
-        return new NodeAction(DialogueRole.AGENT, round, callId, toolName, arguments, message);
+        return model(round, callId, toolName, arguments, message, false);
+    }
+
+    /**
+     * 模型的一次工具调用。摘要为 {@code true} 时，说明是工具写下的一行，不是结果正文。
+     *
+     * @param round     所属轮次
+     * @param callId    工具调用 id
+     * @param toolName  工具名
+     * @param arguments 入参
+     * @param message   返回给模型的说明
+     * @param recap     说明是否为摘要
+     * @return 模型动作
+     */
+    public static NodeAction model(int round, String callId, String toolName, @Nullable String arguments, String message,
+                                   boolean recap) {
+        return new NodeAction(DialogueRole.AGENT, round, callId, toolName, arguments, message, recap);
     }
 
     /**
@@ -48,7 +65,7 @@ public record NodeAction(DialogueRole actor, int round, @Nullable String callId,
      * @return 用户动作
      */
     public static NodeAction user(int round, String message) {
-        return new NodeAction(DialogueRole.USER, round, null, null, null, message);
+        return new NodeAction(DialogueRole.USER, round, null, null, null, message, false);
     }
 
     /**
@@ -58,6 +75,6 @@ public record NodeAction(DialogueRole actor, int round, @Nullable String callId,
      * @return 新动作
      */
     public NodeAction withMessage(String message) {
-        return new NodeAction(actor, round, callId, toolName, arguments, message);
+        return new NodeAction(actor, round, callId, toolName, arguments, message, recap);
     }
 }

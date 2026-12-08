@@ -9,53 +9,53 @@ import tools.jackson.databind.node.ObjectNode;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * {@link EvidenceShape}：对象、数组、深度与字段上限，以及极深嵌套不栈溢出。
+ * {@link EvidenceView} 的结构摘要：对象、数组、深度与字段上限，以及极深嵌套不栈溢出。
  *
  * @author alpha
  * @since 2026/12/8
  */
-class EvidenceShapeTest {
+class EvidenceViewTest {
 
     @Test
     void nestedObjectListsFields() {
-        JsonNode shape = EvidenceShape.of(json("{\"a\":{\"b\":1}}"), 3, 30);
+        JsonNode shape = EvidenceView.shape(json("{\"a\":{\"b\":1}}"), 3, 30);
 
-        assertThat(shape.get("a").get("b").asString()).isEqualTo(EvidenceShape.TYPE_NUMBER);
+        assertThat(shape.get("a").get("b").asString()).isEqualTo(EvidenceView.TYPE_NUMBER);
     }
 
     @Test
     void arrayOfObjectsUsesFirstFields() {
-        JsonNode shape = EvidenceShape.of(json("[{\"id\":1,\"name\":\"a\"}]"), 3, 30);
+        JsonNode shape = EvidenceView.shape(json("[{\"id\":1,\"name\":\"a\"}]"), 3, 30);
 
         assertThat(shape.asString()).isEqualTo("array(1) of {id, name}");
     }
 
     @Test
     void arrayOfScalarsUsesTypeName() {
-        JsonNode shape = EvidenceShape.of(json("[\"a\",1]"), 3, 30);
+        JsonNode shape = EvidenceView.shape(json("[\"a\",1]"), 3, 30);
 
         assertThat(shape.asString()).isEqualTo("array(2) of string");
     }
 
     @Test
     void depthCapWritesTypeName() {
-        JsonNode shape = EvidenceShape.of(json("{\"a\":{\"b\":1}}"), 1, 30);
+        JsonNode shape = EvidenceView.shape(json("{\"a\":{\"b\":1}}"), 1, 30);
 
-        assertThat(shape.get("a").asString()).isEqualTo(EvidenceShape.TYPE_OBJECT);
+        assertThat(shape.get("a").asString()).isEqualTo(EvidenceView.TYPE_OBJECT);
     }
 
     @Test
     void fieldCapWritesRemainder() {
-        JsonNode shape = EvidenceShape.of(json("{\"a\":1,\"b\":2,\"c\":3}"), 3, 1);
+        JsonNode shape = EvidenceView.shape(json("{\"a\":1,\"b\":2,\"c\":3}"), 3, 1);
 
-        assertThat(shape.get("a").asString()).isEqualTo(EvidenceShape.TYPE_NUMBER);
-        assertThat(shape.get(EvidenceShape.MORE).asString()).isEqualTo("另有 2 个字段");
+        assertThat(shape.get("a").asString()).isEqualTo(EvidenceView.TYPE_NUMBER);
+        assertThat(shape.get(EvidenceView.ELLIPSIS).asString()).isEqualTo("另有 2 个字段");
         assertThat(shape.size()).isEqualTo(2);
     }
 
     @Test
     void emptyObjectStaysEmpty() {
-        JsonNode shape = EvidenceShape.of(json("{}"), 3, 30);
+        JsonNode shape = EvidenceView.shape(json("{}"), 3, 30);
 
         assertThat(shape.isObject()).isTrue();
         assertThat(shape.isEmpty()).isTrue();
@@ -63,7 +63,7 @@ class EvidenceShapeTest {
 
     @Test
     void emptyArrayNamesZero() {
-        JsonNode shape = EvidenceShape.of(json("[]"), 3, 30);
+        JsonNode shape = EvidenceView.shape(json("[]"), 3, 30);
 
         assertThat(shape.asString()).isEqualTo("array(0)");
     }
@@ -78,7 +78,7 @@ class EvidenceShapeTest {
             node = parent;
         }
 
-        JsonNode shape = EvidenceShape.of(node, 10_000, 30);
+        JsonNode shape = EvidenceView.shape(node, 10_000, 30);
 
         assertThat(shape.isObject()).isTrue();
         assertThat(shape.get("a").isObject()).isTrue();

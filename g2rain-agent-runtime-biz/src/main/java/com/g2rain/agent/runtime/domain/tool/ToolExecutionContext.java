@@ -124,6 +124,11 @@ public final class ToolExecutionContext {
     private boolean approvedWrite;
 
     /**
+     * 当前工具写下的记账摘要。同一节点里的工具一个接一个调用，只留最近一次。
+     */
+    private @Nullable String recapText;
+
+    /**
      * 由帧、节点与当前节点视图构造上下文。
      *
      * @param frame 图帧
@@ -150,6 +155,26 @@ public final class ToolExecutionContext {
      */
     public NodeScope scope() {
         return scope;
+    }
+
+    /**
+     * 写入本次调用的记账摘要，覆盖槽里已有的内容。
+     *
+     * @param text 摘要
+     */
+    public void recap(String text) {
+        this.recapText = text;
+    }
+
+    /**
+     * 取出记账摘要并清空槽位。
+     *
+     * @return 摘要；没写过为 {@code null}
+     */
+    public @Nullable String takeRecap() {
+        String text = recapText;
+        recapText = null;
+        return text;
     }
 
     /**

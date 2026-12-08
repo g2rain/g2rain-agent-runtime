@@ -10,6 +10,7 @@ import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
@@ -233,6 +234,7 @@ public class TurnSessionHydrate {
         }
         DefaultTurnScope turn = new DefaultTurnScope(organId, userId, traceId, fence, dialogue, records, entities, task,
             graph, checkpoint, shared, prior, sessionShared, dialogueMax, attachmentMaxPerTurn, attachmentMaxChars);
+        turn.rememberSummary(summaryOf(keys, hash, row));
         turn.markCreated(createdTitle);
         seedSession(turn, keys, entitiesHash, sessionSharedHash);
         // 热组：记下加载时已校验的节点，轮中 key 缺失即视为淘汰；并用 hotGroup 已读数据登记
@@ -268,6 +270,29 @@ public class TurnSessionHydrate {
         }
 
         return turn;
+    }
+
+    /**
+     * Redis 没有摘要时从会话行回填，并写回 state 哈希。
+     *
+     * @param keys 会话 Redis key
+     * @param hash 已读到的 state 哈希
+     * @param row  会话行；可空
+     * @return 摘要；没有时为 {@code null}
+     */
+    private @Nullable DialogueSummary summaryOf(SessionKeys keys, Map<String, String> hash, @Nullable ChatConversationVo row) {
+        DialogueSummary summary = DialogueSummary.read(hash);
+        if (Objects.nonNull(summary) || Objects.isNull(row)) {
+            return summary;
+        }
+        summary = DialogueSummary.from(row.getSummary(), row.getSummaryUntilMs(), row.getSummaryUntilMessageId());
+        if (Objects.isNull(summary)) {
+            return null;
+        }
+        store.hSet(keys.state(), DialogueSummary.FIELD_TEXT, summary.text());
+        store.hSet(keys.state(), DialogueSummary.FIELD_UNTIL_MS, Long.toString(summary.untilMs()));
+        store.hSet(keys.state(), DialogueSummary.FIELD_UNTIL_MESSAGE_ID, summary.untilMessageId());
+        return summary;
     }
 
     /**

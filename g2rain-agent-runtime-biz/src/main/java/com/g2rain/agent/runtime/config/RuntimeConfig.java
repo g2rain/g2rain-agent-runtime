@@ -33,6 +33,10 @@ public class RuntimeConfig {
      */
     public RuntimeConfig(RuntimeProperties properties) {
         Trace.bind(properties.getTrace());
+        RuntimeProperties.State state = properties.getState();
+        if (state.getDialogueMax() <= state.getDialogueKeepTurns() * 2) {
+            throw new IllegalStateException("dialogueMax 必须大于 dialogueKeepTurns 的两倍");
+        }
     }
 
     /**

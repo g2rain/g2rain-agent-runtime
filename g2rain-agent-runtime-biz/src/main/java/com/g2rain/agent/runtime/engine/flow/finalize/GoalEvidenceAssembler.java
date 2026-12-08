@@ -5,6 +5,7 @@ import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.task.TableRef;
@@ -62,7 +63,8 @@ public final class GoalEvidenceAssembler {
             .map(node -> summaryOf(node, writable, calls(evidenceOf.apply(node.getNodeId()), cfg.getEvidencePerNodeMax()),
                 tables(node, payloadOf)))
             .toList();
-        return new GoalEvidencePack(goal.trim(), nodes, turn.dialogue(cfg.getDialogueTail()));
+        String dialogueSummary = turn.summary().map(DialogueSummary::text).filter(Strings::isNotBlank).orElse(null);
+        return new GoalEvidencePack(goal.trim(), nodes, turn.dialogue(cfg.getDialogueTail()), dialogueSummary);
     }
 
     /**

@@ -104,6 +104,14 @@ g2rain:
         space-field-max-bytes: 65536
         user-input-max-chars: 20000
         dialogue-max: 60
+        dialogue-summary-trigger-tokens: 6000
+        dialogue-keep-turns: 6
+        dialogue-summary-max-tokens: 1000
+        dialogue-summary-overflow-ratio: 1.5
+        dialogue-search-page-size: 10
+        dialogue-search-snippet-chars: 300
+        # 与 MySQL ngram_token_size 保持一致
+        dialogue-search-min-keyword-chars: 2
         records-max: 20
         entities-max: 200
         prior-tasks-max: 5

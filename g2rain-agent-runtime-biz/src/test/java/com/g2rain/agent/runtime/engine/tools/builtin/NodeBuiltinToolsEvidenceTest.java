@@ -13,7 +13,7 @@ import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
-import com.g2rain.agent.runtime.engine.tools.evidence.EvidencePage;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
@@ -100,7 +100,7 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"ok\":true}");
         when(stateFacade.payload(turn, "t1", "e-local")).thenReturn(payload);
 
-        assertThat(tools.evidenceRead("e-local", null, null, null, toolContext).get(EvidencePage.VALUE)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-local", null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
         verify(stateFacade).payload(turn, "t1", "e-local");
     }
 
@@ -112,7 +112,7 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"from\":\"up\"}");
         when(stateFacade.payload(turn, "t1", "e-up")).thenReturn(payload);
 
-        assertThat(tools.evidenceRead("e-up", null, null, null, toolContext).get(EvidencePage.VALUE)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-up", null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
     }
 
     /** E3：兄弟节点证据 → 拒绝，不读 payload。 */
@@ -148,7 +148,7 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"err\":1}");
         when(stateFacade.payload(turn, "t1", "e-fail")).thenReturn(payload);
 
-        assertThat(tools.evidenceRead("e-fail", null, null, null, toolContext).get(EvidencePage.VALUE)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-fail", null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
     }
 
     /** E6：外部能力工具的证据 → 包裹外部内容标记。 */
@@ -163,7 +163,7 @@ class NodeBuiltinToolsEvidenceTest {
         when(stateFacade.payload(turn, "t1", "e-web")).thenReturn(payload);
 
         JsonNode body = external.evidenceRead("e-web", null, null, null, toolContext);
-        assertThat(body.get(EvidencePage.VALUE).asString()).isEqualTo(ExternalContent.wrap(WEB_FETCH, "{\"title\":\"示例\"}"));
+        assertThat(body.get(EvidenceView.VALUE).asString()).isEqualTo(ExternalContent.wrap(WEB_FETCH, "{\"title\":\"示例\"}"));
     }
 
     private static EvidenceHead head(String evidenceId, EvidenceStatus status) {

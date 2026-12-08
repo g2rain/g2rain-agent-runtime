@@ -20,6 +20,9 @@ CREATE TABLE `chat_conversation` (
     `title` VARCHAR(256) DEFAULT NULL COMMENT                                                           '会话标题',
     `active_task_id` VARCHAR(64) DEFAULT NULL COMMENT                                                   '当前运行或挂起中的任务',
     `session_shared` JSON DEFAULT NULL COMMENT                                                          '会话级共享值（带来源与过期时间）',
+    `summary` TEXT DEFAULT NULL COMMENT                                                                 '会话滚动摘要：覆盖到摘要边界为止的对话',
+    `summary_until_ms` BIGINT DEFAULT NULL COMMENT                                                      '摘要边界：覆盖到的最后一条消息的 created_at_ms',
+    `summary_until_message_id` VARCHAR(64) DEFAULT NULL COMMENT                                         '摘要边界：覆盖到的最后一条消息的 message_id',
     `state_version` BIGINT NOT NULL DEFAULT 0 COMMENT                                                   '本轮栅栏版本；新会话为 0，落库按此单调推进',
     `last_message_time` TIMESTAMP NULL DEFAULT NULL COMMENT                                             '最近消息时间',
     `create_time` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP COMMENT                                      '创建时间',
@@ -63,7 +66,8 @@ CREATE TABLE `chat_message` (
     INDEX `idx_organ_conversation` (`organ_id`, `conversation_id`, `created_at_ms`),
     INDEX `idx_organ_task` (`organ_id`, `task_id`),
     INDEX `idx_organ_trace` (`organ_id`, `trace_id`),
-    INDEX `idx_organ_task_node` (`organ_id`, `task_id`, `node_id`, `created_at_ms`)
+    INDEX `idx_organ_task_node` (`organ_id`, `task_id`, `node_id`, `created_at_ms`),
+    FULLTEXT INDEX `ft_content` (`content`) WITH PARSER ngram
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT=                             '聊天消息表';
 
 -- ---------------------------------------------
@@ -350,3 +354,10 @@ CREATE TABLE `tool_block_record` (
 
 ALTER TABLE `task_graph_node`
     ADD COLUMN `result_tables` JSON DEFAULT NULL COMMENT '节点结论引用的表格数据（证据 id + 路径 + 标题）' AFTER `result`;
+
+ALTER TABLE `chat_conversation`
+    ADD COLUMN `summary` TEXT DEFAULT NULL COMMENT '会话滚动摘要：覆盖到摘要边界为止的对话' AFTER `session_shared`,
+    ADD COLUMN `summary_until_ms` BIGINT DEFAULT NULL COMMENT '摘要边界：覆盖到的最后一条消息的 created_at_ms' AFTER `summary`,
+    ADD COLUMN `summary_until_message_id` VARCHAR(64) DEFAULT NULL COMMENT '摘要边界：覆盖到的最后一条消息的 message_id' AFTER `summary_until_ms`;
+
+ALTER TABLE `chat_message` ADD FULLTEXT INDEX `ft_content` (`content`) WITH PARSER ngram;

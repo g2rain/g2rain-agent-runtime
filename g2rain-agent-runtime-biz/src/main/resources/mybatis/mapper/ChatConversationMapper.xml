@@ -19,6 +19,9 @@
         <result column="state_version" property="stateVersion" jdbcType="BIGINT"/>
         <result column="last_message_time" property="lastMessageTime" jdbcType="TIMESTAMP"/>
         <result column="session_shared" property="sessionShared" jdbcType="LONGVARCHAR"/>
+        <result column="summary" property="summary" jdbcType="LONGVARCHAR"/>
+        <result column="summary_until_ms" property="summaryUntilMs" jdbcType="BIGINT"/>
+        <result column="summary_until_message_id" property="summaryUntilMessageId" jdbcType="VARCHAR"/>
         <!-- deleteFlag字段（如果存在） -->
         <result column="delete_flag" property="deleteFlag" jdbcType="TINYINT"/>
         <!-- version字段（如果存在） -->
@@ -95,7 +98,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time, session_shared,
+        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time, session_shared, summary, summary_until_ms, summary_until_message_id,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -106,7 +109,7 @@
         <!-- 基础字段值 -->
         #{createTime, jdbcType=TIMESTAMP}, #{updateTime, jdbcType=TIMESTAMP},
         <!-- 业务字段值 -->
-        #{organId, jdbcType=BIGINT}, #{conversationId, jdbcType=VARCHAR}, #{userId, jdbcType=BIGINT}, #{title, jdbcType=VARCHAR}, #{activeTaskId, jdbcType=VARCHAR}, #{stateVersion, jdbcType=BIGINT}, #{lastMessageTime, jdbcType=TIMESTAMP}, #{sessionShared, jdbcType=LONGVARCHAR},
+        #{organId, jdbcType=BIGINT}, #{conversationId, jdbcType=VARCHAR}, #{userId, jdbcType=BIGINT}, #{title, jdbcType=VARCHAR}, #{activeTaskId, jdbcType=VARCHAR}, #{stateVersion, jdbcType=BIGINT}, #{lastMessageTime, jdbcType=TIMESTAMP}, #{sessionShared, jdbcType=LONGVARCHAR}, #{summary, jdbcType=LONGVARCHAR}, #{summaryUntilMs, jdbcType=BIGINT}, #{summaryUntilMessageId, jdbcType=VARCHAR},
         <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
         0,
         <!-- version字段值（如果存在，设置默认值为0） -->
@@ -161,7 +164,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time, session_shared,
+        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time, session_shared, summary, summary_until_ms, summary_until_message_id,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -180,7 +183,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time, session_shared,
+        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time, session_shared, summary, summary_until_ms, summary_until_message_id,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -269,7 +272,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time, session_shared,
+        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time, session_shared, summary, summary_until_ms, summary_until_message_id,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -282,7 +285,7 @@
             <!-- 基础字段值 -->
             #{item.createTime, jdbcType=TIMESTAMP}, #{item.updateTime, jdbcType=TIMESTAMP},
             <!-- 业务字段值 -->
-            #{item.organId, jdbcType=BIGINT}, #{item.conversationId, jdbcType=VARCHAR}, #{item.userId, jdbcType=BIGINT}, #{item.title, jdbcType=VARCHAR}, #{item.activeTaskId, jdbcType=VARCHAR}, #{item.stateVersion, jdbcType=BIGINT}, #{item.lastMessageTime, jdbcType=TIMESTAMP}, #{item.sessionShared, jdbcType=LONGVARCHAR},
+            #{item.organId, jdbcType=BIGINT}, #{item.conversationId, jdbcType=VARCHAR}, #{item.userId, jdbcType=BIGINT}, #{item.title, jdbcType=VARCHAR}, #{item.activeTaskId, jdbcType=VARCHAR}, #{item.stateVersion, jdbcType=BIGINT}, #{item.lastMessageTime, jdbcType=TIMESTAMP}, #{item.sessionShared, jdbcType=LONGVARCHAR}, #{item.summary, jdbcType=LONGVARCHAR}, #{item.summaryUntilMs, jdbcType=BIGINT}, #{item.summaryUntilMessageId, jdbcType=VARCHAR},
             <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
             0,
             <!-- version字段值（如果存在，设置默认值为0） -->
@@ -483,5 +486,26 @@
         </where>
         <include refid="dynamicOrderBy"/>
     </select>
+
+    <!-- 按会话读摘要与乐观锁版本 -->
+    <select id="selectForSummary" resultMap="BaseResultMap">
+        SELECT id, organ_id, conversation_id, summary, summary_until_ms, summary_until_message_id, version
+        FROM chat_conversation
+        WHERE conversation_id = #{conversationId, jdbcType=VARCHAR}
+          AND (delete_flag = 0 OR delete_flag IS NULL)
+    </select>
+
+    <!-- 一次写入摘要三列，version 乐观锁 -->
+    <update id="updateSummary">
+        UPDATE chat_conversation
+        SET summary = #{summary, jdbcType=LONGVARCHAR},
+            summary_until_ms = #{summaryUntilMs, jdbcType=BIGINT},
+            summary_until_message_id = #{summaryUntilMessageId, jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE conversation_id = #{conversationId, jdbcType=VARCHAR}
+          AND version = #{version, jdbcType=INTEGER}
+          AND (delete_flag = 0 OR delete_flag IS NULL)
+    </update>
 
 </mapper>

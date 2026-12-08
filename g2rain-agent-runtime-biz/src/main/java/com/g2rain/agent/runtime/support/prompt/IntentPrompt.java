@@ -78,6 +78,7 @@ public final class IntentPrompt {
             - 其它情况为 null。
 
             【会话上下文】
+            dialogueSummary：较早对话的摘要，用于理解指代；其中的业务数据以本轮查询为准。没有时不出现。
             %s
 
             【本轮用户输入】

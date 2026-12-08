@@ -398,6 +398,41 @@ public class RuntimeProperties {
         private int dialogueMax = 60;
 
         /**
+         * 边界之后的原文超过该 token 数才滚动摘要
+         */
+        private int dialogueSummaryTriggerTokens = 6000;
+
+        /**
+         * 摘要后仍保留的最近完整轮数
+         */
+        private int dialogueKeepTurns = 6;
+
+        /**
+         * 摘要正文的 token 上限，写进提示词；不下发 max_tokens
+         */
+        private int dialogueSummaryMaxTokens = 1000;
+
+        /**
+         * 摘要超过 token 上限的倍数则放弃本次，不压缩原文
+         */
+        private double dialogueSummaryOverflowRatio = 1.5;
+
+        /**
+         * 历史对话检索的页大小
+         */
+        private int dialogueSearchPageSize = 10;
+
+        /**
+         * 历史对话检索摘录的字符数
+         */
+        private int dialogueSearchSnippetChars = 300;
+
+        /**
+         * 单个关键词的最少字数，与 MySQL {@code ngram_token_size} 保持一致
+         */
+        private int dialogueSearchMinKeywordChars = 2;
+
+        /**
          * 已结束任务记录保留条数
          */
         private int recordsMax = 20;

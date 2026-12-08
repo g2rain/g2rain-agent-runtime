@@ -513,6 +513,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | `builtin_state_set` | `key`、`value` | 写节点私有便签；不能写保留键 |
 | `builtin_evidence_read` | `evidenceId`、`path?`、`offset?`、`limit?` | 读取本节点或上游节点证据（任意状态）。`path` 用点号与下标，留空为整份；目标是数组时按 `offset`、`limit` 分页。路径不存在、下标越界或 evidenceId 越界时拒绝 |
 | `builtin_session_info` | — | 返回会话 ID、节点 ID、节点状态 |
+| `builtin_dialogue_search` | `keywords`、`scope?`、`since?`、`until?`、`page?` | 在历史对话中按关键词查找原文。关键词以空格分隔，需全部命中，每个至少两个字。`scope` 为 `CONVERSATION`（缺省，本会话）或 `MINE`（我的全部会话）。`since` / `until` 为 `yyyy-MM-dd`，`until` 含当天。结果只用于理解上下文，业务数据要重新查询。参数不合法时拒绝（`DIALOGUE_SEARCH_INVALID`） |
 | `builtin_env_current_datetime` | — | 当前时间 |
 | `builtin_env_generate_uuid` | `length?` | 生成 UUID |
 | `builtin_env_format_datetime` | `input`、`inputPattern?`、`outputPattern?` | 日期格式化 |

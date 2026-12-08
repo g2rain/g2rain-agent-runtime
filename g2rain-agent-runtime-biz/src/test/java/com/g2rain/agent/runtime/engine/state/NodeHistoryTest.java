@@ -5,7 +5,6 @@ import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.react.ChatRole;
 import com.g2rain.agent.runtime.domain.react.ChatTurn;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
-import com.g2rain.agent.runtime.domain.state.task.EvidenceReadMark;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
@@ -23,7 +22,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * {@link NodeHistory}：证据回读动作还原为读取存根。
+ * {@link NodeHistory}：重建时沿用动作上的说明。
  *
  * @author alpha
  * @since 2026/12/8
@@ -32,9 +31,10 @@ class NodeHistoryTest {
 
     @Test
     void evidenceReadRebuildsAsMark() {
-        EvidenceReadMark mark = new EvidenceReadMark("e9", "data.list", 20, 5);
+        String mark = ModelHint.EVIDENCE_READ_MARK.text(
+            "evidenceId", "e9", "path", "data.list", "offset", "20", "end", "25");
         DefaultNodeScope node = nodeWith();
-        node.act(NodeAction.model(1, "c1", EvidenceReadMark.TOOL, "{}", mark.json()), 0);
+        node.act(NodeAction.model(1, "c1", "read", "{}", mark, true), 0);
         RuntimeProperties properties = new RuntimeProperties();
 
         List<ChatTurn> turns = NodeHistory.build(node, List.of(), _ -> NullNode.getInstance(),

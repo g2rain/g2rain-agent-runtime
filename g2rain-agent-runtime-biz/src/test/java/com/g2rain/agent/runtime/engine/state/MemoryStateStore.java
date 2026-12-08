@@ -221,6 +221,18 @@ public final class MemoryStateStore implements StateStore {
     }
 
     /**
+     * 写 Hash 单个 field。
+     *
+     * @param key   Redis key
+     * @param field Hash 字段
+     * @param value 值
+     */
+    @Override
+    public void hSet(String key, String field, String value) {
+        hset(key, field, value);
+    }
+
+    /**
      * 直接写入 String（测试装载热组用）。
      *
      * @param key   key

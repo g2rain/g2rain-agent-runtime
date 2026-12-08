@@ -70,6 +70,7 @@ public final class GoalGatePrompt {
               - truncated：为 true 时表示结论过长，result 只给出开头部分：答复要用到该结论时写它的 ref，不得复述或补写被省略的内容。
               - evidence：节点最近几次成功调用的工具与结果摘要（摘要可能被截短），是核对 result 的依据。
             - dialogueTail：最近的对话，用于理解指代，不从中取新的事实。
+            - dialogueSummary：较早对话的摘要，用于理解指代；其中的业务数据以本轮查询为准。没有时不出现。
 
             【输入数据】
             %s

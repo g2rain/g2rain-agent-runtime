@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.domain.plan.LlmPlanNode;
 import com.g2rain.agent.runtime.domain.plan.PlanStep;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.engine.TurnContext;
@@ -106,7 +107,8 @@ public class PlanDrafter {
                 priorTasksOf(ctx),
                 agentItem,
                 planSkills,
-                capabilitySummaries()
+                capabilitySummaries(),
+                ctx.getTurn().summary().map(DialogueSummary::text).orElse(null)
             ));
 
             ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.PLAN, ctx.getRequest().getModel(),
@@ -287,11 +289,13 @@ public class PlanDrafter {
      * @param priorTasks 接续前情时的最近任务；不接续为 {@code null}
      * @param agent      人设摘抄
      * @param skills       规划技能手册目录
-     * @param capabilities 通用能力说明；没有为 {@code null}
+     * @param capabilities    通用能力说明；没有为 {@code null}
+     * @param dialogueSummary 较早对话的摘要；没有时不出现
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record PlanView(@Nullable String input, @Nullable String goal, @Nullable List<PriorTaskItem> priorTasks,
-                            AgentItem agent, List<PlanSkillItem> skills, @Nullable List<String> capabilities) {
+                            AgentItem agent, List<PlanSkillItem> skills, @Nullable List<String> capabilities,
+                            @Nullable String dialogueSummary) {
         PlanView {
             input = Objects.toString(input, "");
             goal = Objects.toString(goal, "");

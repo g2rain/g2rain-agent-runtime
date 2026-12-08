@@ -143,6 +143,11 @@ public enum RuntimeErrorCode implements ErrorCode {
     FINISH_TABLE_INVALID("agent_runtime.40036", ErrorKind.INVALID_ARGUMENT, "结论引用的表格不合法：条数超限、证据不可达，或路径不是数组或对象"),
 
     /**
+     * 历史对话检索参数不合法：关键词、范围、日期或页码。
+     */
+    DIALOGUE_SEARCH_INVALID("agent_runtime.40037", ErrorKind.INVALID_ARGUMENT, "历史对话检索参数不合法：关键词至少两个字且以空格分隔，范围、日期或页码不正确"),
+
+    /**
      * 模型限流（上游 429）。
      */
     MODEL_RATE_LIMIT("agent_runtime.42901", ErrorKind.RATE_LIMITED, "{0:message}"),

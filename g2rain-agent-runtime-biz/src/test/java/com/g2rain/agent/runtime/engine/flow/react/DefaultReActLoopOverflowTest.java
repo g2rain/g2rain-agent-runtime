@@ -68,7 +68,7 @@ class DefaultReActLoopOverflowTest {
         assertThat(result.errorCode()).isNotEqualTo(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code());
         verify(modelGateway, times(2)).chat(any(), any(), any());
         ArgumentCaptor<Integer> keep = ArgumentCaptor.forClass(Integer.class);
-        verify(historyCompactor, times(2)).compact(any(), eq(100), keep.capture(), any());
+        verify(historyCompactor, times(2)).compact(any(), eq(100), keep.capture(), any(), any());
         assertThat(keep.getAllValues()).containsExactly(2, 1);
         ArgumentCaptor<Integer> dataBudget = ArgumentCaptor.forClass(Integer.class);
         verify(promptAssembler).assemble(any(), dataBudget.capture());
@@ -112,7 +112,7 @@ class DefaultReActLoopOverflowTest {
 
     private static HistoryCompactor compactor() {
         HistoryCompactor historyCompactor = mock(HistoryCompactor.class);
-        when(historyCompactor.compact(any(), anyInt(), anyInt(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(historyCompactor.compact(any(), anyInt(), anyInt(), any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
         return historyCompactor;
     }
 

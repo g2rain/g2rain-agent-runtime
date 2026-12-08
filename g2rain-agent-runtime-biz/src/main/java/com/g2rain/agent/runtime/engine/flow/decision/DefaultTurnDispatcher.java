@@ -281,7 +281,7 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
             continuityAgentId(turn),
             IntentRequest.ContinuitySnippet.from(latest),
             AgentSelection.of(catalog),
-            IntentRequest.DialogueWindow.from(turn.dialogue(DIALOGUE_LIMIT)),
+            IntentRequest.DialogueWindow.from(turn.dialogue(DIALOGUE_LIMIT), turn.summary().orElse(null)),
             resolveSkillCatalog(catalog, locked),
             activeTaskOf(turn, scene == TurnScene.ACTIVE_TASK || scene == TurnScene.WRITE_PENDING, writePending),
             ctx.getRequest().getModel()

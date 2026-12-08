@@ -25,11 +25,12 @@ import java.util.Objects;
  * @param data       业务载荷；执行前被拦下时为 {@code null}
  * @param errorCode  错误码；成功时为 {@code null}，非成功时必填
  * @param reasonCode 扩展点原因编码（如 {@code Denial.code}）；可空
+ * @param recap      记账摘要；工具没写时为 {@code null}
  * @author alpha
  * @since 2026/8/21
  */
 public record Observation(Outcome outcome, String text, @Nullable String next, @Nullable JsonNode data,
-                          @Nullable RuntimeErrorCode errorCode, @Nullable String reasonCode) {
+                          @Nullable RuntimeErrorCode errorCode, @Nullable String reasonCode, @Nullable String recap) {
 
     /**
      * 原因与下一步之间的连接语。
@@ -63,7 +64,7 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
      * @return 成功观测
      */
     public static Observation success(String message, @Nullable JsonNode data) {
-        return new Observation(Outcome.SUCCESS, message, null, data, null, null);
+        return new Observation(Outcome.SUCCESS, message, null, data, null, null, null);
     }
 
     /**
@@ -88,7 +89,7 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
      * @return 失败观测
      */
     public static Observation failed(RuntimeErrorCode errorCode, String reason, String next, @Nullable JsonNode data) {
-        return new Observation(Outcome.FAILED, reason, next, data, errorCode, null);
+        return new Observation(Outcome.FAILED, reason, next, data, errorCode, null, null);
     }
 
     /**
@@ -114,7 +115,7 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
      */
     public static Observation rejected(RuntimeErrorCode errorCode, String reason, String next,
                                        @Nullable String reasonCode) {
-        return new Observation(Outcome.REJECTED, reason, next, null, errorCode, reasonCode);
+        return new Observation(Outcome.REJECTED, reason, next, null, errorCode, reasonCode, null);
     }
 
     /**
@@ -126,7 +127,7 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
      * @return 推迟观测
      */
     public static Observation deferred(RuntimeErrorCode errorCode, String reason, String next) {
-        return new Observation(Outcome.DEFERRED, reason, next, null, errorCode, null);
+        return new Observation(Outcome.DEFERRED, reason, next, null, errorCode, null, null);
     }
 
     /**
@@ -138,7 +139,7 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
      * @return 资源不可用观测
      */
     public static Observation unavailable(RuntimeErrorCode errorCode, String reason, String next) {
-        return new Observation(Outcome.UNAVAILABLE, reason, next, null, errorCode, null);
+        return new Observation(Outcome.UNAVAILABLE, reason, next, null, errorCode, null, null);
     }
 
     /**
@@ -150,7 +151,7 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
      * @return 新观测
      */
     public Observation withNext(String next) {
-        return new Observation(outcome, text, next, data, errorCode, reasonCode);
+        return new Observation(outcome, text, next, data, errorCode, reasonCode, recap);
     }
 
     /**
@@ -165,7 +166,20 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
         }
 
         String appended = Strings.defaultIfBlank(text, "") + LINE + String.join(LINE, notices);
-        return new Observation(outcome, appended, next, data, errorCode, reasonCode);
+        return new Observation(outcome, appended, next, data, errorCode, reasonCode, recap);
+    }
+
+    /**
+     * 带上工具写下的记账摘要。没有摘要时返回本身。
+     *
+     * @param recap 摘要；空白视为没有
+     * @return 新观测，或本身
+     */
+    public Observation withRecap(@Nullable String recap) {
+        if (Strings.isBlank(recap)) {
+            return this;
+        }
+        return new Observation(outcome, text, next, data, errorCode, reasonCode, recap);
     }
 
     /**

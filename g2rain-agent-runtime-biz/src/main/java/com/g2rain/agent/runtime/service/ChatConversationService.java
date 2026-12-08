@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.service;
 
 import com.g2rain.common.model.PageData;
 import com.g2rain.common.model.PageSelectListDto;
+import com.g2rain.agent.runtime.dao.po.ChatConversationPo;
 import com.g2rain.agent.runtime.dto.ChatConversationDto;
 import com.g2rain.agent.runtime.dto.ChatConversationSelectDto;
 import com.g2rain.agent.runtime.vo.ChatConversationVo;
@@ -85,6 +86,26 @@ public interface ChatConversationService {
      * @return 影响行数
      */
     int bindActiveTask(String conversationId, String taskId);
+
+    /**
+     * 按会话读取摘要与乐观锁版本。
+     *
+     * @param conversationId 会话 id
+     * @return 会话行；不存在时为空
+     */
+    ChatConversationPo selectForSummary(String conversationId);
+
+    /**
+     * 一次写入摘要三列。版本不匹配时返回 0。
+     *
+     * @param conversationId       会话 id
+     * @param version              读到的版本
+     * @param summary              摘要正文
+     * @param summaryUntilMs       摘要边界时间
+     * @param summaryUntilMessageId 摘要边界消息
+     * @return 影响行数
+     */
+    int updateSummary(String conversationId, int version, String summary, long summaryUntilMs, String summaryUntilMessageId);
 
     /**
      * 根据 ID 删除数据

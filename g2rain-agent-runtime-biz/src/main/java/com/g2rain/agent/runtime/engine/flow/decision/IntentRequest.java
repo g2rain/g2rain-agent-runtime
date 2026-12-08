@@ -5,8 +5,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.g2rain.agent.runtime.domain.decision.AgentSelection;
 import com.g2rain.agent.runtime.domain.decision.TurnScene;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.common.utils.Collections;
+import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -84,10 +86,11 @@ public record IntentRequest(@JsonIgnore TurnScene scene, boolean agentLocked, @J
     /**
      * 意图分类用的交互历史窗口。
      *
-     * @param hotTurns 近期原文发言，看指代与追问
+     * @param hotTurns         近期原文发言，看指代与追问
+     * @param dialogueSummary  较早对话的摘要；没有时不出现
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record DialogueWindow(List<HotTurn> hotTurns) {
+    public record DialogueWindow(List<HotTurn> hotTurns, @Nullable String dialogueSummary) {
 
         public DialogueWindow {
             hotTurns = List.copyOf(hotTurns);
@@ -97,18 +100,21 @@ public record IntentRequest(@JsonIgnore TurnScene scene, boolean agentLocked, @J
          * 从交互历史取出意图分类用的窗口。
          *
          * @param messages 交互历史；可空或无内容
+         * @param summary  滚动摘要；没有时为 {@code null}
          * @return 窗口；无可用内容则为 {@code null}
          */
-        public static @Nullable DialogueWindow from(@Nullable List<DialogueMessage> messages) {
-            if (Collections.isEmpty(messages)) {
+        public static @Nullable DialogueWindow from(@Nullable List<DialogueMessage> messages,
+                                                     @Nullable DialogueSummary summary) {
+            String dialogueSummary = Objects.isNull(summary) ? null : Strings.blankToNull(summary.text());
+            if (Collections.isEmpty(messages) && Objects.isNull(dialogueSummary)) {
                 return null;
             }
 
-            List<HotTurn> hot = messages.stream().map(o -> {
+            List<HotTurn> hot = Collections.isEmpty(messages) ? List.of() : messages.stream().map(o -> {
                 var role = Objects.nonNull(o.getRole()) ? o.getRole().name() : null;
                 return new HotTurn(role, o.getText());
             }).toList();
-            return new DialogueWindow(hot);
+            return new DialogueWindow(hot, dialogueSummary);
         }
     }
 

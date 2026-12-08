@@ -179,8 +179,8 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 
 | 表 | 用途 | 写入 | 读回 |
 |---|---|---|---|
-| `chat_conversation` | 会话：`conversation_id`、`user_id`、`title`、`active_task_id`、`session_shared`、`state_version`、`last_message_time` | 首轮建行；轮末按 `state_version` CAS 更新；写消息时只刷新 `last_message_time`；写调用前只修正 `active_task_id` | Redis `state` 缺失时回灌栅栏、活动任务和会话共享 |
-| `chat_message` | 对话消息：`message_id`、`role`、`message_type`、`content`、`task_id`、`node_id`、`round`、`trace_id`、`created_at_ms` | 用户消息在 S1 写；其他消息在轮末写 | Redis `dialogue` 为空时回灌；历史消息接口读取 |
+| `chat_conversation` | 会话：`conversation_id`、`user_id`、`title`、`active_task_id`、`session_shared`、`summary`、`summary_until_ms`、`summary_until_message_id`、`state_version`、`last_message_time` | 首轮建行；轮末按 `state_version` CAS 更新；写消息时只刷新 `last_message_time`；写调用前只修正 `active_task_id`；滚动摘要按 `version` 一次写入三列 | Redis `state` 缺失时回灌栅栏、活动任务和会话共享；摘要字段缺失时回灌摘要 |
+| `chat_message` | 对话消息：`message_id`、`role`、`message_type`、`content`、`task_id`、`node_id`、`round`、`trace_id`、`created_at_ms`；`content` 建 ngram 全文索引 | 用户消息在 S1 写；其他消息在轮末写 | Redis `dialogue` 为空时回灌；历史消息接口读取；`builtin_dialogue_search` 按关键词检索不带 `node_id` 的消息 |
 | `task_instance` | 任务：`task_id`、`agent_id`、`goal_summary`、`request`、`status`、`current_node_id`、`final_message`、`shared`、`prior`、`record`、`state_version`、`started_time`（任务开启时刻）、`suspended_time`、`finished_time`、`trace_id`（开启任务那一轮）、`source_message_id`（触发开启的用户消息，入库后回填该消息的 `task_id`）、`skill_revision_id`（开任务时指定的技能修订） | 轮末写；已存在时按 `state_version` CAS 更新（同步 `spec_pins`、`skill_revision_id`）；写调用前补写任务壳（`state_version = 0`） | 任务组 key 缺失时回灌；`record` 用于回灌 records |
 | `task_graph_node` | 节点：`node_id`、`title`、`objective`、`skill_key`、`target`（完成目标）、`target_claimed`、`delegate_depth`、`status`、`result`（节点结论）、`state`（完整节点空间 JSON，含输入与产出）、`error_code`、`error_message`、`started_time`（首次运行）、`finished_time`（进入终态） | 轮末写 | 任务图、节点空间回灌 |
 | `task_graph_edge` | 边：`from_node_id`、`to_node_id`、`edge_type` | 轮末追加新边 | 任务图回灌 |
@@ -233,8 +233,16 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 
 对话窗口的规则：
 
-- 会话级对话（用于意图判定、来源校验）排除"`AGENT` 且带 `nodeId`"的中间文字。
+- 会话级对话（用于意图判定、来源校验）排除"`AGENT` 且带 `nodeId`"的中间文字。有滚动摘要时，窗口只保留摘要边界之后的消息：`createdAt` 更大，或时间相同且 `messageId` 更大；边界那条本身不进入窗口。
 - 节点内历史只取 `nodeId` 等于该节点的消息，按 `round` 排序，并与该节点的证据交织组装。
+
+#### 会话摘要
+
+一轮对话落库成功后异步生成，不阻塞回复。边界之后、不带 `nodeId` 的原文超过 `dialogue-summary-trigger-tokens` 才处理。按「用户消息 + 最终回复」切成完整轮次，保留最近 `dialogue-keep-turns` 轮，更早的轮次并入摘要。未超阈值、没有完整轮次可摘要、模型失败、摘要为空、摘要超过 `dialogue-summary-overflow-ratio`（缺省 1.5）倍，或 `version` 冲突时放弃本次，原文不压缩。
+
+摘要与边界（`summary`、`summaryUntilMs`、`summaryUntilMessageId`）写在 Redis 会话 `state` 哈希，并一次更新 `chat_conversation` 的三列。会话详情不返回摘要。意图、规划和 GoalGate 在有摘要时带上 `dialogueSummary`，没有则不带该字段。
+
+长度上限写在提示词里，不下发 `max_tokens`。摘要使用对话模型，不单独配置。
 
 #### TaskRecord（已结束任务记录）
 
@@ -810,7 +818,14 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 | `state.state-size-log-enabled` | true | 是否记录状态大小日志 |
 | `state.space-field-max-bytes` | 65536 | 节点空间字段溢出阈值 |
 | `state.user-input-max-chars` | 20000 | 用户单条输入字符上限，超出拒绝 |
-| `state.dialogue-max` | 60 | 对话窗口条数 |
+| `state.dialogue-max` | 60 | 对话窗口条数；启动时必须大于 `dialogue-keep-turns` 的两倍 |
+| `state.dialogue-summary-trigger-tokens` | 6000 | 边界之后的原文超过该 token 数才滚动摘要 |
+| `state.dialogue-keep-turns` | 6 | 摘要后仍保留的最近完整轮数 |
+| `state.dialogue-summary-max-tokens` | 1000 | 摘要正文 token 上限，写进提示词 |
+| `state.dialogue-summary-overflow-ratio` | 1.5 | 摘要超过 token 上限的倍数则放弃本次，不压缩原文 |
+| `state.dialogue-search-page-size` | 10 | 历史对话检索的页大小 |
+| `state.dialogue-search-snippet-chars` | 300 | 历史对话检索摘录的字符数 |
+| `state.dialogue-search-min-keyword-chars` | 2 | 单个关键词的最少字数，与 MySQL `ngram_token_size` 保持一致 |
 | `state.records-max` | 20 | 任务记录条数 |
 | `state.entities-max` | 200 | 实体索引上限 |
 | `state.prior-tasks-max` | 5 | 前情任务条数 |

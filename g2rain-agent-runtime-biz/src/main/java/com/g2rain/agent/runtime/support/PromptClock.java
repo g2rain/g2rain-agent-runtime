@@ -23,7 +23,16 @@ public class PromptClock {
      * @return 写入提示词的日期文本
      */
     public String today() {
-        ZoneId zone = ZoneId.systemDefault();
+        ZoneId zone = zone();
         return LocalDate.now(zone) + " " + zone.getId();
+    }
+
+    /**
+     * 提示词与历史时间共用的时区。
+     *
+     * @return 当前默认时区
+     */
+    public ZoneId zone() {
+        return ZoneId.systemDefault();
     }
 }

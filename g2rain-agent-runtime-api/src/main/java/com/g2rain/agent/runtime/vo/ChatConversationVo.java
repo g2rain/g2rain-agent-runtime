@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.g2rain.common.json.AdminCompanyCondition;
 import com.g2rain.common.json.ConditionalJsonIgnore;
 import com.g2rain.common.model.BaseVo;
@@ -78,6 +79,24 @@ public class ChatConversationVo extends BaseVo {
      */
     @Schema(description = "会话级共享值（带来源与过期时间）")
     private String sessionShared;
+
+    /**
+     * 会话滚动摘要。会话详情不返回。
+     */
+    @JsonIgnore
+    private String summary;
+
+    /**
+     * 摘要边界时间。会话详情不返回。
+     */
+    @JsonIgnore
+    private Long summaryUntilMs;
+
+    /**
+     * 摘要边界消息。会话详情不返回。
+     */
+    @JsonIgnore
+    private String summaryUntilMessageId;
 
     /**
      * 删除标识[0:未删除, 1:已删除]

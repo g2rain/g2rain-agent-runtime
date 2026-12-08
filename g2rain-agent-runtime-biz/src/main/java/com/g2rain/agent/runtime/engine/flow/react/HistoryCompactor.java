@@ -1,8 +1,7 @@
 package com.g2rain.agent.runtime.engine.flow.react;
 
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
-import com.g2rain.agent.runtime.domain.state.task.EvidenceReadMark;
-import com.g2rain.agent.runtime.engine.tools.evidence.EvidencePage;
+import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.trace.Trace;
@@ -90,10 +89,11 @@ public class HistoryCompactor {
      * @param historyBudget 历史 token 预算
      * @param keepRounds    从列表末尾保留的轮数，这些轮次不编辑
      * @param evidence      本节点证据头，用来填存根的摘要；可空
+     * @param actions       本节点动作，按调用 id 取摘要；可空
      * @return 编辑后的新列表；未编辑时为入参本身
      */
     public List<ChatMessage> compact(List<ChatMessage> messages, int historyBudget, int keepRounds,
-                                     @Nullable List<EvidenceHead> evidence) {
+                                     @Nullable List<EvidenceHead> evidence, @Nullable List<NodeAction> actions) {
         // 空列表没有可编辑的内容
         if (Collections.isEmpty(messages)) {
             return messages;
@@ -113,8 +113,9 @@ public class HistoryCompactor {
         }
         List<ChatMessage> edited = new ArrayList<>(messages);
         Map<String, EvidenceHead> heads = headsOf(evidence);
+        Map<String, NodeAction> byCall = actionsOf(actions);
         // 第一步：旧轮次的工具结果换成存根
-        boolean changed = stubTools(edited, rounds, editable, heads);
+        boolean changed = stubTools(edited, rounds, editable, heads, byCall);
         // 第二步：换完仍超，省略旧轮次 assistant 的说明文字，工具调用保留
         if (tokenMeter.count(edited) > budget) {
             changed = omitText(edited, rounds, editable) || changed;
@@ -138,15 +139,17 @@ public class HistoryCompactor {
      * @param rounds   轮次下标
      * @param editable 从开头算起可编辑的轮数
      * @param heads    证据 id 到证据头
+     * @param actions  调用 id 到节点动作
      * @return 有消息被换过为 {@code true}
      */
-    private boolean stubTools(List<ChatMessage> copy, List<Round> rounds, int editable, Map<String, EvidenceHead> heads) {
+    private boolean stubTools(List<ChatMessage> copy, List<Round> rounds, int editable, Map<String, EvidenceHead> heads,
+                              Map<String, NodeAction> actions) {
         boolean changed = false;
         for (int r = 0; r < editable; r++) {
             Round round = rounds.get(r);
             for (int i = round.start + 1, end = round.end; i < end; i++) {
                 ChatMessage tool = copy.get(i);
-                String stub = stubOf(tool, heads);
+                String stub = stubOf(tool, heads, actions);
                 if (stub.equals(Objects.toString(tool.getContent(), ""))) {
                     continue;
                 }
@@ -181,29 +184,24 @@ public class HistoryCompactor {
     }
 
     /**
-     * 一条 tool 消息的存根：有证据头时用证据摘要；回读页换成读取说明；已经是读取说明的原样保留；其余调用用省略句。
+     * 一条 tool 消息的存根：有证据头时用证据摘要；对应动作是摘要时用那一句；其余调用用省略句。
      *
-     * @param tool  tool 消息
-     * @param heads 证据 id 到证据头
+     * @param tool    tool 消息
+     * @param heads   证据 id 到证据头
+     * @param actions 调用 id 到节点动作
      * @return 替换后的正文
      */
-    private static String stubOf(ChatMessage tool, Map<String, EvidenceHead> heads) {
+    private static String stubOf(ChatMessage tool, Map<String, EvidenceHead> heads, Map<String, NodeAction> actions) {
         String callId = Objects.toString(tool.getToolCallId(), "");
         EvidenceHead head = heads.get(callId);
         if (Objects.nonNull(head)) {
             return stubJson(head.evidenceId(), Objects.toString(head.resultBrief(), ""));
         }
-        String content = Objects.toString(tool.getContent(), "");
-        String name = Objects.toString(tool.getName(), "");
-        if (EvidenceReadMark.TOOL.equals(name)) {
-            EvidenceReadMark mark = EvidencePage.markOf(content);
-            // 解析不出回读页：正文已经是读取说明，不再替换
-            if (Objects.isNull(mark)) {
-                return content;
-            }
-            return readLine(mark);
+        NodeAction action = actions.get(callId);
+        if (Objects.nonNull(action) && action.recap()) {
+            return action.message();
         }
-        return ModelHint.HISTORY_CALL_OMITTED.text("tool", name);
+        return ModelHint.HISTORY_CALL_OMITTED.text("tool", Objects.toString(tool.getName(), ""));
     }
 
     /**
@@ -219,22 +217,6 @@ public class HistoryCompactor {
         node.put(BRIEF, brief);
         node.put(STUB, true);
         return JSON.obj2str(node);
-    }
-
-    /**
-     * 回读存根，和节点历史重建时的那一句相同。
-     *
-     * @param mark 读取位置
-     * @return 一行动作说明
-     */
-    private static String readLine(EvidenceReadMark mark) {
-        String path = Strings.isBlank(mark.path()) ? ModelHint.EVIDENCE_READ_WHOLE.text() : mark.path();
-        return ModelHint.EVIDENCE_READ_MARK.text(
-            "evidenceId", mark.evidenceId(),
-            "path", path,
-            "offset", Integer.toString(mark.offset()),
-            "end", Integer.toString(mark.end())
-        );
     }
 
     /**
@@ -271,6 +253,25 @@ public class HistoryCompactor {
             }
         }
         return heads;
+    }
+
+    /**
+     * 动作按调用 id 索引。同一个 id 出现多次时留第一条。
+     *
+     * @param actions 节点动作；可空
+     * @return 调用 id 到动作
+     */
+    private static Map<String, NodeAction> actionsOf(@Nullable List<NodeAction> actions) {
+        Map<String, NodeAction> byCall = new LinkedHashMap<>();
+        if (Objects.isNull(actions)) {
+            return byCall;
+        }
+        for (NodeAction action : actions) {
+            if (Strings.isNotBlank(action.callId())) {
+                byCall.putIfAbsent(action.callId(), action);
+            }
+        }
+        return byCall;
     }
 
     /**

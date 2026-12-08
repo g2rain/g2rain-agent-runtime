@@ -12,6 +12,7 @@ import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
+import com.g2rain.agent.runtime.engine.memory.DialogueSummarizer;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
 import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
@@ -65,7 +66,8 @@ class DefaultRuntimeStateFacadeHistoryTest {
         facade = new DefaultRuntimeStateFacade(mock(TurnSessionHydrate.class), mock(TurnFlushPlan.class),
             mock(EvidenceFlow.class), mock(StateStore.class), mock(RuntimeStatePersistence.class),
             mock(ConversationRepository.class), calls, mock(PayloadRepository.class), mock(EntityExtractor.class),
-            mock(PlatformCatalog.class), new RuntimeProperties(), new TokenMeter(new RuntimeProperties()));
+            mock(PlatformCatalog.class), new RuntimeProperties(), new TokenMeter(new RuntimeProperties()),
+            mock(DialogueSummarizer.class));
     }
 
     /** A1：长字段完整，敏感字段为 ***。 */

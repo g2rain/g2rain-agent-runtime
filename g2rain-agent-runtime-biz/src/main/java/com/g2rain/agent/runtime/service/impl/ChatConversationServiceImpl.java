@@ -175,6 +175,22 @@ public class ChatConversationServiceImpl implements ChatConversationService {
     }
 
     @Override
+    public ChatConversationPo selectForSummary(String conversationId) {
+        return chatConversationDao.selectForSummary(conversationId);
+    }
+
+    @Override
+    public int updateSummary(String conversationId, int version, String summary, long summaryUntilMs, String summaryUntilMessageId) {
+        ChatConversationPo entity = new ChatConversationPo();
+        entity.setConversationId(conversationId);
+        entity.setVersion(version);
+        entity.setSummary(summary);
+        entity.setSummaryUntilMs(summaryUntilMs);
+        entity.setSummaryUntilMessageId(summaryUntilMessageId);
+        return chatConversationDao.updateSummary(entity);
+    }
+
+    @Override
     public int delete(Long id) {
         ChatConversationPo existing = chatConversationDao.selectById(id);
         Asserts.isTrue(Objects.nonNull(existing), SystemErrorCode.DATA_NOT_EXISTS, id);

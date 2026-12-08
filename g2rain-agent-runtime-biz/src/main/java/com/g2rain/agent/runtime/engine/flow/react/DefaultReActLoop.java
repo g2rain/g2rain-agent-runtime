@@ -15,7 +15,6 @@ import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
-import com.g2rain.agent.runtime.domain.state.task.EvidenceReadMark;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.tool.Observation;
@@ -26,7 +25,6 @@ import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolInvoker;
-import com.g2rain.agent.runtime.engine.tools.evidence.EvidencePage;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.engine.tools.finish.NodeFinisher;
 import com.g2rain.agent.runtime.enums.ModelHint;
@@ -191,7 +189,7 @@ public class DefaultReActLoop implements ReActLoop {
                 int keep = overflowRetried || exhausted
                     ? 1 : runtimeProperties.getReact().getHistoryKeepRounds();
                 applyCompacted(history, historyCompactor.compact(
-                    history, historyBudget, keep, context.scope().evidence()));
+                    history, historyBudget, keep, context.scope().evidence(), context.scope().actions()));
                 ChatCompletionRequest request = overflowRetried && Objects.nonNull(budget)
                     ? promptAssembler.assemble(draft, halved(budget.data()))
                     : promptAssembler.assemble(draft);
@@ -373,7 +371,7 @@ public class DefaultReActLoop implements ReActLoop {
      * 把一次没有产生证据的调用记为节点动作：内置工具、执行前被拒或推迟的调用。
      *
      * <p>入参按契约脱敏后保存，续跑时与证据一起还原为"调用 → 返回"。
-     * 成功的证据回读只记读取位置，不记结果正文。</p>
+     * 观测带摘要时记摘要，不记结果正文。</p>
      *
      * @param context     循环上下文
      * @param call        模型的工具调用
@@ -383,16 +381,28 @@ public class DefaultReActLoop implements ReActLoop {
         ChatToolCallFunction function = call.getFunction();
         String toolName = Objects.isNull(function) ? "tool" : function.getName();
         String raw = Objects.isNull(function) ? null : function.getArguments();
-        String message = observation.message();
-        if (EvidenceReadMark.TOOL.equals(toolName) && observation.outcome() == Outcome.SUCCESS) {
-            EvidenceReadMark mark = EvidencePage.markOf(message);
-            if (Objects.nonNull(mark)) {
-                message = mark.json();
-            }
-        }
-        stateFacade.act(context.scope(), NodeAction.model(
-            context.scope().rounds(), call.getId(), toolName, argumentsOf(context, toolName, raw), message
+        stateFacade.act(context.scope(), remembered(
+            context.scope().rounds(), call.getId(), toolName, argumentsOf(context, toolName, raw), observation
         ));
+    }
+
+    /**
+     * 观测带摘要时，动作用摘要且标成摘要；否则记结果说明。
+     *
+     * @param round       所属轮次
+     * @param callId      工具调用 id
+     * @param toolName    工具名
+     * @param arguments   脱敏后的入参
+     * @param observation 观测
+     * @return 节点动作
+     */
+    static NodeAction remembered(int round, String callId, String toolName, @Nullable String arguments,
+                                 Observation observation) {
+        String recap = observation.recap();
+        if (Strings.isNotBlank(recap)) {
+            return NodeAction.model(round, callId, toolName, arguments, recap, true);
+        }
+        return NodeAction.model(round, callId, toolName, arguments, observation.message());
     }
 
     /**

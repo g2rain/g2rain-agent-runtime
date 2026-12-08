@@ -5,7 +5,6 @@ import com.g2rain.agent.runtime.domain.react.ChatTurn;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
-import com.g2rain.agent.runtime.domain.state.task.EvidenceReadMark;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
@@ -111,7 +110,7 @@ final class NodeHistory {
             slice.calls.add(new RecordedCall(
                 new ChatTurn.ToolCallPart(Objects.toString(action.callId(), ""), Objects.toString(action.toolName(), ""),
                     Strings.defaultIfBlank(action.arguments(), "{}")),
-                toolText(action)
+                action.message()
             ));
         });
         current.evidence().forEach(head -> {
@@ -173,30 +172,6 @@ final class NodeHistory {
             return ModelHint.USER_ANSWERED_PLAIN.text("question", question, "answer", reply);
         }
         return ModelHint.USER_ANSWERED.text("question", question, "fields", String.join(", ", fields), "answer", reply);
-    }
-
-    /**
-     * 无证据动作给模型的返回。成功的证据回读还原为读取存根，其余沿用动作上的说明。
-     *
-     * @param action 节点动作
-     * @return 返回内容
-     */
-    private static String toolText(NodeAction action) {
-        if (!EvidenceReadMark.TOOL.equals(action.toolName())) {
-            return action.message();
-        }
-
-        EvidenceReadMark mark = EvidenceReadMark.parse(action.message());
-        if (Objects.isNull(mark)) {
-            return action.message();
-        }
-        String path = Strings.isBlank(mark.path()) ? ModelHint.EVIDENCE_READ_WHOLE.text() : mark.path();
-        return ModelHint.EVIDENCE_READ_MARK.text(
-            "evidenceId", mark.evidenceId(),
-            "path", path,
-            "offset", Integer.toString(mark.offset()),
-            "end", Integer.toString(mark.end())
-        );
     }
 
     /**

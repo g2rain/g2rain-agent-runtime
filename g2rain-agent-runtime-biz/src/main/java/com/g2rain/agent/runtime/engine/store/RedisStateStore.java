@@ -153,6 +153,18 @@ public class RedisStateStore implements StateStore {
     }
 
     /**
+     * 写 Hash 单个 field。
+     *
+     * @param key   Redis key
+     * @param field Hash 字段
+     * @param value 值
+     */
+    @Override
+    public void hSet(String key, String field, String value) {
+        redis.hSet(key, field, value);
+    }
+
+    /**
      * 读 List 区间。
      *
      * @param key   Redis key

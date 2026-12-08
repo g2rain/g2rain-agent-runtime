@@ -259,9 +259,11 @@ public final class DefaultGoalGate implements GoalGate {
      *
      * @param goal         用户目标
      * @param nodes        节点事实
-     * @param dialogueTail 最近对话
+     * @param dialogueTail    最近对话
+     * @param dialogueSummary 较早对话的摘要；没有时不出现
      */
-    private record GoalGateView(String goal, List<NodeView> nodes, List<DialogueView> dialogueTail) {
+    private record GoalGateView(String goal, List<NodeView> nodes, List<DialogueView> dialogueTail,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String dialogueSummary) {
         static GoalGateView from(GoalEvidencePack pack, int maxChars) {
             List<GoalNodeSummary> facts = pack.nodes();
             List<NodeView> nodes = new ArrayList<>(facts.size());
@@ -269,7 +271,7 @@ public final class DefaultGoalGate implements GoalGate {
                 nodes.add(NodeView.from(facts.get(i), ref(i), maxChars));
             }
             List<DialogueView> tail = pack.dialogueTail().stream().map(turn -> DialogueView.from(turn, maxChars)).toList();
-            return new GoalGateView(Objects.requireNonNull(clip(pack.goal(), maxChars)), nodes, tail);
+            return new GoalGateView(Objects.requireNonNull(clip(pack.goal(), maxChars)), nodes, tail, pack.dialogueSummary());
         }
     }
 

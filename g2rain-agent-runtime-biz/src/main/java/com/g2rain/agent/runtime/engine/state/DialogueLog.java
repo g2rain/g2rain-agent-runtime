@@ -2,6 +2,8 @@ package com.g2rain.agent.runtime.engine.state;
 
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +40,11 @@ final class DialogueLog {
     private int persisted;
 
     /**
+     * 滚动摘要。窗口只返回边界之后的消息。
+     */
+    private @Nullable DialogueSummary summary;
+
+    /**
      * @param loaded 已加载的交互历史，视为已刷写、已落库
      * @param max    保留条数
      */
@@ -46,6 +53,22 @@ final class DialogueLog {
         this.messages = new ArrayList<>(loaded);
         this.flushed = messages.size();
         this.persisted = messages.size();
+    }
+
+    /**
+     * 记下本会话的滚动摘要。
+     *
+     * @param summary 摘要；没有时为 {@code null}
+     */
+    void remember(@Nullable DialogueSummary summary) {
+        this.summary = summary;
+    }
+
+    /**
+     * @return 滚动摘要；没有时为 {@code null}
+     */
+    @Nullable DialogueSummary summary() {
+        return summary;
     }
 
     /**
@@ -71,9 +94,16 @@ final class DialogueLog {
      */
     List<DialogueMessage> window(int limit) {
         // 路由/投影只要不带 nodeId 的用户消息与最终回复
-        List<DialogueMessage> routed = messages.stream()
-            .filter(message -> message.getRole() != DialogueRole.AGENT || Objects.isNull(message.getNodeId()))
-            .toList();
+        List<DialogueMessage> routed = new ArrayList<>();
+        for (DialogueMessage message : messages) {
+            if (!afterBoundary(message)) {
+                continue;
+            }
+            if (message.getRole() == DialogueRole.AGENT && Objects.nonNull(message.getNodeId())) {
+                continue;
+            }
+            routed.add(message);
+        }
         int from = Math.max(0, routed.size() - limit);
         return List.copyOf(routed.subList(from, routed.size()));
     }
@@ -111,5 +141,22 @@ final class DialogueLog {
      */
     void markPersisted() {
         this.persisted = messages.size();
+    }
+
+    /**
+     * 摘要边界之后的消息才进入窗口。时间相同再比消息 id，边界那条不算。
+     */
+    private boolean afterBoundary(DialogueMessage message) {
+        if (Objects.isNull(summary)) {
+            return true;
+        }
+        if (message.getCreatedAt() > summary.untilMs()) {
+            return true;
+        }
+        if (message.getCreatedAt() < summary.untilMs()) {
+            return false;
+        }
+        String messageId = message.getMessageId();
+        return Objects.nonNull(messageId) && messageId.compareTo(summary.untilMessageId()) > 0;
     }
 }

@@ -188,7 +188,7 @@ public class DefaultToolInvoker implements ToolInvoker {
         toolEvents.finished(stepId, request, obs, argsBrief(request));
         return obs.withNotices(request.notices().stream()
             .map(notice -> ModelHint.GUARD_NOTICE.text("message", notice.message()))
-            .toList());
+            .toList()).withRecap(request.context().takeRecap());
     }
 
     /**

@@ -62,6 +62,21 @@ public class ChatConversationPo extends BasePo {
     private String sessionShared;
 
     /**
+     * 会话滚动摘要：覆盖到摘要边界为止的对话
+     */
+    private String summary;
+
+    /**
+     * 摘要边界：覆盖到的最后一条消息的 created_at_ms
+     */
+    private Long summaryUntilMs;
+
+    /**
+     * 摘要边界：覆盖到的最后一条消息的 message_id
+     */
+    private String summaryUntilMessageId;
+
+    /**
      * 删除标识[0:未删除, 1:已删除]
      */
     private Boolean deleteFlag;

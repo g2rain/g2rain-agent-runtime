@@ -464,4 +464,42 @@
     <select id="selectListWithoutIsolation" parameterType="com.g2rain.agent.runtime.dto.ChatMessageSelectDto" resultMap="BaseResultMap">
         <include refid="selectListBody"/>
     </select>
+
+    <!-- 历史对话全文检索：只要不带 node_id 的消息 -->
+    <select id="searchDialogue" resultType="com.g2rain.agent.runtime.dao.po.DialogueHit">
+        SELECT m.message_id AS messageId,
+               m.conversation_id AS conversationId,
+               c.title AS title,
+               m.role AS role,
+               m.content AS content,
+               m.created_at_ms AS createdAtMs
+        FROM chat_message m
+        LEFT JOIN chat_conversation c
+            ON c.conversation_id = m.conversation_id
+           AND c.organ_id = m.organ_id
+           AND (c.delete_flag = 0 OR c.delete_flag IS NULL)
+        WHERE m.organ_id = #{organId, jdbcType=BIGINT}
+          AND m.node_id IS NULL
+          AND (m.delete_flag = 0 OR m.delete_flag IS NULL)
+          AND MATCH(m.content) AGAINST(#{query, jdbcType=VARCHAR} IN BOOLEAN MODE)
+        <if test="conversationId != null">
+            AND m.conversation_id = #{conversationId, jdbcType=VARCHAR}
+        </if>
+        <if test="userId != null">
+            AND m.conversation_id IN (
+                SELECT conversation_id FROM chat_conversation
+                WHERE organ_id = #{organId, jdbcType=BIGINT}
+                  AND user_id = #{userId, jdbcType=BIGINT}
+                  AND (delete_flag = 0 OR delete_flag IS NULL)
+            )
+        </if>
+        <if test="sinceMs != null">
+            AND m.created_at_ms &gt;= #{sinceMs, jdbcType=BIGINT}
+        </if>
+        <if test="untilMs != null">
+            AND m.created_at_ms &lt;= #{untilMs, jdbcType=BIGINT}
+        </if>
+        ORDER BY m.created_at_ms DESC
+        LIMIT #{offset, jdbcType=INTEGER}, #{limit, jdbcType=INTEGER}
+    </select>
 </mapper>

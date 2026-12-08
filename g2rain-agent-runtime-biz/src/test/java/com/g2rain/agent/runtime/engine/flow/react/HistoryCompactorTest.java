@@ -2,8 +2,8 @@ package com.g2rain.agent.runtime.engine.flow.react;
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
-import com.g2rain.agent.runtime.domain.state.task.EvidenceReadMark;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
+import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.spec.SideEffect;
@@ -37,7 +37,7 @@ class HistoryCompactorTest {
     void withinBudget_returnsSameList() {
         List<ChatMessage> messages = List.of(assistant("hi", "c1"), tool("c1", "lookup", "ok"));
 
-        List<ChatMessage> edited = compactor.compact(messages, Integer.MAX_VALUE, 2, List.of());
+        List<ChatMessage> edited = compactor.compact(messages, Integer.MAX_VALUE, 2, List.of(), List.of());
 
         assertThat(edited).isSameAs(messages);
     }
@@ -49,7 +49,7 @@ class HistoryCompactorTest {
         List<String> before = contents(messages);
         int full = tokenMeter.count(messages);
 
-        List<ChatMessage> edited = compactor.compact(messages, full - 1, 2, List.of(head("c0")));
+        List<ChatMessage> edited = compactor.compact(messages, full - 1, 2, List.of(head("c0")), List.of());
 
         assertThat(contents(messages)).containsExactlyElementsOf(before);
         assertThat(edited).isNotSameAs(messages);
@@ -64,7 +64,7 @@ class HistoryCompactorTest {
     void stillOver_omitsOlderTextKeepsToolCalls() {
         List<ChatMessage> messages = rounds(3);
 
-        List<ChatMessage> edited = compactor.compact(messages, 1, 2, List.of(head("c0")));
+        List<ChatMessage> edited = compactor.compact(messages, 1, 2, List.of(head("c0")), List.of());
 
         assertThat(edited.get(0).getContent()).isEqualTo(ModelHint.HISTORY_TEXT_OMITTED.text());
         assertThat(edited.get(0).getToolCalls()).extracting(ChatToolCall::getId).containsExactly("c0");
@@ -85,7 +85,7 @@ class HistoryCompactorTest {
         ));
         int full = tokenMeter.count(messages);
 
-        List<ChatMessage> edited = compactor.compact(messages, full - 1, 2, List.of(head("a"), head("b")));
+        List<ChatMessage> edited = compactor.compact(messages, full - 1, 2, List.of(head("a"), head("b")), List.of());
 
         assertThat(edited).hasSize(messages.size());
         assertThat(edited.get(1).getContent()).contains("\"stub\":true").contains("\"a\"");
@@ -99,22 +99,23 @@ class HistoryCompactorTest {
     void singleRound_overBudget_unchanged() {
         List<ChatMessage> messages = rounds(1);
 
-        List<ChatMessage> edited = compactor.compact(messages, 1, 2, List.of(head("c0")));
+        List<ChatMessage> edited = compactor.compact(messages, 1, 2, List.of(head("c0")), List.of());
 
         assertThat(edited).isSameAs(messages);
     }
 
-    /** 重建后已经是读取说明的回读结果，压缩后保持原句。 */
+    /** 摘要动作在压缩后保持原句。 */
     @Test
-    void rebuiltReadMark_kept() {
+    void recap_kept() {
         String mark = ModelHint.EVIDENCE_READ_MARK.text(
             "evidenceId", "e1", "path", "data.list", "offset", "0", "end", "20");
         List<ChatMessage> messages = List.of(
             assistant("earlier " + "x".repeat(80), "r1"),
-            ChatMessages.tool("r1").name(EvidenceReadMark.TOOL).content(mark).build()
+            tool("r1", "lookup", "y".repeat(200))
         );
 
-        List<ChatMessage> edited = compactor.compact(messages, 1, 0, List.of());
+        List<ChatMessage> edited = compactor.compact(messages, 1, 0, List.of(),
+            List.of(NodeAction.model(1, "r1", "lookup", "{}", mark, true)));
 
         assertThat(edited.get(1).getContent()).isEqualTo(mark);
     }
@@ -127,7 +128,7 @@ class HistoryCompactorTest {
             tool("c9", "lookup", "y".repeat(200))
         );
 
-        List<ChatMessage> edited = compactor.compact(messages, 1, 0, List.of());
+        List<ChatMessage> edited = compactor.compact(messages, 1, 0, List.of(), List.of());
 
         assertThat(edited.get(1).getContent()).isEqualTo(ModelHint.HISTORY_CALL_OMITTED.text("tool", "lookup"));
     }
@@ -138,7 +139,7 @@ class HistoryCompactorTest {
         List<ChatMessage> messages = new ArrayList<>(rounds(2));
         List<String> before = contents(messages);
 
-        List<ChatMessage> edited = compactor.compact(messages, 1, 0, List.of(head("c0"), head("c1")));
+        List<ChatMessage> edited = compactor.compact(messages, 1, 0, List.of(head("c0"), head("c1")), List.of());
 
         assertThat(contents(messages)).containsExactlyElementsOf(before);
         assertThat(edited).isNotSameAs(messages);

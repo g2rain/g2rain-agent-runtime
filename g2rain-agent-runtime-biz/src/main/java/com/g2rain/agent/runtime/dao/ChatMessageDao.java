@@ -1,10 +1,13 @@
 package com.g2rain.agent.runtime.dao;
 
 import com.g2rain.agent.runtime.dao.po.ChatMessagePo;
+import com.g2rain.agent.runtime.dao.po.DialogueHit;
 import com.g2rain.agent.runtime.dto.ChatMessageSelectDto;
 import com.g2rain.data.isolation.annotations.DataIsolation;
 import com.g2rain.data.isolation.annotations.IgnoreIsolation;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
@@ -109,4 +112,27 @@ public interface ChatMessageDao {
      */
     @IgnoreIsolation
     List<ChatMessagePo> selectListWithoutIsolation(ChatMessageSelectDto selectDto);
+
+    /**
+     * 按关键词检索不带节点的历史消息。机构条件写在语句里，不走数据隔离拦截。
+     *
+     * @param organId        机构
+     * @param conversationId 本会话；检索我的全部会话时为空
+     * @param userId         当前用户；检索本会话时为空
+     * @param query          BOOLEAN MODE 查询串
+     * @param sinceMs        起始毫秒；可空
+     * @param untilMs        结束毫秒；可空
+     * @param offset         跳过的条数
+     * @param limit          最多返回的条数
+     * @return 按创建时间倒序的命中；最多 {@code limit} 条
+     */
+    @IgnoreIsolation
+    List<DialogueHit> searchDialogue(@Param("organId") Long organId,
+                                     @Param("conversationId") @Nullable String conversationId,
+                                     @Param("userId") @Nullable Long userId,
+                                     @Param("query") String query,
+                                     @Param("sinceMs") @Nullable Long sinceMs,
+                                     @Param("untilMs") @Nullable Long untilMs,
+                                     @Param("offset") int offset,
+                                     @Param("limit") int limit);
 }

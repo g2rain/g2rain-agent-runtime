@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.domain.state;
 
 
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
+import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -40,6 +41,11 @@ public interface NodeScope {
      * @return 本节点证据摘要（不含报文）
      */
     List<EvidenceHead> evidence();
+
+    /**
+     * @return 本节点没有业务证据的动作
+     */
+    List<NodeAction> actions();
 
     /**
      * 首次进入时绑定 inputs；委派返回时追加前置节点 outputs。

@@ -75,6 +75,7 @@ public enum RuntimeMessage {
     STEP_STATE("step.state", "记录任务状态"),
     STEP_EVIDENCE("step.evidence", "查阅已取得的结果"),
     STEP_SESSION("step.session", "读取会话信息"),
+    STEP_DIALOGUE("step.dialogue_search", "检索历史对话"),
     MODE_START_FRESH("mode.start_fresh", "新开任务"),
     MODE_CONTINUE_TASK("mode.continue_task", "继续上一个任务"),
     MODE_START_WITH_CONTEXT("mode.start_with_context", "接着之前的话题新开任务"),
@@ -87,7 +88,8 @@ public enum RuntimeMessage {
     MODEL_SKILL_CANDIDATE("model.skill_candidate", "筛选技能"),
     MODEL_PLAN("model.plan", "规划"),
     MODEL_REACT("model.react", "推理"),
-    MODEL_GOAL_GATE("model.goal_gate", "校验");
+    MODEL_GOAL_GATE("model.goal_gate", "校验"),
+    MODEL_DIALOGUE_SUMMARY("model.dialogue_summary", "会话摘要");
 
     private final String code;
     private final String zhCn;

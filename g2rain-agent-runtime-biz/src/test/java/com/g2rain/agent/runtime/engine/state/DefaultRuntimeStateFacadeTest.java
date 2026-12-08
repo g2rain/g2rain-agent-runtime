@@ -6,6 +6,7 @@ import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
+import com.g2rain.agent.runtime.engine.memory.DialogueSummarizer;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
 import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
@@ -50,7 +51,7 @@ class DefaultRuntimeStateFacadeTest {
         facade = new DefaultRuntimeStateFacade(mock(TurnSessionHydrate.class), flushPlan, mock(EvidenceFlow.class),
             mock(StateStore.class), persistence, mock(ConversationRepository.class), mock(CallRepository.class),
             mock(PayloadRepository.class), entityExtractor, mock(PlatformCatalog.class), new RuntimeProperties(),
-            new TokenMeter(new RuntimeProperties()));
+            new TokenMeter(new RuntimeProperties()), mock(DialogueSummarizer.class));
     }
 
     /** W9：persist 两次都失败 → 不调用 finish。 */
