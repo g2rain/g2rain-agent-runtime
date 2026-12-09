@@ -63,7 +63,7 @@ public record Skill(String skillKey, @Nullable String skillName, List<String> to
     }
 
     /**
-     * 可作为节点完成目标的写工具：契约声明为写操作，且在本技能可调用的工具内。
+     * 可作为节点完成目标的写工具：直接取契约声明的写操作（工具清单已由 Studio 从契约键产出）。
      *
      * @return 写工具注册名；没有为空列表
      */
@@ -72,7 +72,7 @@ public record Skill(String skillKey, @Nullable String skillName, List<String> to
             return List.of();
         }
 
-        return contract.writeTools().stream().filter(toolNames::contains).toList();
+        return contract.writeTools();
     }
 
     /**

@@ -7,6 +7,7 @@ import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
+import com.g2rain.mcp.registry.support.McpMeta;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
@@ -37,11 +38,6 @@ import java.util.concurrent.TimeoutException;
  */
 @Slf4j
 public final class McpToolCallbackProvider implements ToolCallbackProvider {
-
-    /**
-     * 传给 MCP listTools 的元数据键：本轮允许的工具名集合。
-     */
-    private static final String META_KEY = "com.g2rain/allowed_tools";
 
     /**
      * 同步 MCP 客户端，构造后只读。
@@ -85,7 +81,7 @@ public final class McpToolCallbackProvider implements ToolCallbackProvider {
         Set<String> allowed = Objects.requireNonNull(toolNames);
 
         try {
-            Map<String, Object> meta = Map.of(META_KEY, allowed);
+            Map<String, Object> meta = Map.of(McpMeta.ALLOWED_TOOLS, allowed);
             return Optional.of(listToolsWithRetry(meta))
                 .map(McpSchema.ListToolsResult::tools).orElseGet(List::of)
                 .stream().filter(Objects::nonNull)

@@ -98,34 +98,61 @@ public class ResponseContractInterceptor implements ToolInterceptor {
         }
 
         // 保留 data，供外层 Evidence / extracts 使用；下游错误码写进原因，运行时错误码统一为业务失败
+        int maxChars = runtimeProperties.getReact().getObservationErrorMaxChars();
+        if (Objects.isNull(body)) {
+            return businessFailed(null, null, null, maxChars);
+        }
+
+        ErrorPath errorPath = errorPathOf(request.contract());
+        return businessFailed(extractErrorCode(body, errorPath), extractErrorMessage(body, errorPath), body, maxChars);
+    }
+
+    /**
+     * 构造业务失败观测：错误码 {@link RuntimeErrorCode#TOOL_BUSINESS_FAILED}，原因带下游码与信息，保留响应体。
+     *
+     * <p>契约嗅探与 registry {@code _meta} 业务失败信号共用此入口，避免两套格式化。</p>
+     *
+     * @param code     下游错误码；可空
+     * @param message  下游错误信息；可空，空则回退响应体原文
+     * @param body     响应体；可空
+     * @param maxChars 错误文案截断上限
+     * @return 业务失败观测
+     */
+    public static Observation businessFailed(@Nullable String code, @Nullable String message,
+                                             @Nullable JsonNode body, int maxChars) {
         return Observation.failed(
-            RuntimeErrorCode.TOOL_BUSINESS_FAILED, reasonOf(body, errorPathOf(request.contract())),
+            RuntimeErrorCode.TOOL_BUSINESS_FAILED, reasonOf(code, message, body, maxChars),
             ModelHint.NEXT_BUSINESS.text(), body
         );
     }
 
     /**
-     * 业务失败原因：带上下游错误码与错误信息；响应体为空时给固定原因。
+     * 业务失败原因：带上下游错误码与错误信息；码与文案皆空且无响应体时给固定原因。
      *
-     * <p>例：响应 {@code {"errorCode":"system.50001","errorMessage":"分类不能为空"}} 得到
+     * <p>例：码 {@code system.50001}、信息 {@code 分类不能为空} 得到
      * {@code 业务失败 [system.50001]，业务系统返回：「分类不能为空」}。</p>
      *
-     * @param body      响应体；可空
-     * @param errorPath 错误字段路径；可空
+     * @param code     下游错误码；可空
+     * @param message  下游错误信息；可空
+     * @param body     响应体；可空，信息为空时回退为其原文
+     * @param maxChars 错误文案截断上限
      * @return 失败原因
      */
-    private String reasonOf(@Nullable JsonNode body, @Nullable ErrorPath errorPath) {
-        if (Objects.isNull(body)) {
+    private static String reasonOf(@Nullable String code, @Nullable String message,
+                                   @Nullable JsonNode body, int maxChars) {
+        if (Strings.isBlank(message) && Objects.isNull(body)) {
             return ModelHint.BUSINESS_EMPTY_BODY.text();
         }
 
-        String message = RuntimeUtils.fenced(extractErrorMessage(body, errorPath));
-        String code = extractErrorCode(body, errorPath);
+        String raw = Strings.isNotBlank(message)
+            ? message
+            : JSON.obj2str(body);
+        String fenced = RuntimeUtils.fenced(RuntimeUtils.abbreviate(raw, maxChars));
         if (Strings.isBlank(code)) {
-            return ModelHint.BUSINESS_FAILED.text("message", message);
+            return ModelHint.BUSINESS_FAILED.text("message", fenced);
         }
 
-        return ModelHint.BUSINESS_FAILED_CODE.text("code", code, "message", message);
+        return ModelHint.BUSINESS_FAILED_CODE.text("code", code, "message", fenced);
     }
 
     /**
@@ -169,26 +196,22 @@ public class ResponseContractInterceptor implements ToolInterceptor {
     }
 
     /**
-     * 从响应体中提取业务错误文案。
-     * <p>
-     * 优先使用工具契约配置的 {@code errorMessagePath}；
-     * 未配置或指定路径没有值时，再回退到通用 {@code errorMessage} 字段。
+     * 从响应体中按契约 {@code error.message} 路径取值；未配置或路径无值时返回 {@code null}。
+     * 截断与回退到响应体原文由 {@link #reasonOf} 统一处理。
      *
      * @param body 工具响应体
      * @param ep   错误字段路径；允许为空
-     * @return 错误文案
+     * @return 错误文案；没有为 {@code null}
      */
-    private @Nullable String extractErrorMessage(JsonNode body, @Nullable ErrorPath ep) {
-        // 截断防止完整的大型响应体进入观测、证据与模型上下文
-        int max = runtimeProperties.getReact().getObservationErrorMaxChars();
+    private static @Nullable String extractErrorMessage(JsonNode body, @Nullable ErrorPath ep) {
         if (Objects.nonNull(ep) && Strings.isNotBlank(ep.messagePath())) {
             JsonNode val = JSON.lookupNode(body, ep.messagePath());
             if (JSON.hasValue(val)) {
-                return RuntimeUtils.abbreviate(JSON.asString(val), max);
+                return JSON.asString(val);
             }
         }
 
-        return RuntimeUtils.abbreviate(JSON.obj2str(body), max);
+        return null;
     }
 
     /**
