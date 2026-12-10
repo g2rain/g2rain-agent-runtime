@@ -74,7 +74,7 @@ class NodeBuiltinToolsEvidenceTest {
     @BeforeEach
     void setUp() {
         stateFacade = mock(RuntimeStateFacade.class);
-        evidenceReader = new EvidenceReader(stateFacade, new CapabilityCatalog(List.of()));
+        evidenceReader = new EvidenceReader(stateFacade, catalog(List.of()));
         RuntimeProperties properties = new RuntimeProperties();
         tools = new NodeBuiltinTools(mock(OutputContractValidator.class), evidenceReader,
             mock(SourceVerifier.class), mock(PlatformCatalog.class), properties, new TokenMeter(properties));
@@ -154,7 +154,7 @@ class NodeBuiltinToolsEvidenceTest {
     /** E6：外部能力工具的证据 → 包裹外部内容标记。 */
     @Test
     void e6_evidenceGet_externalCapability_wrapsPayload() {
-        EvidenceReader reader = new EvidenceReader(stateFacade, new CapabilityCatalog(List.of(webFetch())));
+        EvidenceReader reader = new EvidenceReader(stateFacade, catalog(List.of(webFetch())));
         RuntimeProperties properties = new RuntimeProperties();
         NodeBuiltinTools external = new NodeBuiltinTools(mock(OutputContractValidator.class), reader,
             mock(SourceVerifier.class), mock(PlatformCatalog.class), properties, new TokenMeter(properties));
@@ -193,5 +193,9 @@ class NodeBuiltinToolsEvidenceTest {
                 return CapabilityResult.success("{}");
             }
         };
+    }
+
+    private static CapabilityCatalog catalog(List<Capability> capabilities) {
+        return new CapabilityCatalog(capabilities);
     }
 }

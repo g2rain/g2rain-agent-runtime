@@ -150,7 +150,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
      * @return 系统提示、投影块、工具定义和预算
      */
     private Prepared compute(PromptAssembleRequest request) {
-        String system = ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today());
+        String system = ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today(request.node().turn().zone()));
         List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
         List<ChatTool> tools = toChatTools(request.toolCallbacks());
         int fixed = fixedTokens(system, blocks, tools);

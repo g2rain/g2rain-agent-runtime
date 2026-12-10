@@ -89,7 +89,8 @@ public class SseEventSink implements EventSink {
                     // 尚未发出结果帧才补一条失败结果，保证客户端收到收口
                     String conversationId = request.getConversationId();
                     String text = RuntimeMessage.ERROR_GENERIC.text();
-                    accept(TurnEvents.failed(streamId, conversationId, text));
+                    String errorCode = RuntimeUtils.businessCode(ex);
+                    accept(TurnEvents.failed(streamId, conversationId, text, errorCode));
                 }
                 complete(streamId);
             } finally {

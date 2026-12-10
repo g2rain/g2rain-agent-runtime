@@ -52,4 +52,21 @@ class JsonClipTest {
             assertEquals("文章" + i, parsed.get(i).get("title").asString());
         }
     }
+
+    @Test
+    void of_shouldCollapseContainersWhenStillTooLong() {
+        ObjectNode root = JsonNodeFactory.instance.objectNode();
+        ArrayNode items = root.putArray("items");
+        for (int i = 0; i < 20; i++) {
+            ObjectNode item = items.addObject();
+            item.put("k", "v".repeat(80));
+        }
+
+        String clipped = JsonClip.of(root, 120);
+
+        assertTrue(clipped.length() <= 120);
+        JsonNode parsed = JSON.str2node(clipped);
+        assertTrue(parsed.isObject());
+    }
 }
+

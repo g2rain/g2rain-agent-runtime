@@ -16,6 +16,7 @@ import org.springframework.ai.mcp.McpToolUtils;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.execution.ToolExecutionException;
+import tools.jackson.databind.JsonNode;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,15 +31,18 @@ import java.util.Objects;
  * {@code isError=true} 抛 {@link BusinessException}：{@code _meta} 标记业务失败时为
  * {@link RuntimeErrorCode#TOOL_BUSINESS_FAILED}，其余为 {@link RuntimeErrorCode#MCP_TOOL_ERROR}；
  * 由 DefaultToolInvoker 收成失败观测；传输异常包成 {@link ToolExecutionException}。
- * 本 record 不缓存调用结果。</p>
+ * 工具定义与入参 schema 在构造时各建一次。本 record 不缓存调用结果。</p>
  *
- * @param mcpClient 同步 MCP 客户端
- * @param tool      MCP 工具描述，同时用于生成 ToolDefinition
+ * @param mcpClient   同步 MCP 客户端
+ * @param tool        MCP 工具描述
+ * @param definition  构造时建好的工具定义
+ * @param inputSchema 构造时解析的入参 schema；空白或非法时为 {@code null}
  * @author alpha
  * @since 2026/9/11
  */
 @Slf4j
-public record McpToolCallback(McpSyncClient mcpClient, McpSchema.Tool tool) implements ToolCallback {
+public record McpToolCallback(McpSyncClient mcpClient, McpSchema.Tool tool, ToolDefinition definition,
+                              @Nullable JsonNode inputSchema) implements ToolCallback {
 
     /**
      * {@link BusinessException#getKeyArgs()} 中下游错误码的键。
@@ -64,13 +68,54 @@ public record McpToolCallback(McpSyncClient mcpClient, McpSchema.Tool tool) impl
     private static final JsonCodec CODEC = JsonCodecFactory.instance();
 
     /**
+     * 用客户端与 MCP 工具描述构造；定义与入参 schema 在此建一次。
+     *
+     * @param mcpClient 同步 MCP 客户端
+     * @param tool      MCP 工具描述
+     */
+    public McpToolCallback(McpSyncClient mcpClient, McpSchema.Tool tool) {
+        this(mcpClient, tool, McpToolUtils.createToolDefinition(tool.name(), tool), null);
+    }
+
+    /**
+     * 入参 schema 只解析一次；传入的 schema 忽略，改由定义文本解析。
+     *
+     * @param mcpClient   同步 MCP 客户端
+     * @param tool        MCP 工具描述
+     * @param definition  已建好的工具定义
+     * @param inputSchema 占位，由定义文本覆盖
+     */
+    public McpToolCallback {
+        inputSchema = parseSchema(definition.inputSchema());
+    }
+
+    /**
      * 暴露给 Spring AI / Runtime 的工具定义（名 + input schema）。
      *
-     * @return ToolDefinition；名取自 MCP tool.name
+     * @return 构造时建好的 ToolDefinition
      */
     @Override
     public ToolDefinition getToolDefinition() {
-        return McpToolUtils.createToolDefinition(tool.name(), this.tool);
+        return definition;
+    }
+
+    /**
+     * 解析工具定义上的入参 schema。
+     *
+     * @param json 入参 schema 文本
+     * @return 解析结果；空白或非法时为 {@code null}
+     */
+    private static @Nullable JsonNode parseSchema(String json) {
+        if (Strings.isBlank(json)) {
+            return null;
+        }
+
+        try {
+            return CODEC.parse(json);
+        } catch (RuntimeException ex) {
+            // schema 非法时视为没有，收窄时跳过
+            return null;
+        }
     }
 
     /**

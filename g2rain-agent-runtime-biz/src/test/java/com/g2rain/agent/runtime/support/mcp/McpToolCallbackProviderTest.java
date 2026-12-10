@@ -38,4 +38,23 @@ class McpToolCallbackProviderTest {
         assertThat(callbacks).hasSize(1);
         assertThat(callbacks[0].getToolDefinition().name()).isEqualTo("allowed");
     }
+
+    /** 同一 provider 连续取回调：工具名一致，可供本轮按技能复用。 */
+    @Test
+    void getToolCallbacks_sameProviderReturnsSameNames() {
+        McpSyncClient client = mock(McpSyncClient.class);
+        McpSchema.Tool tool = McpSchema.Tool.builder("search", Map.of()).build();
+        when(client.listTools(isNull(), any()))
+            .thenReturn(new McpSchema.ListToolsResult(List.of(tool), null, null));
+
+        McpToolCallbackProvider provider = new McpToolCallbackProvider(client, Set.of("search"), 0);
+        ToolCallback[] first = provider.getToolCallbacks();
+        ToolCallback[] second = provider.getToolCallbacks();
+
+        assertThat(first).hasSize(1);
+        assertThat(second).hasSize(1);
+        assertThat(first[0].getToolDefinition().name()).isEqualTo("search");
+        assertThat(second[0].getToolDefinition().name()).isEqualTo(first[0].getToolDefinition().name());
+    }
 }
+

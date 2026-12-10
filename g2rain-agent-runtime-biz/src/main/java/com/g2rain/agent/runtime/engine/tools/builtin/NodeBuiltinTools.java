@@ -21,7 +21,6 @@ import com.g2rain.agent.runtime.engine.tools.guard.WorkingTree;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -159,7 +158,7 @@ public class NodeBuiltinTools implements BuiltinTools {
 
         String sp = Objects.toString(sourcePath, "");
         Source source = new Source(type, sourceRef.trim(), sp);
-        Object plain = RuntimeUtils.plain(value);
+        Object plain = plain(value);
         if (Objects.isNull(plain)) {
             throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
                 outputContractValidator.withOptional(contract, trimmedKey, ModelHint.NEXT_OUTPUT_VALUE.text()),
@@ -209,7 +208,7 @@ public class NodeBuiltinTools implements BuiltinTools {
             }
         }
 
-        ctx.scope().memo(trimmed, RuntimeUtils.plain(value));
+        ctx.scope().memo(trimmed, plain(value));
         return new KeyResult(trimmed);
     }
 
@@ -361,6 +360,19 @@ public class NodeBuiltinTools implements BuiltinTools {
             log.debug("failed to parseSourceType raw={}", raw);
             throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT, next, ModelHint.ARG_SOURCE_TYPE_UNKNOWN.text("type", raw));
         }
+    }
+
+    /**
+     * JSON 节点转普通 Java 值：字符串、数字、布尔、Map 或 List。
+     *
+     * @param node JSON 节点；可空
+     * @return 普通值；空或 JSON null 为 {@code null}
+     */
+    private static @Nullable Object plain(@Nullable JsonNode node) {
+        if (Objects.isNull(node) || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        return JSON.convert(node, Object.class);
     }
 
     /**

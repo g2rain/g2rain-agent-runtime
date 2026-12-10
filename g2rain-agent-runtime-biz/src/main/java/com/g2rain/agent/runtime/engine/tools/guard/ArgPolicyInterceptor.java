@@ -13,12 +13,10 @@ import com.g2rain.agent.runtime.support.JsonSchemaSupport;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecBuilder;
-import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.json.NestedJsonStringModule;
 import com.g2rain.common.utils.Strings;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -46,11 +44,6 @@ public class ArgPolicyInterceptor implements ToolInterceptor {
     private static final JsonCodec TOOL_ARGS_CODEC = JsonCodecBuilder.builder()
         .withConfig(builder -> builder.addModule(new NestedJsonStringModule()))
         .withDefaults().build();
-
-    /**
-     * 通用 JSON 编解码
-     */
-    private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
      * 本拦截器所在环节：入参策略，收窄 schema 并校验必填。
@@ -145,25 +138,13 @@ public class ArgPolicyInterceptor implements ToolInterceptor {
     }
 
     /**
-     * 取工具 inputSchema 节点；非法或空白视为无 schema。
+     * 取工具在构造时解析好的 inputSchema；没有则视为无 schema。
      *
      * @param request 本次工具调用请求
      * @return schema 根；可空
      */
     private static @Nullable JsonNode schemaOf(ToolInvokeRequest request) {
-        ToolCallback callback = request.toolCallback();
-        String json = callback.getToolDefinition().inputSchema();
-        if (Strings.isBlank(json)) {
-            return null;
-        }
-
-        try {
-            return JSON.parse(json);
-        } catch (RuntimeException ex) {
-            log.error("failed to schemaOf", ex);
-            // schema 非法时视为无 schema，narrowTopLevel 会跳过收窄
-            return null;
-        }
+        return ToolCallbacks.inputSchema(request.toolCallback());
     }
 
     /**

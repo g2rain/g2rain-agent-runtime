@@ -8,7 +8,6 @@ import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.enums.ModelHint;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinArg;
@@ -20,6 +19,7 @@ import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -147,7 +147,7 @@ final class NodeHistory {
             return reply;
         }
 
-        JsonNode args = RuntimeUtils.argsNode(ask.arguments());
+        JsonNode args = argsNode(ask.arguments());
         String questionName = argName(tools, ask.name(), BuiltinArg.Role.QUESTION);
         String fieldsName = argName(tools, ask.name(), BuiltinArg.Role.FIELDS);
         JsonNode questionNode = Strings.isBlank(questionName) ? null : args.get(questionName);
@@ -303,5 +303,15 @@ final class NodeHistory {
             sb.append(text);
         }
         return sb.toString();
+    }
+
+    /**
+     * 工具入参文本转 JSON 节点。
+     *
+     * @param arguments 原始入参；空白按 {@code {}}
+     * @return 非空 JSON 节点
+     */
+    private static JsonNode argsNode(@Nullable String arguments) {
+        return Strings.isBlank(arguments) ? JsonNodeFactory.instance.objectNode() : JSON.parse(arguments);
     }
 }

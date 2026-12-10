@@ -29,6 +29,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -193,8 +194,8 @@ public class DialogueSummarizer {
         }
         List<Turn> covered = turns.subList(0, turns.size() - keep);
         List<Turn> kept = turns.subList(turns.size() - keep, turns.size());
-        String records = lines(messagesOf(covered));
-        String upcoming = lines(upcoming(kept, trailing(open)));
+        String records = lines(messagesOf(covered), job.zone());
+        String upcoming = lines(upcoming(kept, trailing(open)), job.zone());
         String prior = Objects.isNull(job.prior()) ? "" : job.prior().text();
         int maxTokens = state.getDialogueSummaryMaxTokens();
         ChatMessage assistant;
@@ -248,7 +249,7 @@ public class DialogueSummarizer {
         }
         Long organId = scope.organId();
         return new SummaryJob(Long.toString(organId), scope.conversation().conversationId(), scope.allDialogue(),
-            scope.summary().orElse(null), language, model);
+            scope.summary().orElse(null), language, model, scope.zone());
     }
 
     /**
@@ -380,14 +381,22 @@ public class DialogueSummarizer {
         return messages;
     }
 
-    private String lines(List<DialogueMessage> messages) {
+    /**
+     * 把消息排成带时区时间的行。时区在入队时从本轮拍下，不跟随后台线程的默认时区。
+     *
+     * @param messages 待写入的消息
+     * @param zone     入队时的本轮时区
+     * @return 多行文本
+     */
+    private String lines(List<DialogueMessage> messages, ZoneId zone) {
         StringBuilder text = new StringBuilder();
+        ZoneId resolved = clock.zone(zone);
         for (DialogueMessage message : messages) {
             if (!text.isEmpty()) {
                 text.append('\n');
             }
             String role = Objects.isNull(message.getRole()) ? "" : message.getRole().name();
-            String time = TIME.format(Instant.ofEpochMilli(message.getCreatedAt()).atZone(clock.zone()));
+            String time = TIME.format(Instant.ofEpochMilli(message.getCreatedAt()).atZone(resolved));
             text.append(role).append(' ').append(time).append(' ').append(Objects.toString(message.getText(), ""));
         }
         return text.toString();
@@ -413,9 +422,10 @@ public class DialogueSummarizer {
      * @param prior          已有摘要；可空
      * @param language       摘要语言
      * @param model          对话模型；可空则走默认路由
+     * @param zone           入队时的本轮时区
      */
     public record SummaryJob(String organId, String conversationId, List<DialogueMessage> messages,
-                             @Nullable DialogueSummary prior, String language, @Nullable String model) {
+                             @Nullable DialogueSummary prior, String language, @Nullable String model, ZoneId zone) {
 
         public SummaryJob {
             messages = List.copyOf(messages);

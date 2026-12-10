@@ -141,7 +141,7 @@ public class ToolEvents {
         }
 
         extra.put(EXTRA_ERROR, observation.message());
-        stepEvents.fail(stepId, observation.text(), errorCodeOf(observation), extra);
+        stepEvents.fail(stepId, observation.text(), observation.code(), extra);
     }
 
     /**

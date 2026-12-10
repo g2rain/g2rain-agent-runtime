@@ -123,17 +123,6 @@ public enum RuntimeMessage {
     }
 
     /**
-     * 替换具名占位符 {@code {name}}。
-     *
-     * @param name  占位名
-     * @param value 替换值
-     * @return 文案
-     */
-    public String text(String name, String value) {
-        return fill(text(), name, value);
-    }
-
-    /**
      * 替换多组具名占位符：{@code name, value, name, value, ...}。
      *
      * @param named 占位名与替换值交替排列

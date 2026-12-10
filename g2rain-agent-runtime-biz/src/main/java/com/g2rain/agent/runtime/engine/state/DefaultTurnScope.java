@@ -30,8 +30,10 @@ import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
+import org.springframework.ai.tool.ToolCallback;
 import tools.jackson.databind.JsonNode;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -42,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * 本轮内存视图：会话、任务、交互历史与节点现场都先改这里，再经 Facade flush / persist 提交。
@@ -169,6 +172,16 @@ public final class DefaultTurnScope implements TurnScope {
     private Platform platform = Platform.empty();
 
     /**
+     * 本轮时区。begin 挂上请求时区；未挂上前为服务器时区。
+     */
+    private ZoneId zone = ZoneId.systemDefault();
+
+    /**
+     * 本轮按技能缓存的 MCP 工具回调。轮次结束随本对象丢弃，不写入热态。
+     */
+    private final Map<String, List<ToolCallback>> mcpBySkill = new LinkedHashMap<>();
+
+    /**
      * 本轮开始时间（epoch ms），用于计算最终回复耗时。
      */
     private final long startedAt = System.currentTimeMillis();
@@ -273,6 +286,15 @@ public final class DefaultTurnScope implements TurnScope {
     }
 
     /**
+     * begin 时挂上本轮时区。
+     *
+     * @param zone 已解析的时区
+     */
+    public void attachZone(ZoneId zone) {
+        this.zone = zone;
+    }
+
+    /**
      * @return 本轮入站渠道；未知为 {@code null}
      */
     public @Nullable String channel() {
@@ -317,6 +339,34 @@ public final class DefaultTurnScope implements TurnScope {
     @Override
     public Platform platform() {
         return platform;
+    }
+
+    /**
+     * @return 本轮时区
+     */
+    @Override
+    public ZoneId zone() {
+        return zone;
+    }
+
+    /**
+     * 同一技能本轮只装载一次。换任务不丢，后续节点继续复用。
+     *
+     * @param skillKey 技能键
+     * @param loader   未命中时的装载
+     * @return 该技能的 MCP 回调；没有工具时为空列表
+     */
+    @Override
+    public List<ToolCallback> mcpCallbacks(String skillKey, Supplier<List<ToolCallback>> loader) {
+        List<ToolCallback> cached = mcpBySkill.get(skillKey);
+        // 已拉过（含空列表）直接返回，不再远程 tools/list
+        if (Objects.nonNull(cached)) {
+            return cached;
+        }
+
+        List<ToolCallback> loaded = List.copyOf(loader.get());
+        mcpBySkill.put(skillKey, loaded);
+        return loaded;
     }
 
     /**

@@ -33,6 +33,11 @@ public class StepEvents {
     public static final ScopedValue<TurnScope> TURN = ScopedValue.newInstance();
 
     /**
+     * 步骤失败排查信息里的异常原文键。
+     */
+    private static final String EXTRA_ERROR = "error";
+
+    /**
      * 本轮事件发布器。
      */
     private final EventPublisher eventPublisher;
@@ -150,7 +155,7 @@ public class StepEvents {
      */
     public void fail(@Nullable String stepId, RuntimeException ex) {
         fail(stepId, FailureCategory.of(ex).text(), RuntimeUtils.businessCode(ex),
-            Map.of("error", Objects.toString(ex.getMessage(), ex.getClass().getSimpleName())));
+            Map.of(EXTRA_ERROR, Objects.toString(ex.getMessage(), ex.getClass().getSimpleName())));
     }
 
     /**

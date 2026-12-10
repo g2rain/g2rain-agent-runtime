@@ -11,6 +11,7 @@ import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 
@@ -41,6 +42,7 @@ import java.util.Objects;
  * @param skillCatalog      技能短目录
  * @param activeTask        活动任务与断点摘要；无活动任务为 {@code null}
  * @param model             本轮选用的模型名；不进入上下文 JSON，可空
+ * @param zone              本轮时区；不进入上下文 JSON
  * @author alpha
  * @since 2026/8/21
  */
@@ -49,7 +51,8 @@ public record IntentRequest(@JsonIgnore TurnScene scene, boolean agentLocked, @J
                             @Nullable Long continuityAgentId, @Nullable ContinuitySnippet continuation,
                             List<AgentSelection> agentCandidates, @Nullable DialogueWindow dialogue,
                             List<SkillCatalogItem> skillCatalog,
-                            @Nullable ActiveTask activeTask, @JsonIgnore @Nullable String model) {
+                            @Nullable ActiveTask activeTask, @JsonIgnore @Nullable String model,
+                            @JsonIgnore ZoneId zone) {
 
     /**
      * 意图分类用的任务前情摘要：只取目标、综述和实体键。

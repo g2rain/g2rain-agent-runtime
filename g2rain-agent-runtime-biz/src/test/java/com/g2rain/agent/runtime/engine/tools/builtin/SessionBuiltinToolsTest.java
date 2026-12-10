@@ -12,6 +12,7 @@ import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.support.PromptClock;
 import org.junit.jupiter.api.Test;
 
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,6 +40,7 @@ class SessionBuiltinToolsTest {
         TurnScope turn = mock(TurnScope.class);
         when(turn.organId()).thenReturn(9L);
         when(turn.userId()).thenReturn(7L);
+        when(turn.zone()).thenReturn(ZoneId.systemDefault());
         GraphFrame frame = mock(GraphFrame.class);
         when(frame.turn()).thenReturn(turn);
         ToolExecutionContext ctx = mock(ToolExecutionContext.class);

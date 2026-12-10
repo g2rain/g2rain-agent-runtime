@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -92,19 +93,30 @@ public class NodeToolset {
         if (tools.isEmpty()) {
             return result;
         }
+        // 同一轮同一技能只远程拉一次清单，回调缓存在本轮视图上
+        result.addAll(frame.turn().mcpCallbacks(sk, () -> loadMcp(node, tools)));
+        return result;
+    }
+
+    /**
+     * 向 MCP 拉取本技能允许的工具回调。
+     *
+     * @param node  当前节点，失败日志带节点 id
+     * @param tools 允许的工具名
+     * @return 回调列表；没有时为空列表
+     */
+    private List<ToolCallback> loadMcp(TaskNode node, Set<String> tools) {
         try {
             var mcpProvider = new McpToolCallbackProvider(
                 mcpSyncClient, tools, runtimeProperties.getMcp().getMaxRetries()
             );
-            result.addAll(Arrays.asList(mcpProvider.getToolCallbacks()));
+            return Arrays.asList(mcpProvider.getToolCallbacks());
         } catch (BusinessException ex) {
             throw ex;
         } catch (RuntimeException ex) {
             log.error("MCP tools load failed nodeId={}", node.getNodeId(), ex);
             throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, ex, "MCP Registry");
         }
-
-        return result;
     }
 
     /**

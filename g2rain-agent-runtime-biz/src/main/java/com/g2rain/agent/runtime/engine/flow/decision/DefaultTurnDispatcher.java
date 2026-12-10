@@ -273,7 +273,8 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
                 turn.dialogue(runtimeProperties.getState().getDialogueIntentLimit()), turn.summary().orElse(null)),
             resolveSkillCatalog(catalog, locked),
             activeTaskOf(turn, scene == TurnScene.ACTIVE_TASK || scene == TurnScene.WRITE_PENDING, writePending),
-            ctx.getRequest().getModel()
+            ctx.getRequest().getModel(),
+            turn.zone()
         );
     }
 

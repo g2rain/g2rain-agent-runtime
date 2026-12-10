@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.i18n;
 
+import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
@@ -64,7 +65,7 @@ public final class RuntimeMessageRegistry {
      * 查询指定语言的文案，优先匹配完整 locale，再按语言编码回退。
      *
      * @param code   消息编码
-     * @param locale BCP-47 locale
+     * @param locale 已规范的 BCP-47 标签；本方法不再做一次规范
      * @return 匹配的文案；没有匹配项时返回 {@code null}
      */
     public static @Nullable String get(String code, String locale) {
@@ -73,9 +74,17 @@ public final class RuntimeMessageRegistry {
             return null;
         }
 
-        Locale parsed = Locale.forLanguageTag(normalize(locale));
-        String text = translations.get(parsed.toLanguageTag());
-        return Objects.isNull(text) ? translations.get(parsed.getLanguage()) : text;
+        String text = translations.get(locale);
+        if (Objects.nonNull(text)) {
+            return text;
+        }
+
+        // 完整标签未命中时按语言编码回退，如 en-US → en
+        int dash = locale.indexOf('-');
+        if (dash <= 0) {
+            return null;
+        }
+        return translations.get(locale.substring(0, dash));
     }
 
     /**
@@ -87,20 +96,22 @@ public final class RuntimeMessageRegistry {
      * @return 匹配的文案模板，或 {@code fallback}
      */
     public static String resolve(String code, @Nullable String locale, String fallback) {
-        String normalizedLocale = Objects.isNull(locale) || locale.isBlank()
-            ? Locale.getDefault().toLanguageTag()
-            : locale.trim().replace('_', '-');
-        String message = get(code, normalizedLocale);
+        // 语言标签只在这里规范一次，get 不再重复
+        String normalized = normalize(locale);
+        String message = get(code, normalized);
         return Objects.isNull(message) ? fallback : message;
     }
 
     /**
-     * 将 BCP-47 或下划线分隔的 Java locale 规范为 BCP-47 标签，作为缓存内层键。
+     * 将 BCP-47 或下划线分隔的 Java locale 规范为 BCP-47 标签。查询入口与登记共用这一处。
      *
-     * @param locale 原始 locale
+     * @param locale 原始 locale；空白时用 JVM 默认 locale
      * @return 规范化后的 BCP-47 标签
      */
-    private static String normalize(String locale) {
-        return Locale.forLanguageTag(locale.trim().replace('_', '-')).toLanguageTag();
+    private static String normalize(@Nullable String locale) {
+        String raw = Strings.isBlank(locale)
+            ? Locale.getDefault().toLanguageTag()
+            : locale.trim().replace('_', '-');
+        return Locale.forLanguageTag(raw).toLanguageTag();
     }
 }

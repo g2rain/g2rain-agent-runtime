@@ -9,16 +9,22 @@ import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.spec.ArgSpec;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.spec.ValueRef;
+import com.g2rain.agent.runtime.support.mcp.McpToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
+import com.g2rain.common.json.JsonCodec;
+import com.g2rain.common.json.JsonCodecFactory;
+import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.spec.McpSchema;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.tool.ToolCallback;
-import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -154,11 +160,11 @@ class ArgPolicyInterceptorTest {
     }
 
     private static ToolCallback callback(String schema) {
-        ToolDefinition definition = mock(ToolDefinition.class);
-        when(definition.inputSchema()).thenReturn(schema);
-        ToolCallback callback = mock(ToolCallback.class);
-        when(callback.getToolDefinition()).thenReturn(definition);
-        return callback;
+        JsonCodec codec = JsonCodecFactory.instance();
+        Map<String, Object> parsed = codec.str2map(schema);
+        Map<String, Object> inputSchema = Objects.isNull(parsed) ? Map.of() : parsed;
+        McpSchema.Tool tool = McpSchema.Tool.builder("save", inputSchema).build();
+        return new McpToolCallback(mock(McpSyncClient.class), tool);
     }
 
     private static ToolInvokeRequest request(ToolCallback callback, ToolExecutionContext context, String raw,

@@ -52,6 +52,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.NullNode;
 
+import java.time.DateTimeException;
+import java.time.ZoneId;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -154,6 +156,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
         // 本轮租户/用户快照挂上，后续契约绑定从平台字段取，不写会话记忆
         turn.attachPlatform(platformCatalog.capture(PrincipalContextHolder.get()));
         turn.attachChannel(request.getChannel());
+        turn.attachZone(zoneOf(request.getTimeZone()));
         // 中断规整的 STARTED→UNKNOWN 先落 Redis，避免本轮崩溃后仍显示进行中
         flushPlan.apply(turn);
         if (Strings.isBlank(request.getUserInput())) {
@@ -188,6 +191,38 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
         }
 
         return turn;
+    }
+
+    /**
+     * 解析本轮时区：请求给出的 IANA 名优先，缺失或不合法时用配置的缺省时区。
+     *
+     * @param requested 请求时区；可空
+     * @return 本轮时区
+     */
+    private ZoneId zoneOf(@Nullable String requested) {
+        if (Strings.isNotBlank(requested)) {
+            try {
+                return ZoneId.of(requested.trim());
+            } catch (DateTimeException ex) {
+                // 请求时区无法解析，改用缺省
+            }
+        }
+
+        return configuredZone();
+    }
+
+    /**
+     * 配置的缺省时区；配置本身无法解析时用服务器时区。
+     *
+     * @return 缺省时区
+     */
+    private ZoneId configuredZone() {
+        String configured = properties.getTimeZone();
+        try {
+            return ZoneId.of(configured.trim());
+        } catch (DateTimeException ex) {
+            return ZoneId.systemDefault();
+        }
     }
 
     /**

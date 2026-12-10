@@ -6,6 +6,7 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -76,6 +77,12 @@ public class RuntimeProperties {
      * 回复附件上限。
      */
     private final AttachmentLimits attachment = new AttachmentLimits();
+
+    /**
+     * 缺省时区（IANA，如 {@code Asia/Shanghai}）。请求未带 timeZone 或不合法时使用。缺省为服务器时区。
+     */
+    @Setter
+    private String timeZone = ZoneId.systemDefault().getId();
 
     /**
      * 模型调用：端点与超时、重试。

@@ -13,8 +13,10 @@ import java.util.Objects;
 /**
  * 能力说明目录：按工具名查 {@link CapabilitySpec}。
  *
- * <p>只持有说明、不持有回调，供证据投影与提示词组装使用；与 {@link CapabilityRegistry} 分开，
- * 避免证据读取器依赖注册表形成循环。名称校验由注册表负责。</p>
+ * <p>只持有说明、不持有回调，供证据投影与提示词组装使用。与 {@link CapabilityRegistry} 拆开：
+ * 回调装饰依赖 {@code EvidenceReader}，而 {@code EvidenceReader} 又要按名查规格；
+ * 目录只依赖能力插件列表，不依赖读取器，从而断开循环依赖。名称校验由注册表负责。
+ * 与注册表从同一份 {@link Capability} 列表构造，能力只声明一次。</p>
  *
  * <pre>{@code
  * CapabilitySpec spec = catalog.spec("builtin_web_fetch");

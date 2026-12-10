@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
+import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.trace.Trace;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -112,6 +114,9 @@ class DefaultPromptAssemblerBudgetTest {
             tokenMeter);
         NodeScope node = mock(NodeScope.class);
         when(node.nodeId()).thenReturn("n1");
+        TurnScope turn = mock(TurnScope.class);
+        when(turn.zone()).thenReturn(ZoneId.systemDefault());
+        when(node.turn()).thenReturn(turn);
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),
             null, null, null, null, null, null, null, null, false, List.of());
 

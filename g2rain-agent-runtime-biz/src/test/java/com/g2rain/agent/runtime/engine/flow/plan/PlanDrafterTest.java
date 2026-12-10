@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.JsonNode;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -88,6 +89,7 @@ class PlanDrafterTest {
         request.setUserInput("办一件事");
         TurnScope turn = mock(TurnScope.class);
         when(turn.prior()).thenReturn(Optional.of(prior));
+        when(turn.zone()).thenReturn(ZoneId.systemDefault());
         TurnContext ctx = new TurnContext(request, turn);
         ctx.setDecision(decision);
         return ctx;

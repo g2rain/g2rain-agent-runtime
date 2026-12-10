@@ -69,6 +69,14 @@ public final class TurnRequest {
     private String model;
 
     /**
+     * 用户时区（IANA，如 {@code Asia/Shanghai}）。
+     * <p>缺失或不合法时按服务端缺省时区计算「今天」和历史日期边界。</p>
+     */
+    @Nullable
+    @Schema(description = "用户时区 IANA 名，如 Asia/Shanghai；不传按服务端缺省时区", example = "Asia/Shanghai")
+    private String timeZone;
+
+    /**
      * 会话 ID。
      * <p>为空表示新会话，服务端会生成并落会话骨架；续聊/恢复时传入已有 id，不存在或不属于当前用户时拒绝。</p>
      */

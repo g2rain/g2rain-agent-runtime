@@ -9,7 +9,6 @@ import com.g2rain.common.web.PrincipalContextHolder;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -18,7 +17,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HexFormat;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -47,26 +45,6 @@ public final class RuntimeUtils {
      * JSON 编解码；入参摘要排序走 {@link JsonCodec#sort(byte[])}。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
-
-    /**
-     * JSON Schema 关键字：对象属性表。
-     */
-    private static final String SCHEMA_PROPERTIES = "properties";
-
-    /**
-     * JSON Schema 关键字：类型。
-     */
-    private static final String SCHEMA_TYPE = "type";
-
-    /**
-     * JSON Schema 类型值：数组。
-     */
-    private static final String SCHEMA_TYPE_ARRAY = "array";
-
-    /**
-     * JSON 数组文本的起始字符。
-     */
-    private static final String JSON_ARRAY_OPEN = "[";
 
     /**
      * 工具类禁止实例化。
@@ -200,91 +178,6 @@ public final class RuntimeUtils {
         }
 
         return text.substring(0, max) + ELLIPSIS;
-    }
-
-    /**
-     * JSON 节点转普通 Java 值：字符串、数字、布尔、Map 或 List。
-     *
-     * <pre>{@code
-     * RuntimeUtils.plain(StringNode.valueOf("21668")); // "21668"
-     * RuntimeUtils.plain(NullNode.getInstance());       // null
-     * }</pre>
-     *
-     * @param node JSON 节点；可空
-     * @return 普通值；空或 JSON null 为 {@code null}
-     */
-    public static @Nullable Object plain(@Nullable JsonNode node) {
-        if (Objects.isNull(node) || node.isNull() || node.isMissingNode()) {
-            return null;
-        }
-
-        return JSON.convert(node, Object.class);
-    }
-
-    /**
-     * 工具入参文本转 JSON 节点。
-     *
-     * @param arguments 原始入参；空白按 {@code {}}
-     * @return 非空 JSON 节点
-     */
-    public static JsonNode argsNode(@Nullable String arguments) {
-        return Strings.isBlank(arguments) ? JsonNodeFactory.instance.objectNode() : JSON.parse(arguments);
-    }
-
-    /**
-     * 把「Schema 定义为数组、模型却传成 JSON 数组字符串」的顶层入参还原为数组。
-     *
-     * <p>只处理顶层属性，且仅在值为字符串、去空白后以 {@code [} 开头并能解析成 JSON 数组时替换；
-     * 其余情况（Schema 或入参非法、无需转换）一律原样返回，交给下游按原逻辑报错。</p>
-     *
-     * <pre>{@code
-     * // schema: {"properties":{"suggestions":{"type":"array","items":{"type":"string"}}}}
-     * // 入参:   {"suggestions":"\n[\"新建分类\",\"发布文章\"]\n"}
-     * // 结果:   {"suggestions":["新建分类","发布文章"]}
-     * String args = RuntimeUtils.normalizeArrayArgs(toolInput, definition.inputSchema());
-     * }</pre>
-     *
-     * @param toolInput   模型给出的工具入参 JSON
-     * @param inputSchema 工具入参 JSON Schema
-     * @return 归一化后的入参；未发生替换时返回原字符串
-     */
-    public static String normalizeArrayArgs(String toolInput, @Nullable String inputSchema) {
-        if (Strings.isBlank(toolInput) || Strings.isBlank(inputSchema)) {
-            return toolInput;
-        }
-
-        try {
-            JsonNode schema = JSON.parse(inputSchema);
-            JsonNode properties = schema.path(SCHEMA_PROPERTIES);
-            if (!(JSON.parse(toolInput) instanceof ObjectNode args) || !properties.isObject()) {
-                return toolInput;
-            }
-
-            boolean changed = false;
-            for (Map.Entry<String, JsonNode> property : properties.properties()) {
-                JsonNode value = args.get(property.getKey());
-                JsonNode type = property.getValue().path(SCHEMA_TYPE);
-                if (!type.isString() || !SCHEMA_TYPE_ARRAY.equals(type.asString())
-                    || Objects.isNull(value) || !value.isString()) {
-                    continue;
-                }
-
-                String text = value.asString().strip();
-                if (!text.startsWith(JSON_ARRAY_OPEN)) {
-                    continue;
-                }
-
-                JsonNode parsed = JSON.parse(text);
-                if (parsed.isArray()) {
-                    args.set(property.getKey(), parsed);
-                    changed = true;
-                }
-            }
-
-            return changed ? args.toString() : toolInput;
-        } catch (RuntimeException e) {
-            return toolInput;
-        }
     }
 
     /**

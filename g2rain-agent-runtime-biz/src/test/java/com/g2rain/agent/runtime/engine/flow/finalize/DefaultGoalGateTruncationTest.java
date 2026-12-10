@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.JsonNode;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -110,6 +111,7 @@ class DefaultGoalGateTruncationTest {
         when(turn.task()).thenReturn(Optional.of(meta));
         when(turn.graph()).thenReturn(graph);
         when(turn.dialogue(org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of());
+        when(turn.zone()).thenReturn(ZoneId.systemDefault());
 
         return new TurnContext(new TurnRequest(), turn);
     }

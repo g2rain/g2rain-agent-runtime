@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -153,7 +154,8 @@ class DialogueSummarizerTest {
     }
 
     private static DialogueSummarizer.SummaryJob job(List<DialogueMessage> messages, DialogueSummary prior) {
-        return new DialogueSummarizer.SummaryJob("1", "c1", messages, prior, "zh-CN", "dialogue-model");
+        return new DialogueSummarizer.SummaryJob("1", "c1", messages, prior, "zh-CN", "dialogue-model",
+            ZoneId.systemDefault());
     }
 
     private static DialogueSummary prior() {

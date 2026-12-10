@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.support;
 
 
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.support.mcp.McpToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
@@ -9,6 +10,7 @@ import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
+import tools.jackson.databind.JsonNode;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -37,6 +39,22 @@ public final class ToolCallbacks {
      */
     private ToolCallbacks() {
 
+    }
+
+    /**
+     * 取回调构造时解析好的入参 schema。
+     *
+     * @param callback 工具回调；可空
+     * @return 已解析的 schema；不是内置或 MCP 回调、或没有合法 schema 时为 {@code null}
+     */
+    public static @Nullable JsonNode inputSchema(@Nullable ToolCallback callback) {
+        if (callback instanceof BuiltinToolCallback builtin) {
+            return builtin.inputSchema();
+        }
+        if (callback instanceof McpToolCallback mcp) {
+            return mcp.inputSchema();
+        }
+        return null;
     }
 
     /**

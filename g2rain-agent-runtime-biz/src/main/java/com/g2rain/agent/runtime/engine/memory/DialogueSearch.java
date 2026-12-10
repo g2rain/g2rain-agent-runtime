@@ -66,15 +66,17 @@ public class DialogueSearch {
      * @param organId        当前机构
      * @param userId         当前用户
      * @param conversationId 当前会话
+     * @param zone           本轮时区，日期边界按此时区换算
      * @return 本页命中与说明
      */
     public View search(String keywords, @Nullable String scope, @Nullable String since, @Nullable String until,
-                           @Nullable Integer page, @Nullable Long organId, @Nullable Long userId, String conversationId) {
+                           @Nullable Integer page, @Nullable Long organId, @Nullable Long userId, String conversationId,
+                           ZoneId zone) {
         List<String> words = wordsOf(keywords);
         DialogueScope parsed = DialogueScope.parse(scope);
         int pageNo = Objects.isNull(page) ? FIRST_PAGE : page;
-        Long sinceMs = millis(since, false);
-        Long untilMs = millis(until, true);
+        Long sinceMs = millis(since, false, zone);
+        Long untilMs = millis(until, true, zone);
         boolean badSince = Objects.isNull(sinceMs) && Strings.isNotBlank(since);
         boolean badUntil = Objects.isNull(untilMs) && Strings.isNotBlank(until);
         boolean reversed = Objects.nonNull(sinceMs) && Objects.nonNull(untilMs) && sinceMs > untilMs;
@@ -91,7 +93,7 @@ public class DialogueSearch {
         int shown = more ? pageSize : hits.size();
         List<Item> items = new ArrayList<>();
         for (int i = 0; i < shown; i++) {
-            items.add(item(hits.get(i), words));
+            items.add(item(hits.get(i), words, zone));
         }
         return new View(pageNo, parsed, more, items, ModelHint.DIALOGUE_RECALL_NOTE.text());
     }
@@ -124,28 +126,33 @@ public class DialogueSearch {
     }
 
     /**
+     * 把日期按本轮时区换成毫秒。
+     *
+     * @param day      日期文本；可空
+     * @param endOfDay 是否取当天结束
+     * @param zone     本轮时区
      * @return 解析成功的毫秒；参数为空时为 {@code null}；格式不对时返回空标记，由调用方拒绝
      */
-    private @Nullable Long millis(@Nullable String day, boolean endOfDay) {
+    private @Nullable Long millis(@Nullable String day, boolean endOfDay, ZoneId zone) {
         if (Strings.isBlank(day)) {
             return null;
         }
         try {
             LocalDate date = LocalDate.parse(day.trim(), DAY);
-            ZoneId zone = clock.zone();
+            ZoneId resolved = clock.zone(zone);
             if (!endOfDay) {
-                return date.atStartOfDay(zone).toInstant().toEpochMilli();
+                return date.atStartOfDay(resolved).toInstant().toEpochMilli();
             }
-            return date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
+            return date.plusDays(1).atStartOfDay(resolved).toInstant().toEpochMilli() - 1;
         } catch (DateTimeParseException _) {
             return null;
         }
     }
 
-    private Item item(DialogueHit hit, List<String> words) {
+    private Item item(DialogueHit hit, List<String> words, ZoneId zone) {
         String content = Objects.toString(hit.getContent(), "");
         String time = TIME.format(Instant.ofEpochMilli(Objects.requireNonNullElse(hit.getCreatedAtMs(), 0L))
-            .atZone(clock.zone()));
+            .atZone(clock.zone(zone)));
         return new Item(hit.getMessageId(), hit.getConversationId(), hit.getTitle(), hit.getRole(), time,
             snippet(content, words, properties.getState().getDialogueSearchSnippetChars()));
     }

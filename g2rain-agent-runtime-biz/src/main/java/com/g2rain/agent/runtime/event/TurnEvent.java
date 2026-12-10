@@ -22,7 +22,7 @@ import java.util.List;
  * </ul>
  *
  * @param type           事件类型
- * @param conversationId 会话 ID；每帧都带，新会话从首帧即可拿到
+ * @param conversationId 会话 ID；新会话尚未生成时为空，已有会话每帧都带
  * @param text           RESULT 为回复正文，TITLE 为会话标题
  * @param status         本轮结果状态；仅 RESULT
  * @param actions        可执行动作；仅 RESULT 且 WAITING
@@ -38,7 +38,7 @@ import java.util.List;
  * @since 2026/8/27
  */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
-public record TurnEvent(TurnEventType type, String conversationId, @Nullable String text, @Nullable TurnStatus status,
+public record TurnEvent(TurnEventType type, @Nullable String conversationId, @Nullable String text, @Nullable TurnStatus status,
                         List<ResumeAction> actions, List<String> suggestions, @Nullable Long createdAtMs,
                         @Nullable Integer elapsedMs, @Nullable String errorCode, @Nullable StepView step,
                         String traceId, @Nullable String haltReason, @Nullable List<Attachment> attachments) {

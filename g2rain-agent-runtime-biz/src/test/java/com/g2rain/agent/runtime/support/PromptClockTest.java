@@ -21,7 +21,7 @@ class PromptClockTest {
     void today_usesSystemZone() {
         ZoneId zone = ZoneId.systemDefault();
 
-        assertThat(new PromptClock().today()).isEqualTo(LocalDate.now(zone) + " " + zone.getId());
+        assertThat(new PromptClock().today(zone)).isEqualTo(LocalDate.now(zone) + " " + zone.getId());
     }
 
     @Test

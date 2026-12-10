@@ -82,7 +82,7 @@ public class SessionBuiltinTools implements BuiltinTools {
                                               ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         DialogueSearch.View view = search.search(keywords, scope, since, until, page, ctx.getFrame().turn().organId(),
-            ctx.getFrame().turn().userId(), ctx.getConversationId());
+            ctx.getFrame().turn().userId(), ctx.getConversationId(), ctx.getFrame().turn().zone());
         ctx.recap(ModelHint.DIALOGUE_SEARCH_MARK.text(
             "keywords", Objects.toString(keywords, ""),
             "scope", view.scope().name(),

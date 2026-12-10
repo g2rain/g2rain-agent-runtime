@@ -31,6 +31,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.time.ZoneId;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
@@ -121,7 +122,8 @@ public final class DefaultGoalGate implements GoalGate {
         if (cfg.isEnabled()) {
             String stepId = stepEvents.start(StepStage.VERIFY, RuntimeMessage.STEP_VERIFY.text());
             try {
-                GoalGateAnswer answer = verify(pack, cfg.getPromptMaxChars(), ctx.getRequest().getModel());
+                GoalGateAnswer answer = verify(pack, cfg.getPromptMaxChars(), ctx.getRequest().getModel(),
+                    ctx.getTurn().zone());
                 if (Objects.nonNull(answer)) {
                     ctx.getTurn().setGoalMet(!Boolean.FALSE.equals(answer.achieved()));
                     if (Boolean.FALSE.equals(answer.achieved())) {
@@ -226,15 +228,16 @@ public final class DefaultGoalGate implements GoalGate {
      * @param pack     证据包
      * @param maxChars 单段文本截断上限
      * @param model    本轮选用的模型名；可空
+     * @param zone     本轮时区
      * @return 模型结论；无法解析或答复为空时为 {@code null}
      */
-    private @Nullable GoalGateAnswer verify(GoalEvidencePack pack, int maxChars, @Nullable String model) {
+    private @Nullable GoalGateAnswer verify(GoalEvidencePack pack, int maxChars, @Nullable String model, ZoneId zone) {
         GoalGateView view = GoalGateView.from(pack, maxChars);
         GoalGateAnswer answer = modelGateway.chatObject(
             ModelUse.GOAL_GATE,
             model,
             ChatCompletionRequests.of()
-                .system(GoalGatePrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today()))
+                .system(GoalGatePrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today(zone)))
                 .user(GoalGatePrompt.USER.formatted(JSON.obj2str(view)))
                 .build(),
             GoalGateAnswer.class

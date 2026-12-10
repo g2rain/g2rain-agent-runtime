@@ -9,6 +9,7 @@ import com.g2rain.agent.runtime.support.PromptClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -87,6 +88,6 @@ class DefaultIntentClassifierTest {
     private static IntentRequest request() {
         AgentSelection candidate = AgentSelection.of(7L, "助手", "简介");
         return new IntentRequest(TurnScene.FRESH, false, "帮我查一下", null, null,
-            List.of(candidate), null, List.of(), null, "demo-model");
+            List.of(candidate), null, List.of(), null, "demo-model", ZoneId.systemDefault());
     }
 }

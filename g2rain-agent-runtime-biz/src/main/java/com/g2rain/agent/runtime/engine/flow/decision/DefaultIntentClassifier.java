@@ -67,7 +67,7 @@ public final class DefaultIntentClassifier implements IntentClassifier {
                 ModelUse.INTENT,
                 request.model(),
                 ChatCompletionRequests.of()
-                    .system(IntentPrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today()))
+                    .system(IntentPrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today(request.zone())))
                     .user(user)
                     .build(),
                 IntentResult.class

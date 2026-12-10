@@ -16,10 +16,13 @@ import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.spi.Attachment;
 import org.jspecify.annotations.Nullable;
+import org.springframework.ai.tool.ToolCallback;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * TurnScope（本轮内存视图）：会话栅栏、活跃任务与尚未 flush 的改动。
@@ -57,6 +60,23 @@ public interface TurnScope {
      * @return 本轮平台身份快照（begin 时拍定）
      */
     Platform platform();
+
+    /**
+     * 本轮时区。begin 时按请求的 {@code timeZone} 解析，缺失或不合法时用服务端缺省时区。
+     *
+     * @return 本轮时区
+     */
+    ZoneId zone();
+
+    /**
+     * 同一轮内按技能取 MCP 工具回调：已缓存则直接返回，否则调用装载函数拉一次并记下。
+     * 缓存只活在本轮视图上，轮次结束即失效。
+     *
+     * @param skillKey 技能键
+     * @param loader   未命中时的装载；只在未缓存时调用，返回的列表会被复制保存
+     * @return 该技能的 MCP 回调；没有工具时为空列表
+     */
+    List<ToolCallback> mcpCallbacks(String skillKey, Supplier<List<ToolCallback>> loader);
 
     /**
      * @return 会话栅栏 Hash（version / lastTraceId / activeTaskId）

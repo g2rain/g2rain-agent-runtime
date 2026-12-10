@@ -19,7 +19,10 @@ import java.util.regex.Pattern;
 /**
  * 能力工具注册表：收集容器中全部 {@link Capability}，校验名称后装饰为可调用回调。
  *
- * <p>可为空列表；名称格式非法、与内置工具同名、两个能力同名时启动失败。</p>
+ * <p>只持有回调、不持有规格。与 {@link CapabilityCatalog} 拆开：本类构造依赖 {@link EvidenceReader}
+ * 装饰回调，而 {@code EvidenceReader} 又要按名查规格；规格由目录单独提供，从而断开循环依赖。
+ * 与目录从同一份 {@link Capability} 列表构造，能力只声明一次。
+ * 可为空列表；名称格式非法、与内置工具同名、两个能力同名时启动失败。</p>
  *
  * @author alpha
  * @since 2026/11/24

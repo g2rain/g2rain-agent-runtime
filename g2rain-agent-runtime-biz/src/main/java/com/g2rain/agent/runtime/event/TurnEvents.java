@@ -81,13 +81,15 @@ public final class TurnEvents {
      * 本轮在编排外失败时的结果帧。
      *
      * @param traceId        本轮 ID
-     * @param conversationId 会话 ID
+     * @param conversationId 会话 ID；新会话尚未生成时为空
      * @param text           对外文案
+     * @param errorCode      业务错误码；链上没有业务异常时为空
      * @return RESULT 帧
      */
-    public static TurnEvent failed(String traceId, String conversationId, String text) {
+    public static TurnEvent failed(String traceId, @Nullable String conversationId, String text,
+                                   @Nullable String errorCode) {
         return new TurnEvent(TurnEventType.RESULT, conversationId, text, TurnStatus.FAILED, List.of(), List.of(),
-            null, null, null, null, traceId, null, null);
+            null, null, errorCode, null, traceId, null, null);
     }
 
     /**
