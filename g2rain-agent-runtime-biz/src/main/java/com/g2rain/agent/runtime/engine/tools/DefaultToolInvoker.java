@@ -14,10 +14,8 @@ import com.g2rain.agent.runtime.engine.state.repo.BlockRepository;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
-import com.g2rain.agent.runtime.engine.tools.guard.ResponseContractInterceptor;
 import com.g2rain.agent.runtime.support.ArgsBrief;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
-import com.g2rain.agent.runtime.support.mcp.McpToolCallback;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.tool.BuiltinArg;
@@ -47,7 +45,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -472,10 +469,6 @@ public class DefaultToolInvoker implements ToolInvoker {
         }
 
         if (Objects.nonNull(business)) {
-            if (Objects.equals(business.getErrorCode(), RuntimeErrorCode.TOOL_BUSINESS_FAILED.code())) {
-                return businessFailedOf(business);
-            }
-
             if (Objects.equals(business.getErrorCode(), RuntimeErrorCode.MCP_TOOL_ERROR.code())) {
                 return ToolErrors.MCP_TOOL_ERROR.observe(
                     ModelHint.MCP_TOOL_FAILED.text("message", RuntimeUtils.fenced(messageOf(business))));
@@ -495,43 +488,6 @@ public class DefaultToolInvoker implements ToolInvoker {
 
         // 传输层与未分类异常的原文只进日志（logFailure），给模型归类后的说明
         return ToolErrors.TOOL_ERROR.observe();
-    }
-
-    /**
-     * registry {@code _meta} 业务失败：复用 {@link ResponseContractInterceptor#businessFailed} 构造观测。
-     *
-     * @param business {@link RuntimeErrorCode#TOOL_BUSINESS_FAILED} 异常，keyArgs 含码、信息与响应体
-     * @return 业务失败观测
-     */
-    private Observation businessFailedOf(BusinessException business) {
-        Map<String, Object> args = business.getKeyArgs();
-        String code = argString(args, McpToolCallback.ARG_CODE);
-        String message = Strings.blankToNull(argString(args, McpToolCallback.ARG_MESSAGE));
-        JsonNode data = dataOf(argString(args, McpToolCallback.ARG_DATA));
-        return ResponseContractInterceptor.businessFailed(
-            code, message, data, runtimeProperties.getReact().getObservationErrorMaxChars()
-        );
-    }
-
-    /**
-     * 把响应体原文解析为 JSON；非 JSON 包成文本节点，供证据与抽取使用。
-     *
-     * @param body 响应体原文；可空
-     * @return 结构化数据；原文空白为 {@code null}
-     */
-    private static @Nullable JsonNode dataOf(@Nullable String body) {
-        if (Strings.isBlank(body)) {
-            return null;
-        }
-        return parse(body);
-    }
-
-    private static @Nullable String argString(@Nullable Map<String, Object> args, String key) {
-        if (Objects.isNull(args)) {
-            return null;
-        }
-        Object value = args.get(key);
-        return Objects.isNull(value) ? null : Objects.toString(value, null);
     }
 
     /**

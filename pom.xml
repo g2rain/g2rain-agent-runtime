@@ -98,7 +98,6 @@
         <g2rain.infra.api.version>1.0.0</g2rain.infra.api.version>
         <g2rain.agent.studio.api.version>1.0.0</g2rain.agent.studio.api.version>
         <g2rain.model.nexus.api.version>1.0.0</g2rain.model.nexus.api.version>
-        <g2rain.mcp.registry.api.version>1.0.0</g2rain.mcp.registry.api.version>
         <redisson.starter.version>4.8.0</redisson.starter.version>
         <spring.ai.version>2.1.0</spring.ai.version>
         <g2rain.crafter.version>1.0.10</g2rain.crafter.version>
@@ -225,11 +224,6 @@
                 <groupId>com.g2rain</groupId>
                 <artifactId>g2rain-model-nexus-api</artifactId>
                 <version>${g2rain.model.nexus.api.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.g2rain</groupId>
-                <artifactId>g2rain-mcp-registry-api</artifactId>
-                <version>${g2rain.mcp.registry.api.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.springframework.ai</groupId>

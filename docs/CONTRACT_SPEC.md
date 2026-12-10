@@ -163,7 +163,7 @@ key 为工具名，必须与 `toolNames` 中的名称完全一致。
 | `confirm` | Boolean | `WRITE` 为 `true`，`NONE` 为 `false` | 是否需要用户确认 | 只能在 `WRITE` 上配置为 `true`。设为 `false` 还需同时加入配置 `state.write-confirm-bypass-tools` 才真正免审批 |
 | `idempotencyKey` | List<参数路径> | `[]` | 幂等键由哪些参数组成 | 用于判断"是不是同一个写操作"（见 14.2） |
 | `args` | Map | `{}` | 参数契约 | 见第 5 节 |
-| `success` | Object | 无 | 业务成功条件 | 见 6.1。`WRITE` 工具必须配置 |
+| `success` | Object | 无 | 业务成功条件 | 见 6.1。选填；不配置时不做业务判定，按成功处理 |
 | `error` | Object | 无 | 业务失败时错误码、错误信息所在路径 | 见 6.2 |
 | `extracts` | List | `[]` | 从结果中抽取的语义片段 | 见 6.3 |
 | `verify` | Object | 无 | 写结果不确定时的回查方式 | 见 6.4 |
@@ -319,6 +319,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 
 - 配置了 `success` 而响应为空 → 业务失败。
 - 未配置 `success` → 只要调用层不报错即视为成功，不做业务判定。
+- MCP 工具结果为纯文本时无路径可判，不配置即可。
 - 业务失败时，证据状态为 `SUCCESS`、`businessOk=false`，模型收到失败观测。
 
 ### 6.2 error：错误信息路径
@@ -639,7 +640,7 @@ Skill 每轮加载时先解析 `skill_contract`，再检查根属性 `version`�
 | 3 | 配置了 `target` 时，它是 `tools` 中的 `WRITE` 工具 |
 | 4 | `delegatable=true` 时，`tools` 中没有 `WRITE` 工具 |
 | 5 | `tools` 的 key 非空 |
-| 6 | `WRITE` 工具配置了 `success` |
+| 6 | （已取消） |
 | 7 | `confirm: true` 只出现在 `WRITE` 工具上 |
 | 8 | `verify.tool` 非空、在 `contract.tools` 中、且为 `NONE` |
 | 9 | 同一参数不能同时有 `from` 和 `const` |

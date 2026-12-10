@@ -29,7 +29,7 @@ import java.util.Objects;
 /**
  * 发布/装载期技能契约校验。任一规则失败则该 Skill 不可用。
  *
- * <p>校验可委派技能不得含 WRITE 工具、写工具须有 success、confirm 仅允许 WRITE、
+ * <p>校验可委派技能不得含 WRITE 工具、confirm 仅允许 WRITE、
  * returnDirect 仅允许 NONE、入参 from 与常量互斥、平台引用须在目录内、LIST 产出须有 fields、默认完成目标 target 须是本技能的写工具。</p>
  *
  * @author alpha
@@ -70,10 +70,6 @@ public class ContractValidator {
             }
 
             ToolSpec tool = entry.getValue();
-            if (tool.writes() && Objects.isNull(tool.getSuccess())) {
-                found.add(new Violation(Rule.WRITE_WITHOUT_SUCCESS, "tool:" + toolName));
-            }
-
             if (Boolean.TRUE.equals(tool.getConfirm()) && !tool.writes()) {
                 found.add(new Violation(Rule.CONFIRM_NON_WRITE, "tool:" + toolName));
             }
@@ -223,11 +219,6 @@ public class ContractValidator {
          * 工具名为空。
          */
         TOOL_NAME_BLANK,
-
-        /**
-         * 写工具缺少 success。
-         */
-        WRITE_WITHOUT_SUCCESS,
 
         /**
          * 非写工具声明 confirm。

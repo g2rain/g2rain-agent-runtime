@@ -106,10 +106,6 @@
         </dependency>
         <dependency>
             <groupId>com.g2rain</groupId>
-            <artifactId>g2rain-mcp-registry-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.g2rain</groupId>
             <artifactId>g2rain-infra-api</artifactId>
         </dependency>
         <dependency>

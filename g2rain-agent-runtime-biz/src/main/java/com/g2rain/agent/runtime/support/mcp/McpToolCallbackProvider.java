@@ -8,7 +8,6 @@ import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.mcp.registry.support.McpMeta;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +34,12 @@ import java.util.Set;
  */
 @Slf4j
 public final class McpToolCallbackProvider implements ToolCallbackProvider {
+
+    /**
+     * mcp-registry 的协议扩展键：{@code tools/list} 允许下发的工具名列表。
+     * 取值必须与 registry 的 {@code McpToolHandlerRegister.ALLOWED_TOOLS} 一致。
+     */
+    private static final String ALLOWED_TOOLS = "com.g2rain/allowed_tools";
 
     /**
      * 同步 MCP 客户端，构造后只读。
@@ -78,7 +83,7 @@ public final class McpToolCallbackProvider implements ToolCallbackProvider {
         Set<String> allowed = Objects.requireNonNull(toolNames);
 
         try {
-            Map<String, Object> meta = Map.of(McpMeta.ALLOWED_TOOLS, allowed);
+            Map<String, Object> meta = Map.of(ALLOWED_TOOLS, allowed);
             return Optional.of(listToolsWithRetry(meta))
                 .map(McpSchema.ListToolsResult::tools).orElseGet(List::of)
                 .stream().filter(Objects::nonNull)

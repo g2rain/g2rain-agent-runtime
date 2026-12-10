@@ -12,7 +12,6 @@ import com.g2rain.agent.runtime.engine.state.repo.BlockRepository;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SideEffect;
-import com.g2rain.agent.runtime.support.mcp.McpToolCallback;
 import com.g2rain.common.exception.BusinessException;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -20,9 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,22 +33,6 @@ import static org.mockito.Mockito.when;
  * @since 2026/11/22
  */
 class DefaultToolInvokerMcpFailedTest {
-
-    /** registry `_meta` 业务失败 → TOOL_BUSINESS_FAILED，data 为响应体，原因带错误码与信息。 */
-    @Test
-    void registryBusinessFailure_usesToolBusinessFailedWithData() {
-        Map<String, Object> args = new LinkedHashMap<>();
-        args.put(McpToolCallback.ARG_DATA, "{\"ok\":false}");
-        args.put(McpToolCallback.ARG_CODE, "system.50001");
-        args.put(McpToolCallback.ARG_MESSAGE, "分类不能为空");
-        Observation observation = invoke(new BusinessException(RuntimeErrorCode.TOOL_BUSINESS_FAILED, args));
-
-        assertThat(observation.outcome()).isEqualTo(Outcome.FAILED);
-        assertThat(observation.errorCode()).isEqualTo(RuntimeErrorCode.TOOL_BUSINESS_FAILED);
-        assertThat(observation.text()).isEqualTo("业务失败 [system.50001]，业务系统返回：「分类不能为空」");
-        assertThat(observation.data()).isNotNull();
-        assertThat(observation.data().path("ok").asBoolean()).isFalse();
-    }
 
     /** Q3：MCP 返回错误文本 → 观测原因为「工具执行出错，工具返回：「…」」。 */
     @Test

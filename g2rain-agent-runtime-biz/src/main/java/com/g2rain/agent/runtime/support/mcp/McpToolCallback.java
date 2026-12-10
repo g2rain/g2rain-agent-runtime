@@ -6,7 +6,6 @@ import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.mcp.registry.support.McpMeta;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
@@ -18,7 +17,6 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import tools.jackson.databind.JsonNode;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,8 +26,7 @@ import java.util.Objects;
  *
  * <p>{@code call} 组装 {@link McpSchema.CallToolRequest} 并同步 {@code callTool}，
  * 再把 {@link McpSchema.CallToolResult} 的 TextContent 拼成字符串。
- * {@code isError=true} 抛 {@link BusinessException}：{@code _meta} 标记业务失败时为
- * {@link RuntimeErrorCode#TOOL_BUSINESS_FAILED}，其余为 {@link RuntimeErrorCode#MCP_TOOL_ERROR}；
+ * {@code isError=true} 一律抛 {@link RuntimeErrorCode#MCP_TOOL_ERROR}；
  * 由 DefaultToolInvoker 收成失败观测；传输异常包成 {@link ToolExecutionException}。
  * 工具定义与入参 schema 在构造时各建一次。本 record 不缓存调用结果。</p>
  *
@@ -43,24 +40,6 @@ import java.util.Objects;
 @Slf4j
 public record McpToolCallback(McpSyncClient mcpClient, McpSchema.Tool tool, ToolDefinition definition,
                               @Nullable JsonNode inputSchema) implements ToolCallback {
-
-    /**
-     * {@link BusinessException#getKeyArgs()} 中下游错误码的键。
-     */
-    public static final String ARG_CODE = "code";
-
-    /**
-     * {@link BusinessException#getKeyArgs()} 中下游错误信息的键。
-     *
-     * <p>须与 {@link RuntimeErrorCode#TOOL_BUSINESS_FAILED} 文案模板占位符 {@code {0:message}} 一致，
-     * 以便异常消息与 Invoker 读取共用同一键。</p>
-     */
-    public static final String ARG_MESSAGE = "message";
-
-    /**
-     * {@link BusinessException#getKeyArgs()} 中响应体原文的键。
-     */
-    public static final String ARG_DATA = "data";
 
     /**
      * JSON 编解码：把 LLM 传来的 arguments 字符串解析成 Map，塞进 CallToolRequest
@@ -166,56 +145,10 @@ public record McpToolCallback(McpSyncClient mcpClient, McpSchema.Tool tool, Tool
         String result = unwrapContent(response);
         if (Objects.nonNull(response.isError()) && response.isError()) {
             log.warn("[MCP] tool error tool={}", this.tool.name());
-
-            // 业务失败信号与普通工具错误都不重试，交给 Invoker 转失败观测
-            if (businessFailure(response.meta())) {
-                throw businessFailed(response.meta(), result);
-            }
             throw new BusinessException(RuntimeErrorCode.MCP_TOOL_ERROR, result);
         }
 
         return result;
-    }
-
-    /**
-     * {@code _meta} 是否标记为 registry 业务失败。
-     *
-     * @param meta CallToolResult 元数据；可空
-     * @return 业务失败时为 {@code true}
-     */
-    private static boolean businessFailure(@Nullable Map<String, Object> meta) {
-        return Objects.nonNull(meta)
-            && Objects.equals(McpMeta.FAILURE_BUSINESS, Objects.toString(meta.get(McpMeta.FAILURE), null));
-    }
-
-    /**
-     * 把 registry 业务失败信号打成 {@link RuntimeErrorCode#TOOL_BUSINESS_FAILED}，载荷供 Invoker 复用契约侧观测构造。
-     *
-     * @param meta CallToolResult 元数据；可空
-     * @param body 响应体原文
-     * @return 业务失败异常
-     */
-    private static BusinessException businessFailed(@Nullable Map<String, Object> meta, String body) {
-        Map<String, Object> args = new LinkedHashMap<>();
-        args.put(ARG_DATA, body);
-        String code = metaString(meta, McpMeta.ERROR_CODE);
-        if (Strings.isNotBlank(code)) {
-            args.put(ARG_CODE, code);
-        }
-        String message = metaString(meta, McpMeta.ERROR_MESSAGE);
-        args.put(ARG_MESSAGE, Objects.toString(message, ""));
-        return new BusinessException(RuntimeErrorCode.TOOL_BUSINESS_FAILED, args);
-    }
-
-    private static @Nullable String metaString(@Nullable Map<String, Object> meta, String key) {
-        if (Objects.isNull(meta)) {
-            return null;
-        }
-        Object value = meta.get(key);
-        if (Objects.isNull(value)) {
-            return null;
-        }
-        return Strings.blankToNull(Objects.toString(value, null));
     }
 
     /**

@@ -25,7 +25,7 @@ import java.util.Objects;
 /**
  * 调用后嗅探业务成败，失败则改写观测。
  *
- * <p>有 {@code successCondition} 时按条件判断；否则尝试顶层 {@code status} HTTP 码。
+ * <p>有 {@code successCondition} 时按条件判断；未配置成功条件时不做业务判定，原样返回观测。
  * {@code errorPath} 只在业务失败时抽错误码和文案。仅处理业务工具且调用层结果为 {@link Outcome#SUCCESS} 的观测；
  * 内置工具与传输层失败跳过。</p>
  *
@@ -79,7 +79,7 @@ public class ResponseContractInterceptor implements ToolInterceptor {
      * </ul>
      *
      * <p>
-     * 未配置成功条件时，则尝试使用顶层 {@code status} 按 HTTP 2xx 规则进行兜底判断。
+     * 未配置成功条件时不做业务判定，原样返回观测。
      * </p>
      *
      * @param request 本次工具调用请求
@@ -119,16 +119,14 @@ public class ResponseContractInterceptor implements ToolInterceptor {
     /**
      * 构造业务失败观测：错误码 {@link RuntimeErrorCode#TOOL_BUSINESS_FAILED}，原因带下游码与信息，保留响应体。
      *
-     * <p>契约嗅探与 registry {@code _meta} 业务失败信号共用此入口，避免两套格式化。</p>
-     *
      * @param code     下游错误码；可空
      * @param message  下游错误信息；可空，空则回退响应体原文
      * @param body     响应体；可空
      * @param maxChars 错误文案截断上限
      * @return 业务失败观测
      */
-    public static Observation businessFailed(@Nullable String code, @Nullable String message,
-                                             @Nullable JsonNode body, int maxChars) {
+    private static Observation businessFailed(@Nullable String code, @Nullable String message,
+                                              @Nullable JsonNode body, int maxChars) {
         return Observation.failed(
             RuntimeErrorCode.TOOL_BUSINESS_FAILED, reasonOf(code, message, body, maxChars),
             ModelHint.NEXT_BUSINESS.text(), body
