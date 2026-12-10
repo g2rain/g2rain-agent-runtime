@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * @param content        用户可见文案
  * @param failed         是否算失败；{@code false} 为提示（如无待处理事项）
  * @author alpha
- * @since 2026/12/10
+ * @since 2026/10/3
  */
 public record RejectedReply(String conversationId, @Nullable String taskId, String content, boolean failed) {
 
