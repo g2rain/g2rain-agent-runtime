@@ -21,19 +21,15 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.IntStream;
 
 /**
  * Runtime 共用的无状态小工具。
  *
- * <p>覆盖无连字符 UUID、traceId、文本截断、时间戳转换、从自由文本抠 JSON、SHA-256、工具入参摘要。
+ * <p>覆盖无连字符 UUID、traceId、文本截断、时间戳转换、SHA-256、工具入参摘要。
  * 本类不访问 Redis 或会话状态。</p>
  *
  * <pre>{@code
  * String id = RuntimeUtils.uuid();
- * String json = RuntimeUtils.extractObject(modelText);
  * String hash = RuntimeUtils.argsHash(args);
  * }</pre>
  *
@@ -71,24 +67,6 @@ public final class RuntimeUtils {
      * JSON 数组文本的起始字符。
      */
     private static final String JSON_ARRAY_OPEN = "[";
-
-    /**
-     * 匹配 Markdown 代码块：可选语言标记 json，捕获块内正文。
-     * <p>
-     * 例：语言标记为 json 或省略语言的三反引号代码块，捕获块内正文。
-     */
-    private static final Pattern JSON_BLOCK = Pattern.compile(
-        "```\\s*(?:json)?\\s*([\\s\\S]*?)```",
-        Pattern.CASE_INSENSITIVE
-    );
-
-    /**
-     * JSON 起止括号配对表：对象用花括号，数组用方括号。
-     */
-    private static final Map<Character, Character> JSON_PAIRS = Map.of(
-        '{', '}',
-        '[', ']'
-    );
 
     /**
      * 工具类禁止实例化。
@@ -327,49 +305,6 @@ public final class RuntimeUtils {
      */
     public static LocalDateTime timeOf(long epochMs) {
         return LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault());
-    }
-
-    /**
-     * 从模型/助手自由文本中尽量抽出一段 JSON 对象或数组字面量。
-     * <p>
-     * 优先剥 Markdown 代码块；再找首个对象/数组左括号起点，用配对右括号截到最后一次出现处。
-     * 例：前缀闲聊 + {@code {"ok":true}} + 后缀 → 返回 {@code {"ok":true}}；找不到括号则返回去空白后的原文。
-     *
-     * @param content 可能夹杂说明文字的模型输出；{@code null} 按空串处理
-     * @return 抽出的 JSON 片段，或无法定位时的原文
-     */
-    public static String extractObject(String content) {
-        String text = Objects.toString(content, "").trim();
-        Matcher matcher = JSON_BLOCK.matcher(text);
-        if (matcher.find()) {
-            // 命中 Markdown 代码块则改扫块内正文
-            text = matcher.group(1).trim();
-        }
-
-        String scanText = text;
-        int start = IntStream.range(0, text.length())
-            .filter(i -> isJsonStart(scanText.charAt(i)))
-            .findFirst().orElse(-1);
-
-        // 找不到对象/数组起点则退回原文，不伪造 JSON
-        if (start < 0) {
-            return text;
-        }
-
-        char endChar = JSON_PAIRS.get(text.charAt(start));
-        int end = text.lastIndexOf(endChar);
-        // 结束符必须在起点之后才截闭区间，否则退回原文
-        return end > start ? text.substring(start, end + 1) : text;
-    }
-
-    /**
-     * 判断字符是否为 JSON 字面量起点（对象或数组左括号）。
-     *
-     * @param ch 待测字符
-     * @return 是 '{' 或 '[' 则为 true
-     */
-    private static boolean isJsonStart(char ch) {
-        return JSON_PAIRS.containsKey(ch);
     }
 
     /**

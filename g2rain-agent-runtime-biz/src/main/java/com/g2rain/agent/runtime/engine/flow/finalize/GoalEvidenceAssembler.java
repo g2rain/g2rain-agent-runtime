@@ -98,7 +98,7 @@ public final class GoalEvidenceAssembler {
             node.getNodeId(),
             Strings.blankToNull(node.getTitle()),
             Strings.blankToNull(node.getObjective()),
-            node.getStatus().name(),
+            node.getStatus(),
             Strings.blankToNull(node.getTarget()),
             node.isTargetClaimed(),
             Strings.isNotBlank(node.getSkillKey()) && writable.contains(node.getSkillKey()),

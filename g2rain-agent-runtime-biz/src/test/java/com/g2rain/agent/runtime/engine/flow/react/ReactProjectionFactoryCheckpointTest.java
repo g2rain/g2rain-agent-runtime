@@ -63,7 +63,7 @@ class ReactProjectionFactoryCheckpointTest {
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),
             null, null, null, null, null, null, null, null, false, List.of());
 
-        assertThat(factory.blocks(request).stream().map(ReactProjection.TaggedBlock::tag))
+        assertThat(factory.blocks(request).stream().map(block -> block.tag().code()))
             .doesNotContain("checkpoint");
     }
 }

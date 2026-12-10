@@ -40,8 +40,8 @@ class DefaultPromptAssemblerBudgetTest {
     @Test
     void fixedBlocks_notBudgeted() {
         String user = assemble(false, List.of(
-            new ReactProjection.TaggedBlock("node_goal", Map.of("manual", "m".repeat(1000)), false),
-            new ReactProjection.TaggedBlock("prior", Map.of("tasks", List.of("t1", "t2")), true)
+            new ReactProjection.TaggedBlock(ReactProjection.BlockTag.NODE_GOAL, Map.of("manual", "m".repeat(1000))),
+            new ReactProjection.TaggedBlock(ReactProjection.BlockTag.PRIOR, Map.of("tasks", List.of("t1", "t2")))
         ));
 
         assertThat(user).contains("m".repeat(1000)).contains("<prior>{\"tasks\":[\"t1\",\"t2\"]}</prior>");
@@ -59,8 +59,8 @@ class DefaultPromptAssemblerBudgetTest {
         logger.addAppender(appender);
         try {
             String user = assemble(true, List.of(
-                new ReactProjection.TaggedBlock("prior",
-                    Map.of("tasks", List.of("a".repeat(30), "b".repeat(30), "c".repeat(10))), true)
+                new ReactProjection.TaggedBlock(ReactProjection.BlockTag.PRIOR,
+                    Map.of("tasks", List.of("a".repeat(30), "b".repeat(30), "c".repeat(10))))
             ));
 
             assertThat(user).contains("c".repeat(10)).doesNotContain("a".repeat(30)).contains("\"omitted\":");
@@ -76,7 +76,8 @@ class DefaultPromptAssemblerBudgetTest {
     @Test
     void arrayBlock_wrapsItems() {
         String user = assemble(true, List.of(
-            new ReactProjection.TaggedBlock("evidence_digest", List.of("x".repeat(40), "y".repeat(5)), true)
+            new ReactProjection.TaggedBlock(ReactProjection.BlockTag.EVIDENCE_DIGEST,
+                List.of("x".repeat(40), "y".repeat(5)))
         ));
 
         assertThat(user).contains("<evidence_digest>{\"omitted\":1,\"items\":[\"yyyyy\"]}</evidence_digest>");
@@ -86,7 +87,7 @@ class DefaultPromptAssemblerBudgetTest {
     @Test
     void lastItem_neverDropped() {
         String user = assemble(true, List.of(
-            new ReactProjection.TaggedBlock("prior", Map.of("tasks", List.of("z".repeat(50))), true)
+            new ReactProjection.TaggedBlock(ReactProjection.BlockTag.PRIOR, Map.of("tasks", List.of("z".repeat(50))))
         ));
 
         assertThat(user).contains("z".repeat(50));

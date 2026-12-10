@@ -256,7 +256,7 @@ public final class DefaultTurnEntryGuard implements TurnEntryGuard {
             return EntryResult.reject(RejectedReply.failed(conversationId, null, RuntimeMessage.AGENT_MISSING.text()));
         }
 
-        if (!ResourceStatus.ACTIVE.name().equals(profile.getStatus())) {
+        if (ResourceStatus.isInactive(profile.getStatus())) {
             return EntryResult.reject(RejectedReply.failed(conversationId, null, RuntimeMessage.AGENT_DISABLED.text()));
         }
 

@@ -12,6 +12,7 @@ import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
+import com.g2rain.agent.runtime.domain.state.task.DelegateResult;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
@@ -31,6 +32,7 @@ import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.event.StepEvents;
 import com.g2rain.agent.runtime.support.ArgsBrief;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
@@ -131,6 +133,11 @@ public class DefaultReActLoop implements ReActLoop {
     private final HistoryCompactor historyCompactor;
 
     /**
+     * token 估算：把已组装的消息和工具定义计成输入 token，交给模型网关。
+     */
+    private final TokenMeter tokenMeter;
+
+    /**
      * 跑节点内循环直至控流退出、停滞超限或轮次用尽。
      *
      * @param context 循环上下文（帧、节点、可变历史、工具表）
@@ -159,186 +166,251 @@ public class DefaultReActLoop implements ReActLoop {
         String lastUnsuccessful = null;
 
         for (int round = 0; round < maxRounds; round++) {
-            // 轮次按节点累计（跨轮续跑接着数），与消息、工具调用记录同一计数；下一轮开始时上一轮自动完成
-            context.scope().round();
-            int nodeRound = context.scope().rounds();
-            stepEvents.start(StepStage.ROUND, RuntimeMessage.STEP_ROUND.text("n", String.valueOf(nodeRound)),
-                context.nodeId(), nodeRound);
-            // 调模型前先刷热态，崩溃后能按当前轮次恢复
-            stateFacade.flush(context.frame().turn());
-
-            // 本轮可见工具：没有被拦下待确认的写调用时不给审批工具，免得模型抢先申请
-            List<ToolCallback> offered = offered(toolCallbacks, context.scope());
-            PromptAssembleRequest draft = new PromptAssembleRequest(
-                history, offered, context.scope(), context.nodeId(), context.dependsOn(),
-                context.skillManual(), context.node().getObjective(), userGoalOf(context),
-                delegateCatalogOf(context, offered), context.frame().profileText(), platform,
-                context.contract(), Strings.blankToNull(context.node().getTarget()), context.node().isTargetClaimed(),
-                upstream
-            );
-            PromptBudget budget = promptAssembler.measure(draft);
-            // 固定部分已经占满窗口时，历史只留最近一轮
-            boolean exhausted = promptAssembler.exhausted(draft);
-            int historyBudget = Objects.isNull(budget) ? Integer.MAX_VALUE : budget.history();
-            // 同一轮内超窗口只重试一次，用局部变量控制，不递归
-            boolean overflowRetried = false;
-            ChatCompletionResponse response;
-            while (true) {
-                int keep = overflowRetried || exhausted
-                    ? 1 : runtimeProperties.getReact().getHistoryKeepRounds();
-                applyCompacted(history, historyCompactor.compact(
-                    history, historyBudget, keep, context.scope().evidence(), context.scope().actions()));
-                ChatCompletionRequest request = overflowRetried && Objects.nonNull(budget)
-                    ? promptAssembler.assemble(draft, halved(budget.data()))
-                    : promptAssembler.assemble(draft);
-                if (!overflowRetried) {
-                    Trace.at(TraceStage.REACT, "round")
-                        .kv("round", round)
-                        .kv("maxRounds", maxRounds)
-                        .kv("historySize", history.size())
-                        .kv("toolCount", offered.size())
-                        .info();
-                }
-                try {
-                    response = modelGateway.chat(ModelUse.REACT, context.frame().model(), request);
-                    break;
-                } catch (BusinessException ex) {
-                    if (overflowRetried
-                        || !Objects.equals(ex.getErrorCode(), RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code())) {
-                        throw ex;
-                    }
-                    overflowRetried = true;
-                    Trace.at(TraceStage.REACT, EVENT_OVERFLOW_RETRY).warn();
-                }
+            RoundStep step = oneRound(context, round, maxRounds, maxStall, history, toolCallbacks, toolContext,
+                platform, upstream, stall, lastUnsuccessful);
+            if (Objects.nonNull(step.done())) {
+                return step.done();
             }
-            context.scope().spend(tokensOf(response));
-            ChatMessage assistant = OpenAiChatClientConverter.firstMessage(response);
-
-            // 无 assistant：提醒并记停滞，超限则失败
-            if (Objects.isNull(assistant)) {
-                if (nudged(history, stall, maxStall)) {
-                    return stalledFail(context, stall);
-                }
-
-                continue;
-            }
-
-            // 先写入带 tool_calls 的 assistant，再执行
-            history.add(assistant);
-            if (Strings.isNotBlank(assistant.getContent())) {
-                appendNodeReply(context, assistant.getContent());
-            }
-
-            List<ChatToolCall> toolCalls = assistant.getToolCalls();
-            if (Collections.isEmpty(toolCalls) && malformedCall(response)) {
-                // 声称发起了工具调用却没有结构化调用：按调用格式错误提示，并计一次无进展
-                malformedNudge(history, lastUnsuccessful);
-                stall.recordStall();
-                if (stall.exceeded(maxStall)) {
-                    return stalledFail(context, stall);
-                }
-                continue;
-            }
-
-            // 有正文但无工具调用：同样提醒并记停滞
-            if (Collections.isEmpty(toolCalls)) {
-                if (nudged(history, stall, maxStall)) {
-                    return stalledFail(context, stall);
-                }
-
-                continue;
-            }
-
-            // 逐个执行工具；按观察与控流状态决定继续、退出或停滞
-            for (ChatToolCall toolCall : toolCalls) {
-                ChatToolCallFunction function = toolCall.getFunction();
-                String toolName = function.getName();
-                String arguments = function.getArguments();
-                Observation observation;
-                int evidenceBefore = context.scope().evidence().size();
-                ToolCallback toolCallback = ToolCallbacks.find(toolCallbacks, toolName);
-                if (Objects.nonNull(toolCallback)) {
-                    observation = toolInvoker.invoke(new ToolInvokeRequest(
-                        toolContext, toolCallback, arguments
-                    ));
-                } else {
-                    observation = Observation.rejected(
-                        RuntimeErrorCode.CATALOG_DENIED,
-                        ModelHint.CATALOG_DENIED.text("tool", toolName),
-                        ModelHint.NEXT_CATALOG.text()
-                    );
-                    Trace.at(TraceStage.TOOL, "invoked")
-                        .kv("tool", toolName)
-                        .kv("outcome", observation.outcome())
-                        .kv("errorCode", observation.errorCode())
-                        .info();
-                }
-
-                // 业务与控流统一写 role=tool；没有产生证据的调用另记为节点动作，供跨轮重建
-                history.add(ChatMessages.tool(toolCall.getId()).name(toolName).content(Objects.toString(observation.message(), "")).build());
-                if (context.scope().evidence().size() == evidenceBefore) {
-                    remember(context, toolCall, observation);
-                }
-
-                // 控流工具已让节点退出（完成/挂起/失败等）
-                if (toolContext.hasExited()) {
-                    skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_NODE_EXITED.text());
-                    return exited(toolContext);
-                }
-
-                // finish 被拒（原因已在观测中）：记停滞，超限失败，否则打断本波工具改下一轮
-                if (Objects.nonNull(toolContext.getFinishRejectedReason())) {
-                    toolContext.clearFinishRejected();
-                    skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_FINISH_REJECTED.text());
-                    stall.recordStall();
-                    if (stall.exceeded(maxStall)) {
-                        return stalledFail(context, stall);
-                    }
-
-                    break;
-                }
-
-                // 按结论类型推进：非成功都打断本波改下一轮，其中停滞类记一次无进展；成功清零
-                Outcome outcome = observation.outcome();
-                lastUnsuccessful = outcome == Outcome.SUCCESS ? null : observation.message();
-                // 越界写被拒：该写操作归其他节点，本节点已做完自己的业务调用时直接交接收口
-                if (handOver(toolContext, toolName, observation)) {
-                    skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_NODE_EXITED.text());
-                    return exited(toolContext);
-                }
-
-                if (!outcome.advances()) {
-                    skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_PREVIOUS_FAILED.text());
-                    if (outcome.stalls()) {
-                        String errorCode = Objects.isNull(observation.errorCode()) ? null : observation.errorCode().code();
-                        stall.recordStall(toolLabel(context.contract(), toolName), errorCode);
-                        if (stall.exceeded(maxStall)) {
-                            return stalledFail(context, stall);
-                        }
-                    }
-
-                    break;
-                }
-
-                stall.recordProgress();
-
-                // 契约声明直接作答：以响应中的答复完成节点，不再回到模型；门槛未过则照常下一轮
-                String reply = directReply(context, toolName, observation);
-                if (Objects.nonNull(reply)) {
-                    if (nodeFinisher.finish(toolContext, reply)) {
-                        skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_NODE_EXITED.text());
-                        return exited(toolContext);
-                    }
-
-                    toolContext.clearFinishRejected();
-                }
-            }
+            lastUnsuccessful = step.lastUnsuccessful();
         }
 
         // 轮次用尽仍未由控流收口 → 失败，带上停在哪一步的说明
         Trace.at(TraceStage.REACT, "exited").kv("status", NodeStatus.FAILED).kv("reason", ExitReason.MAX_ROUNDS).error();
         return new ReActLoopResult(NodeStatus.FAILED, RuntimeMessage.NODE_ROUNDS_EXHAUSTED.text("step", titleOf(context.node())),
             null, null, RuntimeErrorCode.NODE_ROUNDS_EXHAUSTED.code());
+    }
+
+    /**
+     * 跑一轮：刷新进展、组提示、调模型，再按模型回复决定停滞、下一轮或执行工具。
+     *
+     * @param context          循环上下文
+     * @param round            本轮下标，从 0 起，只写轨迹
+     * @param maxRounds        最大轮次
+     * @param maxStall         最大无进展轮数
+     * @param history          节点历史
+     * @param toolCallbacks    节点全部工具
+     * @param toolContext      工具执行现场
+     * @param platform         平台上下文
+     * @param upstream         上游查询结果
+     * @param stall            停滞跟踪
+     * @param lastUnsuccessful 最近一次未成功调用的说明；可空
+     * @return 本轮去向
+     */
+    private RoundStep oneRound(ReActLoopContext context, int round, int maxRounds, int maxStall,
+                               List<ChatMessage> history, List<ToolCallback> toolCallbacks,
+                               ToolExecutionContext toolContext, JsonNode platform,
+                               List<EvidenceReader.EvidenceExtract> upstream, StallTracker stall,
+                               @Nullable String lastUnsuccessful) {
+        // 轮次按节点累计（跨轮续跑接着数），与消息、工具调用记录同一计数；下一轮开始时上一轮自动完成
+        context.scope().round();
+        int nodeRound = context.scope().rounds();
+        stepEvents.start(StepStage.ROUND, RuntimeMessage.STEP_ROUND.text("n", String.valueOf(nodeRound)),
+            context.nodeId(), nodeRound);
+        // 调模型前先刷热态，崩溃后能按当前轮次恢复
+        stateFacade.flush(context.frame().turn());
+
+        // 本轮可见工具：没有被拦下待确认的写调用时不给审批工具，免得模型抢先申请
+        List<ToolCallback> offered = offered(toolCallbacks, context.scope());
+        PromptAssembleRequest draft = new PromptAssembleRequest(
+            history, offered, context.scope(), context.nodeId(), context.dependsOn(),
+            context.skillManual(), context.node().getObjective(), userGoalOf(context),
+            delegateCatalogOf(context, offered), context.frame().profileText(), platform,
+            context.contract(), Strings.blankToNull(context.node().getTarget()), context.node().isTargetClaimed(),
+            upstream
+        );
+        PromptAssembler.Round prepared = promptAssembler.prepare(draft);
+        PromptBudget budget = prepared.budget();
+        // 固定部分已经占满窗口时，历史只留最近一轮
+        boolean exhausted = prepared.exhausted();
+        ChatCompletionResponse response = callModel(context, round, maxRounds, history, offered, prepared, budget,
+            exhausted);
+        context.scope().spend(tokensOf(response));
+        ChatMessage assistant = OpenAiChatClientConverter.firstMessage(response);
+
+        // 无 assistant：提醒并记停滞，超限则失败
+        if (Objects.isNull(assistant)) {
+            if (nudged(history, stall, maxStall)) {
+                return RoundStep.done(stalledFail(context, stall));
+            }
+            return RoundStep.next(lastUnsuccessful);
+        }
+
+        // 先写入带 tool_calls 的 assistant，再执行
+        history.add(assistant);
+        if (Strings.isNotBlank(assistant.getContent())) {
+            appendNodeReply(context, assistant.getContent());
+        }
+
+        List<ChatToolCall> toolCalls = assistant.getToolCalls();
+        if (Collections.isEmpty(toolCalls) && malformedCall(response)) {
+            // 声称发起了工具调用却没有结构化调用：按调用格式错误提示，并计一次无进展
+            malformedNudge(history, lastUnsuccessful);
+            stall.recordStall();
+            if (stall.exceeded(maxStall)) {
+                return RoundStep.done(stalledFail(context, stall));
+            }
+            return RoundStep.next(lastUnsuccessful);
+        }
+
+        // 有正文但无工具调用：同样提醒并记停滞
+        if (Collections.isEmpty(toolCalls)) {
+            if (nudged(history, stall, maxStall)) {
+                return RoundStep.done(stalledFail(context, stall));
+            }
+            return RoundStep.next(lastUnsuccessful);
+        }
+
+        // 逐个执行工具；按观察与控流状态决定继续、退出或停滞
+        return executeCalls(context, history, toolCalls, toolCallbacks, toolContext, stall, maxStall, lastUnsuccessful);
+    }
+
+    /**
+     * 压缩历史、组装提示并调用模型。上下文过长时数据预算减半再试一次。
+     *
+     * @param context   循环上下文
+     * @param round     本轮下标，从 0 起
+     * @param maxRounds 最大轮次
+     * @param history   节点历史
+     * @param offered   本轮可见工具
+     * @param prepared  本轮准备结果
+     * @param budget    本轮预算
+     * @param exhausted 固定部分是否已经占满窗口
+     * @return 模型响应
+     */
+    private ChatCompletionResponse callModel(ReActLoopContext context, int round, int maxRounds,
+                                             List<ChatMessage> history, List<ToolCallback> offered,
+                                             PromptAssembler.Round prepared, PromptBudget budget, boolean exhausted) {
+        int historyBudget = budget.history();
+        // 同一轮内超窗口只重试一次，用局部变量控制，不递归
+        boolean overflowRetried = false;
+        while (true) {
+            int keep = overflowRetried || exhausted
+                ? 1 : runtimeProperties.getReact().getHistoryKeepRounds();
+            applyCompacted(history, historyCompactor.compact(
+                history, historyBudget, keep, context.scope().evidence(), context.scope().actions()));
+            ChatCompletionRequest request = overflowRetried
+                ? prepared.assemble(halved(budget.data()))
+                : prepared.assemble();
+            // 委派结果已写入本轮准备结果；清便签后超窗口重试仍复用这份提示
+            clearDelegateResult(context.scope());
+            if (!overflowRetried) {
+                Trace.at(TraceStage.REACT, "round")
+                    .kv("round", round)
+                    .kv("maxRounds", maxRounds)
+                    .kv("historySize", history.size())
+                    .kv("toolCount", offered.size())
+                    .info();
+            }
+            try {
+                return modelGateway.chat(ModelUse.REACT, context.frame().model(), request, estimatedInput(request));
+            } catch (BusinessException ex) {
+                if (overflowRetried
+                    || !Objects.equals(ex.getErrorCode(), RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code())) {
+                    throw ex;
+                }
+                overflowRetried = true;
+                Trace.at(TraceStage.REACT, EVENT_OVERFLOW_RETRY).warn();
+            }
+        }
+    }
+
+    /**
+     * 按模型给出的工具调用逐个执行。打断本波时进入下一轮，控流收口时结束循环。
+     *
+     * @param context          循环上下文
+     * @param history          节点历史
+     * @param toolCalls        本波工具调用
+     * @param toolCallbacks    节点全部工具
+     * @param toolContext      工具执行现场
+     * @param stall            停滞跟踪
+     * @param maxStall         最大无进展轮数
+     * @param lastUnsuccessful 进入本波前的未成功说明；可空
+     * @return 本轮去向
+     */
+    private RoundStep executeCalls(ReActLoopContext context, List<ChatMessage> history, List<ChatToolCall> toolCalls,
+                                   List<ToolCallback> toolCallbacks, ToolExecutionContext toolContext,
+                                   StallTracker stall, int maxStall, @Nullable String lastUnsuccessful) {
+        String unsuccessful = lastUnsuccessful;
+        for (ChatToolCall toolCall : toolCalls) {
+            ChatToolCallFunction function = toolCall.getFunction();
+            String toolName = function.getName();
+            String arguments = function.getArguments();
+            Observation observation;
+            int evidenceBefore = context.scope().evidence().size();
+            ToolCallback toolCallback = ToolCallbacks.find(toolCallbacks, toolName);
+            if (Objects.nonNull(toolCallback)) {
+                observation = toolInvoker.invoke(new ToolInvokeRequest(
+                    toolContext, toolCallback, arguments
+                ));
+            } else {
+                observation = Observation.rejected(
+                    RuntimeErrorCode.CATALOG_DENIED,
+                    ModelHint.CATALOG_DENIED.text("tool", toolName),
+                    ModelHint.NEXT_CATALOG.text()
+                );
+                Trace.at(TraceStage.TOOL, "invoked")
+                    .kv("tool", toolName)
+                    .kv("outcome", observation.outcome())
+                    .kv("errorCode", observation.errorCode())
+                    .info();
+            }
+
+            // 业务与控流统一写 role=tool；没有产生证据的调用另记为节点动作，供跨轮重建
+            history.add(ChatMessages.tool(toolCall.getId()).name(toolName).content(Objects.toString(observation.message(), "")).build());
+            if (context.scope().evidence().size() == evidenceBefore) {
+                remember(context, toolCall, observation);
+            }
+
+            // 控流工具已让节点退出（完成/挂起/失败等）
+            if (toolContext.hasExited()) {
+                skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_NODE_EXITED.text());
+                return RoundStep.done(exited(toolContext));
+            }
+
+            // finish 被拒（原因已在观测中）：记停滞，超限失败，否则打断本波工具改下一轮
+            if (Objects.nonNull(toolContext.getFinishRejectedReason())) {
+                toolContext.clearFinishRejected();
+                skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_FINISH_REJECTED.text());
+                stall.recordStall();
+                if (stall.exceeded(maxStall)) {
+                    return RoundStep.done(stalledFail(context, stall));
+                }
+                return RoundStep.next(unsuccessful);
+            }
+
+            // 按结论类型推进：非成功都打断本波改下一轮，其中停滞类记一次无进展；成功清零
+            Outcome outcome = observation.outcome();
+            unsuccessful = outcome == Outcome.SUCCESS ? null : observation.message();
+            // 越界写被拒：该写操作归其他节点，本节点已做完自己的业务调用时直接交接收口
+            if (handOver(toolContext, toolName, observation)) {
+                skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_NODE_EXITED.text());
+                return RoundStep.done(exited(toolContext));
+            }
+
+            if (!outcome.advances()) {
+                skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_PREVIOUS_FAILED.text());
+                if (outcome.stalls()) {
+                    stall.recordStall(toolLabel(context.contract(), toolName), observation.code());
+                    if (stall.exceeded(maxStall)) {
+                        return RoundStep.done(stalledFail(context, stall));
+                    }
+                }
+                return RoundStep.next(unsuccessful);
+            }
+
+            stall.recordProgress();
+
+            // 契约声明直接作答：以响应中的答复完成节点，不再回到模型；门槛未过则照常下一轮
+            String reply = directReply(context, toolName, observation);
+            if (Objects.nonNull(reply)) {
+                if (nodeFinisher.finish(toolContext, reply)) {
+                    skipUnexecuted(history, toolCalls, Set.of(toolCall.getId()), ModelHint.SKIP_NODE_EXITED.text());
+                    return RoundStep.done(exited(toolContext));
+                }
+                toolContext.clearFinishRejected();
+            }
+        }
+        return RoundStep.next(unsuccessful);
     }
 
     /**
@@ -366,6 +438,34 @@ public class DefaultReActLoop implements ReActLoop {
     }
 
     /**
+     * 已组装请求的估算输入 token：消息的正文与工具参数，加上工具定义。
+     *
+     * @param request 发给模型的请求
+     * @return 带余量的估算输入 token
+     */
+    private int estimatedInput(ChatCompletionRequest request) {
+        int tokens = tokenMeter.count(request.getMessages());
+        // 工具定义按紧凑 JSON 计；未声明工具时不加
+        if (Collections.isNotEmpty(request.getTools())) {
+            tokens += tokenMeter.count(JSON.obj2str(request.getTools()));
+        }
+        return tokens;
+    }
+
+    /**
+     * 委派结果已进入本轮提示后清掉一次性便签，避免下一轮重复投影。
+     *
+     * @param scope 当前节点作用域
+     */
+    private static void clearDelegateResult(NodeScope scope) {
+        DelegateResult result = scope.note(NodeNote.DELEGATE_RESULT);
+        if (Objects.isNull(result)) {
+            return;
+        }
+        scope.note(NodeNote.DELEGATE_RESULT, null);
+    }
+
+    /**
      * 把一次没有产生证据的调用记为节点动作：内置工具、执行前被拒或推迟的调用。
      *
      * <p>入参按契约脱敏后保存，续跑时与证据一起还原为"调用 → 返回"。
@@ -377,10 +477,9 @@ public class DefaultReActLoop implements ReActLoop {
      */
     private void remember(ReActLoopContext context, ChatToolCall call, Observation observation) {
         ChatToolCallFunction function = call.getFunction();
-        String toolName = Objects.isNull(function) ? "tool" : function.getName();
-        String raw = Objects.isNull(function) ? null : function.getArguments();
         stateFacade.act(context.scope(), remembered(
-            context.scope().rounds(), call.getId(), toolName, argumentsOf(context, toolName, raw), observation
+            context.scope().rounds(), call.getId(), function.getName(),
+            argumentsOf(context, function.getName(), function.getArguments()), observation
         ));
     }
 
@@ -461,9 +560,7 @@ public class DefaultReActLoop implements ReActLoop {
             }
 
             // 同波未执行的 call 也要补 tool 消息，否则下一轮 assistant.tool_calls 对不上
-            ChatToolCallFunction function = call.getFunction();
-            String name = Objects.nonNull(function) ? function.getName() : "tool";
-            history.add(ChatMessages.tool(call.getId()).name(name).content(reason).build());
+            history.add(ChatMessages.tool(call.getId()).name(call.getFunction().getName()).content(reason).build());
         }
     }
 
@@ -700,6 +797,37 @@ public class DefaultReActLoop implements ReActLoop {
         }
 
         return ModelHint.DELEGATE_CATALOG.text("skills", String.join(", ", context.delegatableSkillKeys()));
+    }
+
+    /**
+     * 一轮的去向：已经收口则带结果，否则带上留给下一轮的未成功说明。
+     *
+     * @param done             本轮结果；继续下一轮时为 {@code null}
+     * @param lastUnsuccessful 最近一次未成功调用返回给模型的说明；可空
+     * @author alpha
+     * @since 2026/12/10
+     */
+    private record RoundStep(@Nullable ReActLoopResult done, @Nullable String lastUnsuccessful) {
+
+        /**
+         * 本轮已经收口。
+         *
+         * @param result 循环结果
+         * @return 带结果的去向
+         */
+        private static RoundStep done(ReActLoopResult result) {
+            return new RoundStep(result, null);
+        }
+
+        /**
+         * 进入下一轮。
+         *
+         * @param lastUnsuccessful 留给下一轮的未成功说明；可空
+         * @return 继续循环的去向
+         */
+        private static RoundStep next(@Nullable String lastUnsuccessful) {
+            return new RoundStep(null, lastUnsuccessful);
+        }
     }
 
     /**

@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.engine.state.SessionKeys;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
 import com.g2rain.agent.runtime.engine.store.StateStore;
+import com.g2rain.agent.runtime.support.FailureCategory;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.agent.runtime.support.prompt.DialogueSummaryPrompt;
@@ -23,6 +24,7 @@ import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
 import com.g2rain.model.nexus.support.OpenAiChatClientConverter;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -39,6 +41,7 @@ import java.util.Objects;
  * @author alpha
  * @since 2026/12/8
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class DialogueSummarizer {
@@ -87,6 +90,41 @@ public class DialogueSummarizer {
      * 模型调用失败。
      */
     static final String REASON_MODEL = "model_failed";
+
+    /**
+     * 模型额度不足。
+     */
+    static final String REASON_MODEL_QUOTA = "model_quota";
+
+    /**
+     * 模型鉴权失败。
+     */
+    static final String REASON_MODEL_AUTH = "model_auth";
+
+    /**
+     * 模型超时。
+     */
+    static final String REASON_MODEL_TIMEOUT = "model_timeout";
+
+    /**
+     * 模型参数/上下文问题。
+     */
+    static final String REASON_MODEL_PARAM = "model_param";
+
+    /**
+     * 模型配置错误。
+     */
+    static final String REASON_MODEL_CONFIG = "model_config";
+
+    /**
+     * 模型限流。
+     */
+    static final String REASON_MODEL_RATE_LIMIT = "model_rate_limit";
+
+    /**
+     * 模型返回无法采用。
+     */
+    static final String REASON_MODEL_RESPONSE = "model_response";
 
     /**
      * 摘要为空。
@@ -166,8 +204,9 @@ public class DialogueSummarizer {
                     .system(DialogueSummaryPrompt.SYSTEM.formatted(job.language()))
                     .user(DialogueSummaryPrompt.USER.formatted(prior, records, upcoming, maxTokens))
                     .build()));
-        } catch (RuntimeException _) {
-            skip(REASON_MODEL);
+        } catch (RuntimeException ex) {
+            log.warn("[DialogueSummarizer] model call failed conversationId={}", job.conversationId(), ex);
+            skip(reasonOf(ex));
             return;
         }
         if (Objects.isNull(assistant) || Strings.isBlank(assistant.getContent())) {
@@ -212,12 +251,37 @@ public class DialogueSummarizer {
             scope.summary().orElse(null), language, model);
     }
 
+    /**
+     * 在虚拟线程里跑摘要。失败时记警告，并按实际失败分类放弃，不把异常抛出线程。
+     *
+     * @param job 落库时的对话快照
+     */
     private void safe(SummaryJob job) {
         try {
             summarize(job);
-        } catch (RuntimeException _) {
-            skip(REASON_MODEL);
+        } catch (RuntimeException ex) {
+            log.warn("[DialogueSummarizer] summarize failed conversationId={}", job.conversationId(), ex);
+            skip(reasonOf(ex));
         }
+    }
+
+    /**
+     * 按失败分类给出跳过原因，不再一律 model_failed。
+     *
+     * @param ex 失败异常
+     * @return 跳过原因码
+     */
+    private static String reasonOf(RuntimeException ex) {
+        return switch (FailureCategory.of(ex)) {
+            case QUOTA -> REASON_MODEL_QUOTA;
+            case AUTH -> REASON_MODEL_AUTH;
+            case TIMEOUT -> REASON_MODEL_TIMEOUT;
+            case PARAM -> REASON_MODEL_PARAM;
+            case CONFIG -> REASON_MODEL_CONFIG;
+            case RATE_LIMIT -> REASON_MODEL_RATE_LIMIT;
+            case RESPONSE -> REASON_MODEL_RESPONSE;
+            default -> REASON_MODEL;
+        };
     }
 
     private boolean write(SummaryJob job, String summary, DialogueMessage boundary) {

@@ -158,8 +158,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
         ToolSpec spec = toolSpec(frame, node, pending.toolName());
         String action = Objects.nonNull(spec) && Strings.isNotBlank(spec.getLabel()) ? spec.getLabel() : pending.toolName();
         String rejected = RuntimeMessage.REPLY_REJECTED.text("action", action);
-        List<String> done = frame.graph().doneWriteSteps();
-        return done.isEmpty() ? rejected : RuntimeMessage.REPLY_REJECTED_DONE.text("steps", String.join("；", done)) + rejected;
+        return RuntimeMessage.withDoneSteps(frame.graph().doneWriteSteps(), rejected);
     }
 
     /**

@@ -4,6 +4,8 @@ package com.g2rain.agent.runtime.i18n;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.common.utils.Strings;
 
+import java.util.List;
+
 /**
  * Agent Runtime 用户可见文案：维护稳定的 message code 和中文兜底句；多语言文案由 Infra 提供。
  *
@@ -22,7 +24,6 @@ public enum RuntimeMessage {
     AGENT_DISABLED("agent.disabled", "该数字员工暂未启用。"),
     AGENT_NONE("agent.none", "暂时没有合适的数字员工处理这件事，您可以换个说法或指定数字员工。"),
     ROUTE_UNCERTAIN("route.uncertain", "还有一项操作等待您确认，请确认是否继续执行。"),
-    ROUTE_UNCLEAR("route.unclear", "请把这件事说具体一点。"),
     PLAN_FAILED("plan.failed", "这件事暂时处理不了，请换个说法或稍后再试。"),
     REPLY_ACK("reply.ack", "好的。"),
     REPLY_DONE("reply.done", "已完成。"),
@@ -50,13 +51,17 @@ public enum RuntimeMessage {
     VERIFY_ASK("verify.ask", "上次的写操作结果不确定，请确认是否已经完成。"),
     APPROVAL_ACTION("approval.action", "即将执行：{tool}"),
     APPROVAL_NOTICE("approval.notice", "⚠ 注意：{message}"),
-    STATUS_WORKING("status.working", "正在处理"),
     STEP_TITLE_DEFAULT("step.title.default", "处理您的请求"),
     STEP_TITLE_PREPARE("step.title.prepare", "准备{name}"),
+    STEP_TITLE_PREPARE_INFO("step.title.prepare_info", "准备所需信息"),
     STEP_ROUTE("step.route", "理解问题"),
     STEP_ROUTE_AGENT("step.route.agent", "选中「{agent}」"),
+    STEP_ROUTE_DETAIL("step.route.detail", "{mode}，{agent}"),
     STEP_PLAN("step.plan", "规划步骤"),
     STEP_PLAN_DONE("step.plan.done", "规划 {count} 个节点"),
+    STEP_PLAN_DETAIL("step.plan.detail", "{summary}：{titles}"),
+    JOIN_SEMICOLON("join.semicolon", "；"),
+    JOIN_ARROW("join.arrow", " → "),
     STEP_ROUND("step.round", "第 {n} 轮"),
     STEP_VERIFY("step.verify", "校验结果"),
     STEP_VERIFY_MET("step.verify.met", "目标达成"),
@@ -136,6 +141,21 @@ public enum RuntimeMessage {
      */
     public String text(String... named) {
         return fill(text(), named);
+    }
+
+    /**
+     * 先列已完成的写步骤，再接后续说明（失败收口与拒绝确认共用）。
+     *
+     * @param done     已完成的写步骤名
+     * @param trailing 后续说明
+     * @return 拼接后的文案；无已完成步骤时原样返回后续说明
+     */
+    public static String withDoneSteps(List<String> done, String trailing) {
+        if (done.isEmpty()) {
+            return trailing;
+        }
+
+        return REPLY_REJECTED_DONE.text("steps", String.join(JOIN_SEMICOLON.text(), done)) + trailing;
     }
 
     /**

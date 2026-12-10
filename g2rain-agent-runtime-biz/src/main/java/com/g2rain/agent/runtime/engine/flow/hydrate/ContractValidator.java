@@ -21,6 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -44,80 +46,90 @@ public class ContractValidator {
     private final PlatformCatalog platformCatalog;
 
     /**
-     * 判断契约是否可装载。
+     * 收集契约违规项；空列表表示可通过装载。
      *
-     * @param contract 技能契约；{@code null} 视为不可用
-     * @return {@code true} 表示可通过装载
+     * @param contract 技能契约
+     * @return 违规清单；无违规时为空列表
      */
-    public boolean valid(SkillContract contract) {
+    public List<Violation> violations(SkillContract contract) {
+        List<Violation> found = new ArrayList<>();
         if (contract.isDelegatable()) {
-            for (ToolSpec tool : contract.getTools().values()) {
-                if (tool.writes()) {
+            for (Map.Entry<String, ToolSpec> entry : contract.getTools().entrySet()) {
+                if (entry.getValue().writes()) {
                     // 可委派技能不能带写副作用，避免子图误写
-                    return false;
+                    found.add(new Violation(Rule.DELEGATABLE_WRITE, "tool:" + entry.getKey()));
                 }
             }
         }
 
         for (Map.Entry<String, ToolSpec> entry : contract.getTools().entrySet()) {
-            if (Strings.isBlank(entry.getKey())) {
-                return false;
+            String toolName = entry.getKey();
+            if (Strings.isBlank(toolName)) {
+                found.add(new Violation(Rule.TOOL_NAME_BLANK, "tool:"));
+                continue;
             }
 
             ToolSpec tool = entry.getValue();
             if (tool.writes() && Objects.isNull(tool.getSuccess())) {
-                return false;
+                found.add(new Violation(Rule.WRITE_WITHOUT_SUCCESS, "tool:" + toolName));
             }
 
             if (Boolean.TRUE.equals(tool.getConfirm()) && !tool.writes()) {
-                return false;
+                found.add(new Violation(Rule.CONFIRM_NON_WRITE, "tool:" + toolName));
             }
 
             // 直接作答会跳过模型收口，只允许只读工具
             if (Strings.isNotBlank(tool.getReturnDirect()) && tool.sideEffectOrDefault() != SideEffect.NONE) {
-                return false;
+                found.add(new Violation(Rule.RETURN_DIRECT_SIDE_EFFECT, "tool:" + toolName));
             }
 
             if (Objects.nonNull(tool.getVerify()) && !validVerify(contract, tool.getVerify())) {
-                return false;
+                found.add(new Violation(Rule.VERIFY_INVALID, "tool:" + toolName + ".verify"));
             }
 
-            warnIfSuccessMisconfigured(entry.getKey(), tool);
+            warnIfSuccessMisconfigured(toolName, tool);
 
             for (Map.Entry<String, ArgSpec> argEntry : tool.getArgs().entrySet()) {
                 ArgSpec arg = argEntry.getValue();
+                String argLoc = "tool:" + toolName + ".arg:" + argEntry.getKey();
                 if (Strings.isNotBlank(arg.getFrom()) && Objects.nonNull(arg.getConstant())) {
-                    return false;
+                    found.add(new Violation(Rule.ARG_FROM_AND_CONSTANT, argLoc));
                 }
 
                 if (Strings.isNotBlank(arg.getFrom()) && !ValueRef.isKnown(arg.getFrom())) {
-                    return false;
+                    found.add(new Violation(Rule.ARG_FROM_UNKNOWN, argLoc));
                 }
 
                 // 平台引用只认装载期已解析的 valueRef，不再在校验时重解析 from
                 String platformKey = arg.platformKey();
                 if (Objects.nonNull(platformKey) && !platformCatalog.supports(platformKey)) {
-                    return false;
+                    found.add(new Violation(Rule.PLATFORM_UNSUPPORTED, argLoc));
                 }
 
-                warnIfPlatformNameWithoutFrom(entry.getKey(), argEntry.getKey(), arg);
+                warnIfPlatformNameWithoutFrom(toolName, argEntry.getKey(), arg);
             }
 
-            for (ExtractSpec extract : tool.getExtracts()) {
+            for (int i = 0; i < tool.getExtracts().size(); i++) {
+                ExtractSpec extract = tool.getExtracts().get(i);
                 if (Strings.isBlank(extract.getPath())) {
-                    return false;
+                    found.add(new Violation(Rule.EXTRACT_PATH_BLANK, "tool:" + toolName + ".extract:" + i));
                 }
             }
         }
 
-        for (OutputSpec output : contract.getOutputs().values()) {
+        for (Map.Entry<String, OutputSpec> entry : contract.getOutputs().entrySet()) {
+            OutputSpec output = entry.getValue();
             if (output.typeOrDefault() == OutputType.LIST && Collections.isEmpty(output.getFields())) {
-                return false;
+                found.add(new Violation(Rule.LIST_WITHOUT_FIELDS, "output:" + entry.getKey()));
             }
         }
 
         // 默认完成目标须是本技能声明的写工具
-        return Strings.isBlank(contract.getTarget()) || contract.writes(contract.getTarget());
+        if (Strings.isNotBlank(contract.getTarget()) && !contract.writes(contract.getTarget())) {
+            found.add(new Violation(Rule.TARGET_NOT_WRITE, "target:" + contract.getTarget()));
+        }
+
+        return List.copyOf(found);
     }
 
     /**
@@ -185,5 +197,81 @@ public class ContractValidator {
 
         ToolSpec target = contract.tool(verify.getTool());
         return Objects.nonNull(target) && target.sideEffectOrDefault() == SideEffect.NONE;
+    }
+
+    /**
+     * 契约违规项：规则编码与位置。
+     *
+     * @param rule     规则编码
+     * @param location 违规位置（如 {@code tool:x.arg:y}）
+     */
+    public record Violation(Rule rule, String location) {
+
+    }
+
+    /**
+     * 契约校验规则编码。
+     */
+    public enum Rule {
+
+        /**
+         * 可委派技能含写工具。
+         */
+        DELEGATABLE_WRITE,
+
+        /**
+         * 工具名为空。
+         */
+        TOOL_NAME_BLANK,
+
+        /**
+         * 写工具缺少 success。
+         */
+        WRITE_WITHOUT_SUCCESS,
+
+        /**
+         * 非写工具声明 confirm。
+         */
+        CONFIRM_NON_WRITE,
+
+        /**
+         * returnDirect 配了非 NONE 副作用。
+         */
+        RETURN_DIRECT_SIDE_EFFECT,
+
+        /**
+         * 回查声明无效。
+         */
+        VERIFY_INVALID,
+
+        /**
+         * 入参同时声明 from 与常量。
+         */
+        ARG_FROM_AND_CONSTANT,
+
+        /**
+         * 入参 from 前缀未知。
+         */
+        ARG_FROM_UNKNOWN,
+
+        /**
+         * 平台引用不在目录内。
+         */
+        PLATFORM_UNSUPPORTED,
+
+        /**
+         * 抽取 path 为空。
+         */
+        EXTRACT_PATH_BLANK,
+
+        /**
+         * LIST 产出未声明 fields。
+         */
+        LIST_WITHOUT_FIELDS,
+
+        /**
+         * 默认完成目标不是本技能写工具。
+         */
+        TARGET_NOT_WRITE
     }
 }

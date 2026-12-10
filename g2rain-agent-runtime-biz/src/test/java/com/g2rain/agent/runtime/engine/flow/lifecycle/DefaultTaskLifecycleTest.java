@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.flow.lifecycle;
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.decision.AgentSelection;
+import com.g2rain.agent.runtime.domain.decision.TurnMode;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
@@ -53,7 +54,7 @@ class DefaultTaskLifecycleTest {
         AgentSelection agent = new AgentSelection();
         agent.setAgentId(9L);
         TurnContext ctx = new TurnContext(request, turn);
-        ctx.setDecision(TurnDecision.startFresh().withAgent(agent));
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, agent));
 
         new DefaultTaskLifecycle(properties).prepare(ctx);
 

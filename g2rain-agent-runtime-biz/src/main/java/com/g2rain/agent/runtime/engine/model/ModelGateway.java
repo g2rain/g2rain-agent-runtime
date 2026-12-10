@@ -30,6 +30,30 @@ public interface ModelGateway {
     ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request);
 
     /**
+     * 发起一次 Chat Completions 请求；可传入已算好的估算输入 token。
+     *
+     * @param use                  调用用途
+     * @param model                本轮选用的模型名；为空时由模型服务按默认路由
+     * @param request              聊天补全请求
+     * @param estimatedInputTokens 已算好的估算输入 token；为空时由网关自行估算
+     * @return 聊天补全响应
+     */
+    ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request,
+                                @Nullable Integer estimatedInputTokens);
+
+    /**
+     * 拼好的提示 → chat → 取首条 → 判空 → 抽取 JSON 对象 → 反序列化为指定类型。
+     *
+     * @param use     调用用途
+     * @param model   本轮选用的模型名；可空
+     * @param request 已拼好的聊天补全请求
+     * @param type    目标类型
+     * @param <T>     目标类型参数
+     * @return 结构化结果；取不到或无法解析时为 {@code null}
+     */
+    <T> @Nullable T chatObject(ModelUse use, @Nullable String model, ChatCompletionRequest request, Class<T> type);
+
+    /**
      * 发起一次 Embeddings 向量化请求。
      *
      * @param request 向量化请求（模型、待嵌入文本等）

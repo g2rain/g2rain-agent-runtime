@@ -12,14 +12,13 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
  * 计入预算的数据块：超出 token 预算时从最早的条目开始逐条省略，并记下省略条数。
  *
- * <p>块内容为数组时在数组上省略；为对象时按字段顺序在其数组字段上省略。每个数组至少保留最近一条。
+ * <p>块内容为数组时在数组上省略；为对象时按标签声明的字段顺序省略。每个数组至少保留最近一条。
  * 有省略时，数组块改写为 {@code {"omitted":N,"items":[...]}}，对象块加 {@code omitted} 字段。
  * 被省略的条目带证据 id 时另列 {@code omittedRefs}；前情块改为说明需要重新查询。</p>
  *
@@ -59,9 +58,9 @@ final class DataBlock {
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
-     * 块标签。
+     * 块标签。是否前情、可裁字段都由标签声明。
      */
-    private final String tag;
+    private final ReactProjection.BlockTag tag;
 
     /**
      * 块内容：数组或对象。
@@ -79,11 +78,6 @@ final class DataBlock {
     private final int omittedRefsMax;
 
     /**
-     * 前情块：不收集证据 id，省略时改写说明。
-     */
-    private final boolean prior;
-
-    /**
      * 按渲染后的文本计 token。
      */
     private final TokenMeter tokenMeter;
@@ -97,21 +91,19 @@ final class DataBlock {
      * @param tag            块标签
      * @param payload        投影 record 或列表
      * @param omittedRefsMax 证据 id 上限
-     * @param prior          是否为前情块
      * @param tokenMeter     token 估算
      */
-    DataBlock(String tag, Object payload, int omittedRefsMax, boolean prior, TokenMeter tokenMeter) {
+    DataBlock(ReactProjection.BlockTag tag, Object payload, int omittedRefsMax, TokenMeter tokenMeter) {
         this.tag = tag;
         this.body = JSON.obj2node(payload);
         this.omittedRefsMax = omittedRefsMax;
-        this.prior = prior;
         this.tokenMeter = tokenMeter;
     }
 
     /**
      * @return 块标签
      */
-    String tag() {
+    ReactProjection.BlockTag tag() {
         return tag;
     }
 
@@ -145,7 +137,7 @@ final class DataBlock {
         JsonNode removed = items.get(0);
         items.remove(0);
         omitted++;
-        if (!prior) {
+        if (!tag.prior()) {
             remember(removed);
         }
         return true;
@@ -169,7 +161,7 @@ final class DataBlock {
                 object.set(ITEMS, body);
                 out = object;
             }
-            if (prior) {
+            if (tag.prior()) {
                 object.put(OMITTED_NOTE, ModelHint.PRIOR_OMITTED.text());
             } else if (!omittedRefs.isEmpty()) {
                 ArrayNode refs = object.putArray(OMITTED_REFS);
@@ -179,7 +171,19 @@ final class DataBlock {
             }
         }
 
-        return "<" + tag + ">" + JSON.obj2str(out) + "</" + tag + ">\n";
+        return render(tag, out);
+    }
+
+    /**
+     * {@code <tag>{json}</tag>} 一块，末尾换行。预算块和非预算块共用这一处包裹。
+     *
+     * @param tag  块标签
+     * @param body 块内容，序列化为 JSON
+     * @return 带标签文本
+     */
+    static String render(ReactProjection.BlockTag tag, Object body) {
+        String code = tag.code();
+        return "<" + code + ">" + JSON.obj2str(body) + "</" + code + ">\n";
     }
 
     /**
@@ -199,17 +203,22 @@ final class DataBlock {
     }
 
     /**
-     * 第一个还能省略的数组：自身是数组时取自身，是对象时按字段顺序取数组字段。
+     * 还能省略的数组：没有声明字段时取根数组，否则按标签声明的字段顺序取。
      *
      * @return 多于一条的数组；没有时为 {@code null}
      */
     private @Nullable ArrayNode trimmable() {
-        if (body instanceof ArrayNode array) {
-            return array.size() > 1 ? array : null;
+        if (tag.trimmableFields().isEmpty()) {
+            return body instanceof ArrayNode array && array.size() > 1 ? array : null;
         }
 
-        for (Map.Entry<String, JsonNode> property : body.properties()) {
-            if (property.getValue() instanceof ArrayNode array && array.size() > 1) {
+        if (!(body instanceof ObjectNode object)) {
+            return null;
+        }
+
+        for (String field : tag.trimmableFields()) {
+            JsonNode value = object.get(field);
+            if (value instanceof ArrayNode array && array.size() > 1) {
                 return array;
             }
         }

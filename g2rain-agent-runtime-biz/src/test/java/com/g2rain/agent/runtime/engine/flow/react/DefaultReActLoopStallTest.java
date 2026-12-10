@@ -33,6 +33,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -52,10 +53,13 @@ class DefaultReActLoopStallTest {
         properties.getReact().setMaxNoProgressRounds(2);
 
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any())).thenReturn(malformed());
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class))).thenReturn(malformed());
 
+        PromptAssembler.Round round = mock(PromptAssembler.Round.class);
+        when(round.budget()).thenReturn(new PromptBudget(1, Integer.MAX_VALUE, 1));
+        when(round.assemble()).thenReturn(mock(com.g2rain.model.nexus.dto.ChatCompletionRequest.class));
         PromptAssembler promptAssembler = mock(PromptAssembler.class);
-        when(promptAssembler.assemble(any())).thenReturn(mock(com.g2rain.model.nexus.dto.ChatCompletionRequest.class));
+        when(promptAssembler.prepare(any())).thenReturn(round);
 
         EvidenceReader evidenceReader = mock(EvidenceReader.class);
         when(evidenceReader.upstreamExtracts(any())).thenReturn(List.of());
@@ -65,7 +69,7 @@ class DefaultReActLoopStallTest {
 
         DefaultReActLoop loop = new DefaultReActLoop(properties, modelGateway, mock(ToolInvoker.class),
             mock(RuntimeStateFacade.class), promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class),
-            mock(HistoryCompactor.class));
+            mock(HistoryCompactor.class), mock(com.g2rain.agent.runtime.support.token.TokenMeter.class));
 
         TaskNode node = new TaskNode();
         node.setNodeId("n1");

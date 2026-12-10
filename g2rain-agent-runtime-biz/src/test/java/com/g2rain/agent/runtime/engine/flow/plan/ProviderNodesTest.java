@@ -64,7 +64,7 @@ class ProviderNodesTest {
         graph.getNodes().add(downstream);
 
         ProviderNodes.expand(graph, Map.of(PUBLISH, publishSkill(), LIST, skill(LIST, new SkillContract())),
-            mock(TurnScope.class));
+            mock(TurnScope.class), 8);
 
         assertEquals(3, graph.getNodes().size());
         assertFalse(consumer.getDependsOn().contains(downstream.getNodeId()));

@@ -47,6 +47,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -73,22 +74,26 @@ class DefaultReActLoopArgumentsTest {
         properties.getReact().setMaxNoProgressRounds(1);
 
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any())).thenReturn(toolCall("save", raw));
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class))).thenReturn(toolCall("save", raw));
 
         ToolInvoker toolInvoker = mock(ToolInvoker.class);
         when(toolInvoker.invoke(any())).thenReturn(Observation.deferred(
             RuntimeErrorCode.APPROVAL_REQUIRED, "need confirm", "ask approval"));
 
         RuntimeStateFacade stateFacade = mock(RuntimeStateFacade.class);
+        PromptAssembler.Round round = mock(PromptAssembler.Round.class);
+        when(round.budget()).thenReturn(new PromptBudget(1, Integer.MAX_VALUE, 1));
+        when(round.assemble()).thenReturn(mock(com.g2rain.model.nexus.dto.ChatCompletionRequest.class));
         PromptAssembler promptAssembler = mock(PromptAssembler.class);
-        when(promptAssembler.assemble(any())).thenReturn(mock(com.g2rain.model.nexus.dto.ChatCompletionRequest.class));
+        when(promptAssembler.prepare(any())).thenReturn(round);
         EvidenceReader evidenceReader = mock(EvidenceReader.class);
         when(evidenceReader.upstreamExtracts(any())).thenReturn(List.of());
         StepEvents stepEvents = mock(StepEvents.class);
         when(stepEvents.start(any(), any(), any(), any())).thenReturn("step");
 
         DefaultReActLoop loop = new DefaultReActLoop(properties, modelGateway, toolInvoker, stateFacade,
-            promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class), mock(HistoryCompactor.class));
+            promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class), mock(HistoryCompactor.class),
+            mock(com.g2rain.agent.runtime.support.token.TokenMeter.class));
 
         ArgSpec secret = new ArgSpec();
         secret.setSensitive(true);

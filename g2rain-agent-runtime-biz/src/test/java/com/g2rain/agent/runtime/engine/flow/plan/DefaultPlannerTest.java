@@ -1,5 +1,7 @@
 package com.g2rain.agent.runtime.engine.flow.plan;
 
+import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.domain.decision.TurnMode;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.ExecutionMode;
@@ -45,7 +47,7 @@ class DefaultPlannerTest {
         planDrafter = mock(PlanDrafter.class);
         StepEvents stepEvents = mock(StepEvents.class);
         when(stepEvents.start(any(), anyString())).thenReturn("plan-step");
-        planner = new DefaultPlanner(skillSelector, planDrafter, stepEvents);
+        planner = new DefaultPlanner(skillSelector, planDrafter, stepEvents, new RuntimeProperties());
     }
 
     @Test
@@ -64,7 +66,7 @@ class DefaultPlannerTest {
         when(turn.graph()).thenReturn(new TaskGraph());
 
         TurnContext ctx = new TurnContext(request, turn);
-        ctx.setDecision(TurnDecision.startFresh());
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, null));
         ctx.setSkills(List.of(reactSkill("cms.read"), reactSkill("cms.write")));
 
         planner.plan(ctx);
@@ -101,7 +103,7 @@ class DefaultPlannerTest {
         }).when(turn).plan(any(TaskGraph.class));
 
         TurnContext ctx = new TurnContext(request, turn);
-        ctx.setDecision(TurnDecision.startFresh());
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, null));
         ctx.setSkills(List.of(reactSkill("cms.read"), reactSkill("cms.write")));
 
         planner.plan(ctx);
@@ -130,7 +132,7 @@ class DefaultPlannerTest {
         when(skillSelector.select(any(), any(), any())).thenReturn(List.of(selected));
 
         TurnContext ctx = new TurnContext(request, turn);
-        ctx.setDecision(TurnDecision.startFresh());
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, null));
         ctx.setSkills(List.of(reactSkill("cms.read"), reactSkill("cms.write")));
 
         planner.plan(ctx);
@@ -147,7 +149,7 @@ class DefaultPlannerTest {
 
         TurnScope turn = mock(TurnScope.class);
         TurnContext ctx = new TurnContext(request, turn);
-        ctx.setDecision(TurnDecision.continueTask());
+        ctx.setDecision(new TurnDecision(TurnMode.CONTINUE_TASK, null));
         ctx.setSkills(List.of(reactSkill("cms.write")));
 
         planner.plan(ctx);

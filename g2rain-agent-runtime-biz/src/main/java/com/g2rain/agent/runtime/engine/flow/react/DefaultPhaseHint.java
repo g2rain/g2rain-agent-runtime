@@ -28,11 +28,6 @@ import java.util.Objects;
 public class DefaultPhaseHint implements PhaseHint {
 
     /**
-     * 提示分隔符。
-     */
-    private static final String SEPARATOR = "；";
-
-    /**
      * 按完成目标、契约必填产出与节点现状给出提示。
      *
      * @param node     当前节点视图；可空
@@ -59,7 +54,16 @@ public class DefaultPhaseHint implements PhaseHint {
             parts.add(outputs);
         }
 
-        return parts.isEmpty() ? null : String.join(SEPARATOR, parts);
+        if (parts.isEmpty()) {
+            return null;
+        }
+
+        // 两段提示用模板拼接，标点留在文案项里
+        String joined = parts.getFirst();
+        for (int i = 1; i < parts.size(); i++) {
+            joined = ModelHint.PHASE_JOIN.text("left", joined, "right", parts.get(i));
+        }
+        return joined;
     }
 
     /**
@@ -102,6 +106,6 @@ public class DefaultPhaseHint implements PhaseHint {
             return ModelHint.PHASE_OUTPUTS_DONE.text();
         }
 
-        return ModelHint.PHASE_OUTPUTS_MISSING.text("keys", String.join("、", missing));
+        return ModelHint.PHASE_OUTPUTS_MISSING.text("keys", String.join(ModelHint.JOIN_ENUMERATION_COMMA.text(), missing));
     }
 }

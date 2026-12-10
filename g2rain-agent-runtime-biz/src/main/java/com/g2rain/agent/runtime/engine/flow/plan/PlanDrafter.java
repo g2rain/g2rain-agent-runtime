@@ -17,7 +17,6 @@ import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.support.FailureCategory;
 import com.g2rain.agent.runtime.support.PromptClock;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.PlanPrompt;
 import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.agent.runtime.support.trace.Trace;
@@ -26,9 +25,7 @@ import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
-import com.g2rain.model.nexus.support.OpenAiChatClientConverter;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -111,22 +108,18 @@ public class PlanDrafter {
                 ctx.getTurn().summary().map(DialogueSummary::text).orElse(null)
             ));
 
-            ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.PLAN, ctx.getRequest().getModel(),
-                ChatCompletionRequests.of().system(PlanPrompt.SYSTEM.formatted(promptClock.today())).user(PlanPrompt.USER.formatted(userPrompt)).build()
-            ));
-            if (Objects.isNull(assistant)) {
-                return null;
-            }
-
-            String content = assistant.getContent();
-            if (Strings.isBlank(content)) {
-                return null;
-            }
-
             // 只接受候选内的技能，解析与校验交给 resolve
-            String planStr = RuntimeUtils.extractObject(content);
+            LlmPlanAnswer answer = modelGateway.chatObject(
+                ModelUse.PLAN,
+                ctx.getRequest().getModel(),
+                ChatCompletionRequests.of()
+                    .system(PlanPrompt.SYSTEM.formatted(promptClock.today()))
+                    .user(PlanPrompt.USER.formatted(userPrompt))
+                    .build(),
+                LlmPlanAnswer.class
+            );
             Set<String> allowedSkills = candidates.stream().map(SkillItem::skillKey).collect(Collectors.toSet());
-            return resolve(JSON.str2obj(planStr, LlmPlanAnswer.class), allowedSkills, skillByKey);
+            return resolve(answer, allowedSkills, skillByKey);
         } catch (RuntimeException ex) {
             // 模型额度、密钥等致命失败不降级，交给收口按分类回复
             FailureCategory.throwIfFatal(ex);
@@ -216,7 +209,7 @@ public class PlanDrafter {
      */
     private static @Nullable List<PriorTaskItem> priorTasksOf(TurnContext ctx) {
         var decision = ctx.getDecision();
-        if (Objects.isNull(decision) || !decision.useContinuity()) {
+        if (Objects.isNull(decision) || !decision.mode().useContinuity()) {
             return null;
         }
 

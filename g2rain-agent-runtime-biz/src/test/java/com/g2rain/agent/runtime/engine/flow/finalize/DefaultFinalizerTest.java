@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.engine.flow.finalize;
 
+import com.g2rain.agent.runtime.domain.decision.TurnMode;
 import com.g2rain.agent.runtime.domain.execute.ExecutorResult;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
@@ -101,7 +102,7 @@ class DefaultFinalizerTest {
     void ensureResult_fillsFailedWhenMissing() {
         DefaultTurnScope turn = turn(null);
         TurnContext ctx = new TurnContext(request(), turn);
-        ctx.setDecision(TurnDecision.startFresh());
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, null));
         when(goalGate.present(any(), any(), anyBoolean())).thenReturn(null);
 
         TurnResult result = finalizer.finalize(ctx);
@@ -119,7 +120,7 @@ class DefaultFinalizerTest {
         TaskMetadata meta = meta(TaskStatus.RUNNING);
         DefaultTurnScope turn = turn(meta);
         TurnContext ctx = new TurnContext(request(), turn);
-        ctx.setDecision(TurnDecision.cancelTask());
+        ctx.setDecision(new TurnDecision(TurnMode.CANCEL_TASK, null));
 
         TurnResult result = finalizer.finalize(ctx);
 

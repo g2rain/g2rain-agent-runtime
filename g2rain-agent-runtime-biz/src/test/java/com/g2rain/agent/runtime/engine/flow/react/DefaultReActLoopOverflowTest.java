@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -56,22 +57,23 @@ class DefaultReActLoopOverflowTest {
     @Test
     void retriesOnceThenContinues() {
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any()))
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class)))
             .thenThrow(new BusinessException(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW))
             .thenReturn(reply());
-        PromptAssembler promptAssembler = assembler();
+        PromptAssembler.Round round = mock(PromptAssembler.Round.class);
+        PromptAssembler promptAssembler = assembler(round);
         HistoryCompactor historyCompactor = compactor();
         DefaultReActLoop loop = loop(modelGateway, promptAssembler, historyCompactor);
 
         ReActLoopResult result = loop.run(context());
 
         assertThat(result.errorCode()).isNotEqualTo(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code());
-        verify(modelGateway, times(2)).chat(any(), any(), any());
+        verify(modelGateway, times(2)).chat(any(), any(), any(), nullable(Integer.class));
         ArgumentCaptor<Integer> keep = ArgumentCaptor.forClass(Integer.class);
         verify(historyCompactor, times(2)).compact(any(), eq(100), keep.capture(), any(), any());
         assertThat(keep.getAllValues()).containsExactly(2, 1);
         ArgumentCaptor<Integer> dataBudget = ArgumentCaptor.forClass(Integer.class);
-        verify(promptAssembler).assemble(any(), dataBudget.capture());
+        verify(round).assemble(dataBudget.capture());
         assertThat(dataBudget.getValue()).isEqualTo(50);
     }
 
@@ -79,15 +81,15 @@ class DefaultReActLoopOverflowTest {
     @Test
     void secondOverflow_thrown() {
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any()))
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class)))
             .thenThrow(new BusinessException(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW));
-        DefaultReActLoop loop = loop(modelGateway, assembler(), compactor());
+        DefaultReActLoop loop = loop(modelGateway, assembler(mock(PromptAssembler.Round.class)), compactor());
 
         assertThatThrownBy(() -> loop.run(context()))
             .isInstanceOf(BusinessException.class)
             .extracting(ex -> ((BusinessException) ex).getErrorCode())
             .isEqualTo(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code());
-        verify(modelGateway, times(2)).chat(any(), any(), any());
+        verify(modelGateway, times(2)).chat(any(), any(), any(), nullable(Integer.class));
     }
 
     private static DefaultReActLoop loop(ModelGateway modelGateway, PromptAssembler promptAssembler,
@@ -99,14 +101,16 @@ class DefaultReActLoopOverflowTest {
         StepEvents stepEvents = mock(StepEvents.class);
         when(stepEvents.start(any(), any(), any(), any())).thenReturn("step");
         return new DefaultReActLoop(properties, modelGateway, mock(ToolInvoker.class), mock(RuntimeStateFacade.class),
-            promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class), historyCompactor);
+            promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class), historyCompactor,
+            mock(com.g2rain.agent.runtime.support.token.TokenMeter.class));
     }
 
-    private static PromptAssembler assembler() {
+    private static PromptAssembler assembler(PromptAssembler.Round round) {
+        when(round.budget()).thenReturn(new PromptBudget(100, 100, 50));
+        when(round.assemble()).thenReturn(mock(ChatCompletionRequest.class));
+        when(round.assemble(anyInt())).thenReturn(mock(ChatCompletionRequest.class));
         PromptAssembler promptAssembler = mock(PromptAssembler.class);
-        when(promptAssembler.measure(any())).thenReturn(new PromptBudget(100, 100, 50));
-        when(promptAssembler.assemble(any())).thenReturn(mock(ChatCompletionRequest.class));
-        when(promptAssembler.assemble(any(), anyInt())).thenReturn(mock(ChatCompletionRequest.class));
+        when(promptAssembler.prepare(any())).thenReturn(round);
         return promptAssembler;
     }
 

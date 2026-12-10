@@ -54,6 +54,6 @@ class ReactProjectionFactoryPriorTest {
             null, null, null, null, null, null, null, null, false, List.of());
 
         assertThat(factory.blocks(request).stream().map(ReactProjection.TaggedBlock::tag))
-            .doesNotContain("prior");
+            .doesNotContain(ReactProjection.BlockTag.PRIOR);
     }
 }

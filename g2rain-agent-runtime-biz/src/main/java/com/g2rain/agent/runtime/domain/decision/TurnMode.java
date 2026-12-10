@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.domain.decision;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 
@@ -11,7 +12,9 @@ import java.util.Locale;
  * Turn（本轮）意图模式：当前请求如何处理任务。
  *
  * <p>入口决策把自然语言请求收敛为有限分支；每个分支再由编排决定是否继续现有任务、
- * 创建新任务或只生成回复。枚举值不携带任务数据，也不应使用 ordinal 参与持久化。</p>
+ * 创建新任务或只生成回复。每个模式持有对应的用户可见文案。是否续跑、新建任务、
+ * 带入前情、沿用或新建计划、放弃上一脉络，由本枚举的方法表示。
+ * 枚举值不携带任务数据，也不应使用 ordinal 参与持久化。</p>
  *
  * @author alpha
  * @since 2026/8/21
@@ -25,7 +28,7 @@ public enum TurnMode {
      * 例：用户提出与之前无关的全新目标。
      * </p>
      */
-    START_FRESH,
+    START_FRESH(RuntimeMessage.MODE_START_FRESH),
 
     /**
      * 继续当前 Task（执行过程中的推进 / 挂起恢复）。
@@ -34,7 +37,7 @@ public enum TurnMode {
      * 例：用户确认审批后，接着跑焦点节点。
      * </p>
      */
-    CONTINUE_TASK,
+    CONTINUE_TASK(RuntimeMessage.MODE_CONTINUE_TASK),
 
     /**
      * 带任务前情开局（上一 Task 结束后，相关新目标再开）。
@@ -44,7 +47,7 @@ public enum TurnMode {
      * 例：上一单查完订单后，用户接着问退款进度。
      * </p>
      */
-    START_WITH_CONTEXT,
+    START_WITH_CONTEXT(RuntimeMessage.MODE_START_WITH_CONTEXT),
 
     /**
      * 替换当前 Task（执行中途改目标，同 Agent）。
@@ -53,7 +56,7 @@ public enum TurnMode {
      * 例：用户明确改口，不再做当前这件事。
      * </p>
      */
-    REPLACE_TASK,
+    REPLACE_TASK(RuntimeMessage.MODE_REPLACE_TASK),
 
     /**
      * 切换 Agent（执行中途换人后重开）。
@@ -62,7 +65,7 @@ public enum TurnMode {
      * 与 {@link #REPLACE_TASK} 同属「弃旧开新」，差别在是否换人。
      * </p>
      */
-    SWITCH_AGENT,
+    SWITCH_AGENT(RuntimeMessage.MODE_SWITCH_AGENT),
 
     /**
      * 取消当前任务后本轮不再开新（结构化 CANCEL 按钮之外，模型也可给出）。
@@ -70,7 +73,7 @@ public enum TurnMode {
      * 放弃当前 Task 脉络，不新建、不构图。
      * </p>
      */
-    CANCEL_TASK,
+    CANCEL_TASK(RuntimeMessage.MODE_CANCEL_TASK),
 
     /**
      * 仅回复（任意处理步骤都可能出现：本轮不推进 Task）。
@@ -79,7 +82,7 @@ public enum TurnMode {
      * 例：闲聊或无需执行技能的简短问答。
      * </p>
      */
-    REPLY_ONLY,
+    REPLY_ONLY(RuntimeMessage.MODE_REPLY_ONLY),
 
     /**
      * 待用户确认（意图模型不输出此值）。
@@ -88,7 +91,30 @@ public enum TurnMode {
      * 本轮不推进任务，只向用户确认是否继续执行。
      * </p>
      */
-    UNCERTAIN;
+    UNCERTAIN(RuntimeMessage.MODE_UNCERTAIN);
+
+    /**
+     * 本模式展示给用户的文案。
+     */
+    private final RuntimeMessage message;
+
+    /**
+     * 绑定本模式对应的用户可见文案。
+     *
+     * @param message 与本模式一一对应的文案
+     */
+    TurnMode(RuntimeMessage message) {
+        this.message = message;
+    }
+
+    /**
+     * 本模式展示给用户的文案。
+     *
+     * @return 对应的 {@link RuntimeMessage}
+     */
+    public RuntimeMessage message() {
+        return message;
+    }
 
     /**
      * 判断本轮是否不推进任务图。
@@ -109,6 +135,64 @@ public enum TurnMode {
      */
     public boolean selectsAgent() {
         return this == START_FRESH || this == START_WITH_CONTEXT || this == SWITCH_AGENT;
+    }
+
+    /**
+     * 判断本轮是否在已有 Task 上继续跑。
+     *
+     * @return {@code CONTINUE_TASK} 为 true
+     */
+    public boolean shouldContinue() {
+        return this == CONTINUE_TASK;
+    }
+
+    /**
+     * 判断本轮是否新建 Task。
+     *
+     * @return {@code START_FRESH}、{@code START_WITH_CONTEXT}、{@code REPLACE_TASK}、{@code SWITCH_AGENT} 为 true
+     */
+    public boolean createTask() {
+        return this == START_FRESH || this == START_WITH_CONTEXT || this == REPLACE_TASK || this == SWITCH_AGENT;
+    }
+
+    /**
+     * 判断规划时是否带入最近任务。
+     *
+     * <p>节点层始终装入任务前情，不受此影响。</p>
+     *
+     * @return {@code START_WITH_CONTEXT} 为 true
+     */
+    public boolean useContinuity() {
+        return this == START_WITH_CONTEXT;
+    }
+
+    /**
+     * 判断是否沿用已有执行计划。
+     *
+     * @return {@code CONTINUE_TASK} 为 true
+     */
+    public boolean loadExistingPlan() {
+        return this == CONTINUE_TASK;
+    }
+
+    /**
+     * 判断是否重新规划并构图。
+     *
+     * @return {@code START_FRESH}、{@code START_WITH_CONTEXT}、{@code REPLACE_TASK}、{@code SWITCH_AGENT} 为 true
+     */
+    public boolean createPlan() {
+        return this == START_FRESH || this == START_WITH_CONTEXT || this == REPLACE_TASK || this == SWITCH_AGENT;
+    }
+
+    /**
+     * 判断是否放弃上一任务脉络。
+     *
+     * <p>替换当前任务、切换数字员工、取消当前任务时为 true。</p>
+     *
+     * @return {@code REPLACE_TASK}、{@code SWITCH_AGENT}、{@code CANCEL_TASK} 为 true
+     */
+    public boolean abandonPrevious() {
+        return this == REPLACE_TASK || this == SWITCH_AGENT || this == CANCEL_TASK;
     }
 
     /**

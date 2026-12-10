@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.engine.flow.finalize;
 
 
+import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -13,7 +14,7 @@ import java.util.List;
  * @param nodeId    节点 ID
  * @param title     节点标题；可空
  * @param objective 节点目标；可空
- * @param status    节点状态名
+ * @param status    节点状态
  * @param target    完成目标（写工具注册名）；可空
  * @param claimed   完成目标是否由首个写调用自动记录（可能只是前置写操作）
  * @param writable  节点所用技能是否有写工具
@@ -24,7 +25,7 @@ import java.util.List;
  * @author alpha
  * @since 2026/8/21
  */
-public record GoalNodeSummary(String nodeId, @Nullable String title, @Nullable String objective, String status,
+public record GoalNodeSummary(String nodeId, @Nullable String title, @Nullable String objective, NodeStatus status,
                               @Nullable String target, boolean claimed, boolean writable, boolean delegated,
                               @Nullable String result, List<Call> evidence, List<TableBrief> tables) {
 

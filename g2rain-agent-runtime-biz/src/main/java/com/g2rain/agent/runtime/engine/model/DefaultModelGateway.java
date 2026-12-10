@@ -24,6 +24,7 @@ import com.g2rain.model.nexus.schema.ChatCompletionUsage;
 import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.schema.ChatTool;
 import com.g2rain.model.nexus.schema.ChatToolCall;
+import com.g2rain.model.nexus.support.OpenAiChatClientConverter;
 import com.g2rain.model.nexus.vo.ChatCompletionResponse;
 import com.g2rain.model.nexus.vo.EmbeddingsResponse;
 import lombok.RequiredArgsConstructor;
@@ -34,19 +35,24 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 /**
  * DefaultModelGateway（默认模型网关）：经 {@link RestClient} 把请求 POST 到模型服务。
  * <p>
  * 路径：聊天 {@code /v1/chat/completions}，向量 {@code /v1/embeddings}。
- * 出站时透传当前 Principal 请求头（如租户、TRACE_ID）；连接失败与可立即重试的类别（502、503）按配置重试，
- * 其余按类别抛出模型错误码，nexus 返回 500 不重试。耗尽后抛
+ * 出站时透传当前 Principal 请求头（如租户、TRACE_ID）；连接失败与可重试的类别（502、503）按配置次数重试，
+ * 两次尝试之间退避 {@code retryBackoffMs}，其余按类别抛出模型错误码，nexus 返回 500 不重试。耗尽后抛
  * {@link BusinessException}（{@link RuntimeErrorCode#DEPENDENCY_UNAVAILABLE}）。
  * </p>
  *
@@ -64,6 +70,36 @@ public class DefaultModelGateway implements ModelGateway {
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
+     * 步骤数据与 Trace 中的估算输入 token 字段名。
+     */
+    private static final String ESTIMATED_INPUT_TOKENS = "estimatedInputTokens";
+
+    /**
+     * usage 附加数据：调用用途。
+     */
+    private static final String KEY_USE = "use";
+
+    /**
+     * usage 附加数据：实际模型名。
+     */
+    private static final String KEY_MODEL = "model";
+
+    /**
+     * usage 附加数据：提示 token。
+     */
+    private static final String KEY_PROMPT_TOKENS = "promptTokens";
+
+    /**
+     * usage 附加数据：补全 token。
+     */
+    private static final String KEY_COMPLETION_TOKENS = "completionTokens";
+
+    /**
+     * usage 附加数据：合计 token。
+     */
+    private static final String KEY_TOTAL_TOKENS = "totalTokens";
+
+    /**
      * OpenAI 错误体的 {@code error} 对象键。
      */
     private static final String ERROR = "error";
@@ -74,19 +110,17 @@ public class DefaultModelGateway implements ModelGateway {
     private static final String TYPE = "type";
 
     /**
-     * 错误对象中的 {@code code}。
+     * Markdown 代码块中的 JSON 片段。可选语言标记，捕获块内正文。
      */
-    private static final String CODE = "code";
+    private static final Pattern JSON_BLOCK = Pattern.compile(
+        "```\\s*(?:json)?\\s*([\\s\\S]*?)```",
+        Pattern.CASE_INSENSITIVE
+    );
 
     /**
-     * 错误对象中的 {@code message}。
+     * JSON 对象/数组起止括号配对。
      */
-    private static final String MESSAGE = "message";
-
-    /**
-     * 步骤数据与 Trace 中的估算输入 token 字段名。
-     */
-    private static final String ESTIMATED_INPUT_TOKENS = "estimatedInputTokens";
+    private static final Map<Character, Character> JSON_PAIRS = Map.of('{', '}', '[', ']');
 
     /**
      * 指向模型服务的 RestClient（已配 baseUrl 等）。
@@ -122,6 +156,21 @@ public class DefaultModelGateway implements ModelGateway {
      */
     @Override
     public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request) {
+        return chat(use, model, request, null);
+    }
+
+    /**
+     * 发起聊天补全；估算输入 token 可由调用方传入，未传时现场估算。
+     *
+     * @param use                  调用用途
+     * @param model                本轮选用的模型名；可空
+     * @param request              聊天补全请求
+     * @param estimatedInputTokens 已算好的估算输入 token；可空
+     * @return 聊天补全响应
+     */
+    @Override
+    public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request,
+                                       @Nullable Integer estimatedInputTokens) {
         long start = System.nanoTime();
         // 模型步骤只显示用途与耗时，不显示模型名与 token 用量
         String stepId = stepEvents.start(StepStage.MODEL, use.message().text());
@@ -129,19 +178,46 @@ public class DefaultModelGateway implements ModelGateway {
         if (Strings.isNotBlank(model)) {
             request.setModel(model.trim());
         }
-        // 发请求前估算整个请求（消息 + 工具定义），成功后与实际用量写在同一处
-        int estimatedInputTokens = estimatedInputOf(request);
+        // 调用方已有估算值则复用，否则发请求前估算整个请求（消息 + 工具定义）
+        int estimated = Objects.nonNull(estimatedInputTokens) ? estimatedInputTokens : estimatedInputOf(request);
         try {
             // POST /v1/chat/completions
             var rsp = exchange("/v1/chat/completions", request, ChatCompletionResponse.class);
-            traceCall(use, request, rsp, elapsedMs(start), estimatedInputTokens);
+            traceCall(use, request, rsp, elapsedMs(start), estimated);
             stepEvents.recordModel(rsp.getModel());
-            stepEvents.done(stepId, null, usageOf(use, rsp, estimatedInputTokens));
+            stepEvents.done(stepId, null, usageOf(use, rsp, estimated));
             return rsp;
         } catch (RuntimeException ex) {
             traceFailure(use, request, ex, elapsedMs(start));
             stepEvents.fail(stepId, ex);
             throw ex;
+        }
+    }
+
+    /**
+     * 取结构化答复：chat → 首条 → 判空 → 抽 JSON → 反序列化。
+     *
+     * @param use     调用用途
+     * @param model   本轮选用的模型名；可空
+     * @param request 已拼好的请求
+     * @param type    目标类型
+     * @param <T>     目标类型参数
+     * @return 结构化结果；取不到为 {@code null}
+     */
+    @Override
+    public <T> @Nullable T chatObject(ModelUse use, @Nullable String model, ChatCompletionRequest request,
+                                      Class<T> type) {
+        ChatMessage assistant = OpenAiChatClientConverter.firstMessage(chat(use, model, request));
+        String content = Objects.isNull(assistant) ? null : assistant.getContent();
+        if (Strings.isBlank(content)) {
+            return null;
+        }
+
+        try {
+            return JSON.str2obj(extractObject(content), type);
+        } catch (RuntimeException _) {
+            // 抽出的片段不是目标类型的 JSON：视为取不到
+            return null;
         }
     }
 
@@ -156,17 +232,17 @@ public class DefaultModelGateway implements ModelGateway {
     private static Map<String, Object> usageOf(ModelUse use, ChatCompletionResponse response,
                                                int estimatedInputTokens) {
         Map<String, Object> extra = new LinkedHashMap<>();
-        extra.put("use", use.name());
+        extra.put(KEY_USE, use.name());
         if (Strings.isNotBlank(response.getModel())) {
-            extra.put("model", response.getModel());
+            extra.put(KEY_MODEL, response.getModel());
         }
         // 估算值与实际用量放在同一条步骤数据里
         extra.put(ESTIMATED_INPUT_TOKENS, estimatedInputTokens);
         ChatCompletionUsage usage = response.getUsage();
         if (Objects.nonNull(usage)) {
-            Optional.ofNullable(usage.getPromptTokens()).ifPresent(v -> extra.put("promptTokens", v));
-            Optional.ofNullable(usage.getCompletionTokens()).ifPresent(v -> extra.put("completionTokens", v));
-            Optional.ofNullable(usage.getTotalTokens()).ifPresent(v -> extra.put("totalTokens", v));
+            Optional.ofNullable(usage.getPromptTokens()).ifPresent(v -> extra.put(KEY_PROMPT_TOKENS, v));
+            Optional.ofNullable(usage.getCompletionTokens()).ifPresent(v -> extra.put(KEY_COMPLETION_TOKENS, v));
+            Optional.ofNullable(usage.getTotalTokens()).ifPresent(v -> extra.put(KEY_TOTAL_TOKENS, v));
         }
         return extra;
     }
@@ -208,8 +284,8 @@ public class DefaultModelGateway implements ModelGateway {
      * 带重试的 JSON POST，解析响应体；Principal 头由 modelRestClient 上的拦截器透传。
      * <p>
      * 总尝试次数 = 1 + max(0, maxRetries)。
-     * 连接失败与可立即重试的类别（502、503）进入下一次；其余按类别抛出模型错误码，nexus 返回 500 不重试；
-     * 全部失败后以最后一次访问错误为 cause 抛依赖不可用。
+     * 连接失败与可重试的类别（502、503）按 {@code retryBackoffMs} 退避后进入下一次；其余按类别抛出模型错误码，
+     * nexus 返回 500 不重试；全部失败后以最后一次访问错误为 cause 抛依赖不可用。
      * </p>
      *
      * @param path         相对路径，如 {@code /v1/chat/completions}
@@ -242,25 +318,31 @@ public class DefaultModelGateway implements ModelGateway {
                 }
                 return response;
             } catch (ResourceAccessException ex) {
-                // 网络/连接类失败：记下，后续重试
+                // 网络/连接类失败：记下，退避后重试
                 lastAccessError = ex;
                 log.warn(
                     "Model Nexus {} access failed, will retry ({}/{}): {}",
                     path, i + 1, j - 1, ex.getMessage()
                 );
+                backoff(cfg, i, j);
             } catch (RestClientResponseException ex) {
-                // 可立即重试的类别（502、503）进入下一次；其余按类别抛出，500 不重试
-                ErrorKind kind = OpenAiErrorBody.kindOf(ex.getStatusCode().value(), errorType(ex));
+                OpenAiErrorBody.Detail detail = upstreamDetail(ex);
+                String type = Objects.isNull(detail) ? null : detail.type().value();
+                ErrorKind kind = OpenAiErrorBody.kindOf(ex.getStatusCode().value(), type);
                 if (kind.retryable()) {
                     lastAccessError = ex;
                     log.warn(
                         "Model Nexus {} 5xx, will retry ({}/{}): {}",
                         path, i + 1, j - 1, ex.getMessage()
                     );
+                    backoff(cfg, i, j);
                     continue;
                 }
 
-                throw new BusinessException(modelErrorOf(kind, errorCode(ex)), ex, upstreamMessage(ex));
+                String code = Objects.isNull(detail) ? null : detail.code();
+                String message = Objects.nonNull(detail) && Strings.isNotBlank(detail.message())
+                    ? detail.message() : ex.getStatusText();
+                throw new BusinessException(modelErrorOf(kind, code), ex, message);
             }
         }
 
@@ -307,61 +389,124 @@ public class DefaultModelGateway implements ModelGateway {
                 }
                 yield RuntimeErrorCode.DEPENDENCY_UNAVAILABLE;
             }
-            // 可立即重试，调用方已处理；写在这里只为 switch 覆盖全部类别
+            // 调用方已按退避重试；写在这里只为 switch 覆盖全部类别
             case UPSTREAM_FAILED, UNAVAILABLE -> RuntimeErrorCode.DEPENDENCY_UNAVAILABLE;
         };
     }
 
     /**
-     * 错误对象中的 {@code type}；没有时为空。
+     * 解析上游 OpenAI 风格错误体一次；格式不符返回 {@code null}。
      *
      * @param ex 模型服务的错误响应
-     * @return type；可空
+     * @return 错误详情；可空
      */
-    private static @Nullable String errorType(RestClientResponseException ex) {
-        Object type = upstreamError(ex).get(TYPE);
-        return Objects.isNull(type) ? null : type.toString();
-    }
-
-    /**
-     * 错误对象中的 {@code code}；没有时为空。
-     *
-     * @param ex 模型服务的错误响应
-     * @return code；可空
-     */
-    private static @Nullable String errorCode(RestClientResponseException ex) {
-        Object code = upstreamError(ex).get(CODE);
-        return Objects.isNull(code) ? null : code.toString();
-    }
-
-    /**
-     * 上游错误原文；没有时用 HTTP 状态描述。
-     *
-     * @param ex 模型服务的错误响应
-     * @return 错误原文
-     */
-    private static String upstreamMessage(RestClientResponseException ex) {
-        Object message = upstreamError(ex).get(MESSAGE);
-        return Objects.nonNull(message) ? message.toString() : ex.getStatusText();
-    }
-
-    /**
-     * 解析 OpenAI 风格错误体的 {@code error} 对象；格式不符返回空 Map。
-     *
-     * @param ex 模型服务的错误响应
-     * @return error 对象
-     */
-    private static Map<?, ?> upstreamError(RestClientResponseException ex) {
+    private static OpenAiErrorBody.@Nullable Detail upstreamDetail(RestClientResponseException ex) {
         try {
-            Map<?, ?> body = JSON.str2map(ex.getResponseBodyAsString());
-            // 响应体空白或非对象时 str2map 为空，按无上游 error 对象处理
-            if (Objects.isNull(body)) {
-                return Map.of();
+            JsonNode root = JSON.str2node(ex.getResponseBodyAsString());
+            if (Objects.isNull(root) || !(root.get(ERROR) instanceof ObjectNode error)) {
+                return null;
             }
-            return body.get(ERROR) instanceof Map<?, ?> error ? error : Map.of();
+            // 协议外的 type 进不了枚举，整段反序列化会失败；换成 server_error 后再解析一次，code 与 message 仍取原文
+            if (Objects.isNull(knownType(text(error.get(TYPE))))) {
+                error.put(TYPE, OpenAiErrorBody.Type.SERVER.value());
+            }
+            OpenAiErrorBody body = JSON.convert(root, OpenAiErrorBody.class);
+            return Objects.isNull(body) ? null : body.error();
         } catch (RuntimeException _) {
-            return Map.of();
+            return null;
         }
+    }
+
+    /**
+     * 读错误字段的文本。JSON null 或空白视为没有。
+     *
+     * @param node 字段节点；可空
+     * @return 文本；没有时为 {@code null}
+     */
+    private static @Nullable String text(@Nullable JsonNode node) {
+        if (!JSON.hasValue(node)) {
+            return null;
+        }
+        String value = JSON.asString(node);
+        return Strings.isBlank(value) ? null : value;
+    }
+
+    /**
+     * 按协议字符串匹配 {@link OpenAiErrorBody.Type}。
+     *
+     * @param type OpenAI {@code type}；可空
+     * @return 对应枚举；不在枚举里为 {@code null}
+     */
+    private static OpenAiErrorBody.@Nullable Type knownType(@Nullable String type) {
+        if (Objects.isNull(type)) {
+            return null;
+        }
+        for (OpenAiErrorBody.Type value : OpenAiErrorBody.Type.values()) {
+            if (value.value().equals(type)) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 可重试失败后按配置退避；最后一次尝试不再等待。
+     *
+     * @param cfg     模型配置
+     * @param attempt 从 0 起的当前尝试下标
+     * @param total   总尝试次数
+     */
+    private static void backoff(RuntimeProperties.Model cfg, int attempt, int total) {
+        if (attempt + 1 >= total || cfg.getRetryBackoffMs() <= 0) {
+            return;
+        }
+
+        try {
+            Thread.sleep(cfg.getRetryBackoffMs());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, ex, "Model Gateway");
+        }
+    }
+
+    /**
+     * 从模型自由文本中尽量抽出一段 JSON 对象或数组字面量。
+     *
+     * @param content 可能夹杂说明文字的模型输出；{@code null} 按空串处理
+     * @return 抽出的 JSON 片段，或无法定位时的原文
+     */
+    private static String extractObject(String content) {
+        String text = Objects.toString(content, "").trim();
+        Matcher matcher = JSON_BLOCK.matcher(text);
+        if (matcher.find()) {
+            // 命中 Markdown 代码块则改扫块内正文
+            text = matcher.group(1).trim();
+        }
+
+        String scanText = text;
+        int start = IntStream.range(0, text.length())
+            .filter(i -> isJsonStart(scanText.charAt(i)))
+            .findFirst().orElse(-1);
+
+        // 找不到对象/数组起点则退回原文，不伪造 JSON
+        if (start < 0) {
+            return text;
+        }
+
+        char endChar = JSON_PAIRS.get(text.charAt(start));
+        int end = text.lastIndexOf(endChar);
+        // 结束符必须在起点之后才截闭区间，否则退回原文
+        return end > start ? text.substring(start, end + 1) : text;
+    }
+
+    /**
+     * 判断字符是否为 JSON 字面量起点（对象或数组左括号）。
+     *
+     * @param ch 待测字符
+     * @return 是 '{' 或 '[' 则为 true
+     */
+    private static boolean isJsonStart(char ch) {
+        return JSON_PAIRS.containsKey(ch);
     }
 
     /**

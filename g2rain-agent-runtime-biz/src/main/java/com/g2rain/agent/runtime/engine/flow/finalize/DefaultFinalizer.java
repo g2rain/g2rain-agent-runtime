@@ -219,7 +219,7 @@ public final class DefaultFinalizer implements Finalizer {
         }
 
         String reason = Strings.isBlank(message) ? defaultContent(TaskStatus.FAILED) : message;
-        return RuntimeMessage.REPLY_REJECTED_DONE.text("steps", String.join("；", done)) + reason;
+        return RuntimeMessage.withDoneSteps(done, reason);
     }
 
     /**

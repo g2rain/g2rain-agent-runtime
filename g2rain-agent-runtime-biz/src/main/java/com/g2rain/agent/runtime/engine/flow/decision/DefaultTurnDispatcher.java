@@ -47,11 +47,6 @@ import java.util.Optional;
 public final class DefaultTurnDispatcher implements TurnDispatcher {
 
     /**
-     * 意图分类读取的对话窗口条数。
-     */
-    private static final int DIALOGUE_LIMIT = 12;
-
-    /**
      * 日志里技能引用 {@code agentId:skillKey} 的分隔符。
      */
     private static final String SKILL_REF_SEPARATOR = ":";
@@ -111,13 +106,13 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
     private TurnDecision decideMode(TurnContext ctx, EntryResult entry) {
         if (entry.outcome() == EntryOutcome.CONTINUE) {
             traceProtocol(TurnMode.CONTINUE_TASK);
-            return TurnDecision.continueTask();
+            return new TurnDecision(TurnMode.CONTINUE_TASK, null);
         }
 
         // 入口已判定 Agent 与挂起任务不一致：跳过模型，直接换人
         if (entry.outcome() == EntryOutcome.SWITCH) {
             traceProtocol(TurnMode.SWITCH_AGENT);
-            return TurnDecision.switchAgent();
+            return new TurnDecision(TurnMode.SWITCH_AGENT, null);
         }
 
         TurnScope turn = ctx.getTurn();
@@ -206,16 +201,8 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
      * @return 尚未绑定 Agent 的决策
      */
     private static TurnDecision decisionOf(TurnMode mode) {
-        return switch (mode) {
-            case START_FRESH -> TurnDecision.startFresh();
-            case START_WITH_CONTEXT -> TurnDecision.startFollowup();
-            case CONTINUE_TASK -> TurnDecision.continueTask();
-            case REPLACE_TASK -> TurnDecision.replace();
-            case SWITCH_AGENT -> TurnDecision.switchAgent();
-            case CANCEL_TASK -> TurnDecision.cancelTask();
-            case REPLY_ONLY -> TurnDecision.empty();
-            case UNCERTAIN -> TurnDecision.uncertain();
-        };
+        // 布尔语义在模式上，这里只带模式，Agent 稍后绑定
+        return new TurnDecision(mode, null);
     }
 
     /**
@@ -282,7 +269,8 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
             continuityAgentId(turn),
             IntentRequest.ContinuitySnippet.from(latest),
             AgentSelection.of(catalog),
-            IntentRequest.DialogueWindow.from(turn.dialogue(DIALOGUE_LIMIT), turn.summary().orElse(null)),
+            IntentRequest.DialogueWindow.from(
+                turn.dialogue(runtimeProperties.getState().getDialogueIntentLimit()), turn.summary().orElse(null)),
             resolveSkillCatalog(catalog, locked),
             activeTaskOf(turn, scene == TurnScene.ACTIVE_TASK || scene == TurnScene.WRITE_PENDING, writePending),
             ctx.getRequest().getModel()

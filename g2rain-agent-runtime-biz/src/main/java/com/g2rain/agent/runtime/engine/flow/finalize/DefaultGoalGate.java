@@ -24,9 +24,7 @@ import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
-import com.g2rain.model.nexus.support.OpenAiChatClientConverter;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -161,7 +159,7 @@ public final class DefaultGoalGate implements GoalGate {
         }
 
         GoalNodeSummary node = primary.getFirst();
-        boolean done = NodeStatus.DONE.name().equals(node.status()) && Strings.isNotBlank(node.result());
+        boolean done = node.status() == NodeStatus.DONE && Strings.isNotBlank(node.result());
         boolean settled = (Objects.nonNull(node.target()) && !node.claimed()) || !node.writable();
         return done && settled ? node.result() : null;
     }
@@ -232,15 +230,15 @@ public final class DefaultGoalGate implements GoalGate {
      */
     private @Nullable GoalGateAnswer verify(GoalEvidencePack pack, int maxChars, @Nullable String model) {
         GoalGateView view = GoalGateView.from(pack, maxChars);
-        ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.GOAL_GATE, model,
-            ChatCompletionRequests.of().system(GoalGatePrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today()))
-                .user(GoalGatePrompt.USER.formatted(JSON.obj2str(view))).build()
-        ));
-        if (Objects.isNull(assistant) || Strings.isBlank(assistant.getContent())) {
-            return null;
-        }
-
-        GoalGateAnswer answer = JSON.str2obj(RuntimeUtils.extractObject(assistant.getContent()), GoalGateAnswer.class);
+        GoalGateAnswer answer = modelGateway.chatObject(
+            ModelUse.GOAL_GATE,
+            model,
+            ChatCompletionRequests.of()
+                .system(GoalGatePrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today()))
+                .user(GoalGatePrompt.USER.formatted(JSON.obj2str(view)))
+                .build(),
+            GoalGateAnswer.class
+        );
         return Objects.isNull(answer) || Strings.isBlank(answer.finalMessage()) ? null : answer;
     }
 
@@ -250,7 +248,7 @@ public final class DefaultGoalGate implements GoalGate {
      * @param achieved     用户目标是否达成；可空按达成处理
      * @param finalMessage 给用户的最终答复
      */
-    private record GoalGateAnswer(@Nullable Boolean achieved, String finalMessage) {
+    record GoalGateAnswer(@Nullable Boolean achieved, String finalMessage) {
 
     }
 
@@ -300,7 +298,7 @@ public final class DefaultGoalGate implements GoalGate {
         static NodeView from(GoalNodeSummary node, String ref, int maxChars) {
             String clipped = clip(node.result(), maxChars);
             List<GoalNodeSummary.TableBrief> tables = node.tables();
-            return new NodeView(node.title(), clip(node.objective(), maxChars), node.status(), node.target(),
+            return new NodeView(node.title(), clip(node.objective(), maxChars), node.status().name(), node.target(),
                 node.claimed(), node.writable(), node.delegated(), clipped, Objects.isNull(clipped) ? null : ref,
                 truncatedFlag(node.result(), clipped), node.evidence(), tables.isEmpty() ? null : tables);
         }

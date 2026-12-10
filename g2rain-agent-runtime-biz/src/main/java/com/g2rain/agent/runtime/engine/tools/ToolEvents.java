@@ -6,7 +6,6 @@ import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.Outcome;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
-import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.event.StepEvents;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.spec.ToolSpec;
@@ -242,16 +241,5 @@ public class ToolEvents {
         } catch (RuntimeException _) {
             return args;
         }
-    }
-
-    /**
-     * 观测的错误码编码。
-     *
-     * @param observation 工具观测
-     * @return 错误码编码；没有错误码时为 {@code null}
-     */
-    private static @Nullable String errorCodeOf(Observation observation) {
-        RuntimeErrorCode code = observation.errorCode();
-        return Objects.isNull(code) ? null : code.code();
     }
 }

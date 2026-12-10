@@ -6,15 +6,11 @@ import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.support.FailureCategory;
 import com.g2rain.agent.runtime.support.PromptClock;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.IntentPrompt;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
-import com.g2rain.common.utils.Strings;
-import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
-import com.g2rain.model.nexus.support.OpenAiChatClientConverter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -42,11 +38,6 @@ public final class DefaultIntentClassifier implements IntentClassifier {
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
-     * 日志中模型原文的最大预览长度。
-     */
-    private static final int PREVIEW_LENGTH = 200;
-
-    /**
      * 发起本轮意图分类的 chat 调用。
      */
     private final ModelGateway modelGateway;
@@ -59,7 +50,7 @@ public final class DefaultIntentClassifier implements IntentClassifier {
     /**
      * 完成一次意图分类。
      *
-     * <p>按“渲染提示词、调用模型、提取 JSON、反序列化、候选校验”的顺序处理；模型无响应、
+     * <p>按“渲染提示词、调用模型取结构化答复、候选校验”的顺序处理；模型无响应、
      * 输出无法识别或调用异常时记录原因并返回 {@code null}。</p>
      *
      * @param request 本轮分类输入
@@ -72,19 +63,17 @@ public final class DefaultIntentClassifier implements IntentClassifier {
                 request.scene().name(), JSON.obj2str(request), Objects.toString(request.userInput(), "")
             );
 
-            ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.INTENT, request.model(),
-                ChatCompletionRequests.of().system(IntentPrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today())).user(user).build()
-            ));
-
-            String content = Objects.isNull(assistant) ? null : assistant.getContent();
-            if (Strings.isBlank(content)) {
-                log.warn("[IntentClassifier] empty reply, scene={}", request.scene());
-                return null;
-            }
-
-            IntentResult parsed = JSON.str2obj(RuntimeUtils.extractObject(content), IntentResult.class);
+            IntentResult parsed = modelGateway.chatObject(
+                ModelUse.INTENT,
+                request.model(),
+                ChatCompletionRequests.of()
+                    .system(IntentPrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today()))
+                    .user(user)
+                    .build(),
+                IntentResult.class
+            );
             if (Objects.isNull(parsed) || Objects.isNull(parsed.getMode())) {
-                log.warn("[IntentClassifier] unrecognized reply, scene={}, content={}", request.scene(), RuntimeUtils.abbreviate(content, PREVIEW_LENGTH));
+                log.warn("[IntentClassifier] unrecognized reply, scene={}", request.scene());
                 return null;
             }
 

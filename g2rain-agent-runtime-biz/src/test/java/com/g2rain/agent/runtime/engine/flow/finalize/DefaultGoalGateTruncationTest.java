@@ -14,10 +14,6 @@ import com.g2rain.agent.runtime.event.StepEvents;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
-import com.g2rain.model.nexus.enums.MessageRole;
-import com.g2rain.model.nexus.schema.ChatCompletionChoice;
-import com.g2rain.model.nexus.schema.ChatMessage;
-import com.g2rain.model.nexus.vo.ChatCompletionResponse;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.JsonNode;
@@ -27,6 +23,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -76,7 +74,7 @@ class DefaultGoalGateTruncationTest {
         gate(gateway, maxChars).present(context(result), null, true);
 
         ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
-        verify(gateway).chat(any(), any(), captor.capture());
+        verify(gateway).chatObject(any(), any(), captor.capture(), any());
         String user = captor.getValue().getMessages().get(1).getContent();
         int from = user.indexOf("【输入数据】") + "【输入数据】".length();
         int to = user.indexOf("【输出】");
@@ -85,7 +83,8 @@ class DefaultGoalGateTruncationTest {
 
     private static ModelGateway gateway(String finalMessage) {
         ModelGateway gateway = mock(ModelGateway.class);
-        when(gateway.chat(any(), any(), any())).thenReturn(gateResponse(finalMessage));
+        doReturn(new DefaultGoalGate.GoalGateAnswer(true, finalMessage))
+            .when(gateway).chatObject(any(), any(), any(), eq(DefaultGoalGate.GoalGateAnswer.class));
         return gateway;
     }
 
@@ -122,16 +121,5 @@ class DefaultGoalGateTruncationTest {
         node.setStatus(NodeStatus.DONE);
         node.setResult(result);
         return node;
-    }
-
-    private static ChatCompletionResponse gateResponse(String finalMessage) {
-        ChatMessage message = new ChatMessage();
-        message.setRole(MessageRole.ASSISTANT);
-        message.setContent("{\"achieved\":true,\"finalMessage\":\"" + finalMessage + "\"}");
-        ChatCompletionChoice choice = new ChatCompletionChoice();
-        choice.setMessage(message);
-        ChatCompletionResponse response = new ChatCompletionResponse();
-        response.setChoices(List.of(choice));
-        return response;
     }
 }

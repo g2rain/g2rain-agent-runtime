@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.engine.state.repo;
 
+import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.converter.TaskCheckpointConverter;
 import com.g2rain.agent.runtime.converter.TaskInstanceConverter;
 import com.g2rain.agent.runtime.domain.state.Sourced;
@@ -72,11 +73,6 @@ public class TaskRepository {
     private static final int TASK_FINAL_MESSAGE_MAX = 2000;
 
     /**
-     * {@code task_instance.goal_summary} 上限。
-     */
-    private static final int TASK_GOAL_SUMMARY_MAX = 2000;
-
-    /**
      * 任务实例表服务。
      */
     private final TaskInstanceService taskInstanceService;
@@ -90,6 +86,11 @@ public class TaskRepository {
      * 挂起恢复审计表服务。
      */
     private final TaskResumeRecordService taskResumeRecordService;
+
+    /**
+     * 目标摘要等写入上限。
+     */
+    private final RuntimeProperties runtimeProperties;
 
     /**
      * 从库读任务元数据：{@code task_instance} → {@link TaskMetadata}。
@@ -387,12 +388,13 @@ public class TaskRepository {
      * @param stateVersion 栅栏版本
      * @param record       结束记录；可空
      */
-    private static void fillTaskRow(TaskInstanceDto dto, TaskMetadata metadata, Map<String, Sourced<?>> shared,
-                                    @Nullable Prior prior, long stateVersion, @Nullable TaskRecord record) {
+    private void fillTaskRow(TaskInstanceDto dto, TaskMetadata metadata, Map<String, Sourced<?>> shared,
+                             @Nullable Prior prior, long stateVersion, @Nullable TaskRecord record) {
         dto.setConversationId(metadata.getConversationId());
         dto.setTaskId(metadata.getTaskId());
         dto.setAgentId(metadata.getAgentId());
-        dto.setGoalSummary(RuntimeUtils.clip(metadata.getGoalSummary(), TASK_GOAL_SUMMARY_MAX));
+        dto.setGoalSummary(RuntimeUtils.clip(metadata.getGoalSummary(),
+            runtimeProperties.getState().getGoalSummaryMax()));
         dto.setRequest(metadata.getRequest());
         dto.setStatus(Objects.requireNonNull(metadata.getStatus()).name());
         dto.setCurrentNodeId(metadata.getCurrentNodeId());

@@ -43,11 +43,6 @@ import java.util.stream.Collectors;
 public final class ProviderNodes {
 
     /**
-     * 补前置节点的最大扫描轮数；只有前置关系配成环才会用完。
-     */
-    private static final int MAX_EXPAND_ROUNDS = 8;
-
-    /**
      * 禁止实例化：只提供静态补节点方法。
      */
     private ProviderNodes() {
@@ -55,15 +50,16 @@ public final class ProviderNodes {
     }
 
     /**
-     * 为缺失且声明了 provider 的 input 插入前置节点，最多扫描 {@link #MAX_EXPAND_ROUNDS} 轮以防环。
+     * 为缺失且声明了 provider 的 input 插入前置节点，最多扫描 {@code maxExpandRounds} 轮以防环。
      *
      * <p>轮数用完仍有新增节点时不拦截（配置问题），记 WARN 并列出最后一轮补入的技能，便于排查。</p>
      *
-     * @param graph  正在物化的任务图，会被就地改节点与边
-     * @param skills 本轮技能表，按 skillKey 查找 provider
-     * @param turn   当前会话，用于判断 shared/session 是否已绑定
+     * @param graph           正在物化的任务图，会被就地改节点与边
+     * @param skills          本轮技能表，按 skillKey 查找 provider
+     * @param turn            当前会话，用于判断 shared/session 是否已绑定
+     * @param maxExpandRounds 最大扫描轮数
      */
-    public static void expand(TaskGraph graph, Map<String, Skill> skills, TurnScope turn) {
+    public static void expand(TaskGraph graph, Map<String, Skill> skills, TurnScope turn, int maxExpandRounds) {
         boolean changed;
         int rounds = 0;
         int roundStart;
@@ -83,12 +79,12 @@ public final class ProviderNodes {
                     }
                 }
             }
-        } while (changed && ++rounds < MAX_EXPAND_ROUNDS);
+        } while (changed && ++rounds < maxExpandRounds);
 
         if (changed) {
             // 最后一轮补入的前置节点技能：多为互为前置的技能
             Trace.at(TraceStage.PLAN, "provider_expand_exhausted")
-                .kv("rounds", MAX_EXPAND_ROUNDS)
+                .kv("rounds", maxExpandRounds)
                 .kv("lastInserted", graph.getNodes().subList(roundStart, graph.getNodes().size()).stream()
                     .map(TaskNode::getSkillKey)
                     .toList())
@@ -204,7 +200,7 @@ public final class ProviderNodes {
         String display = Objects.nonNull(providerSkill) ? providerSkill.title() : null;
         provider.setTitle(Objects.nonNull(display)
             ? RuntimeMessage.STEP_TITLE_PREPARE.text("name", display)
-            : RuntimeMessage.STEP_TITLE_PREPARE.text("name", "所需信息"));
+            : RuntimeMessage.STEP_TITLE_PREPARE_INFO.text());
         provider.setObjective(provider.getTitle());
         provider.setStatus(NodeStatus.READY);
         provider.setProviderInserted(true);

@@ -228,12 +228,12 @@ public class DefaultTurnPipeline implements TurnPipeline {
      * @return 步骤说明
      */
     private static String routeDetail(TurnDecision decision) {
-        String mode = RuntimeMessage.valueOf("MODE_" + decision.mode().name()).text();
+        String mode = decision.mode().message().text();
         AgentSelection agent = decision.agent();
         if (Objects.isNull(agent) || Strings.isBlank(agent.getAgentName())) {
             return mode;
         }
-        return mode + "，" + RuntimeMessage.STEP_ROUTE_AGENT.text("agent", agent.getAgentName());
+        return RuntimeMessage.STEP_ROUTE_DETAIL.text("mode", mode, "agent", agent.getAgentName());
     }
 
     /**

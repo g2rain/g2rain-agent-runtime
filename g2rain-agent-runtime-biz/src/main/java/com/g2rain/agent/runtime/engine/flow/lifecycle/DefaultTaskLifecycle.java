@@ -41,12 +41,7 @@ import java.util.Optional;
 public final class DefaultTaskLifecycle implements TaskLifecycle {
 
     /**
-     * {@code task_instance.goal_summary} 列宽。
-     */
-    private static final int GOAL_SUMMARY_MAX = 2000;
-
-    /**
-     * 截取 Prior 时使用的任务条数与实体个数上限。
+     * 截取 Prior 时使用的任务条数、实体个数与目标摘要上限。
      */
     private final RuntimeProperties runtimeProperties;
 
@@ -58,14 +53,14 @@ public final class DefaultTaskLifecycle implements TaskLifecycle {
     @Override
     public void prepare(TurnContext ctx) {
         TurnDecision decision = Objects.requireNonNull(ctx.getDecision());
-        if (decision.shouldContinue() && ctx.getTurn().task().isEmpty()) {
+        if (decision.mode().shouldContinue() && ctx.getTurn().task().isEmpty()) {
             Trace.at(TraceStage.TASK, "missing").kv("mode", decision.mode()).error();
             ctx.setFailed(true);
             ctx.setResult(TurnResult.failed(RuntimeMessage.TASK_GONE.text()));
             return;
         }
 
-        if (decision.abandonPrevious()) {
+        if (decision.mode().abandonPrevious()) {
             ctx.getTurn().task().ifPresent(task -> {
                 Trace.at(TraceStage.TASK, "abandoned").kv("taskId", task.getTaskId()).kv("mode", decision.mode()).info();
                 // 先消费挂起再关任务，避免留下未清断点
@@ -76,7 +71,7 @@ public final class DefaultTaskLifecycle implements TaskLifecycle {
             });
         }
 
-        if (decision.createTask()) {
+        if (decision.mode().createTask()) {
             openTask(ctx);
         }
     }
@@ -114,7 +109,8 @@ public final class DefaultTaskLifecycle implements TaskLifecycle {
 
         // 回落为用户原文时可能超过列宽，截到 goal_summary 上限
         if (Strings.isNotBlank(goalSummary)) {
-            metadata.setGoalSummary(RuntimeUtils.clip(goalSummary.trim(), GOAL_SUMMARY_MAX));
+            metadata.setGoalSummary(RuntimeUtils.clip(goalSummary.trim(),
+                runtimeProperties.getState().getGoalSummaryMax()));
         }
         metadata.setRequest(Strings.blankToNull(Strings.trim(ctx.getRequest().getUserInput())));
         metadata.setSkillRevisionId(ctx.getRequest().getSkillRevisionId());

@@ -24,10 +24,10 @@ class DataBlockTest {
     /** 数组删最早一条后 token 下降，并记下证据 id；只剩一条时不再删。 */
     @Test
     void array_trimsOldestByTokens() {
-        DataBlock block = new DataBlock("evidence_digest", List.of(
+        DataBlock block = new DataBlock(ReactProjection.BlockTag.EVIDENCE_DIGEST, List.of(
             Map.of("evidenceId", "e1", "v", "a".repeat(80)),
             Map.of("evidenceId", "e2", "v", "b".repeat(80))
-        ), 8, false, tokenMeter);
+        ), 8, tokenMeter);
         int before = block.tokens();
 
         assertThat(block.trimOldest()).isTrue();
@@ -41,7 +41,8 @@ class DataBlockTest {
     /** 前情块只改说明，不列证据 id。 */
     @Test
     void prior_noteWithoutRefs() {
-        DataBlock block = new DataBlock("prior", Map.of("tasks", List.of("old", "new")), 8, true, tokenMeter);
+        DataBlock block = new DataBlock(ReactProjection.BlockTag.PRIOR, Map.of("tasks", List.of("old", "new")), 8,
+            tokenMeter);
 
         assertThat(block.trimOldest()).isTrue();
 
@@ -49,18 +50,18 @@ class DataBlockTest {
         assertThat(text).contains(ModelHint.PRIOR_OMITTED.text()).doesNotContain("omittedRefs");
     }
 
-    /** 对象按字段顺序裁第一个还能删的数组。 */
+    /** 对象按标签声明的字段顺序裁，不按 JSON 里字段的出现顺序。 */
     @Test
-    void object_trimsFirstArrayField() {
+    void object_trimsDeclaredField() {
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("first", List.of("a", "b"));
-        payload.put("second", List.of("c", "d"));
-        DataBlock block = new DataBlock("shared", payload, 8, false, tokenMeter);
+        payload.put("session", List.of("c", "d"));
+        payload.put("task", List.of("a", "b"));
+        DataBlock block = new DataBlock(ReactProjection.BlockTag.SHARED, payload, 8, tokenMeter);
 
         assertThat(block.trimOldest()).isTrue();
 
         String text = block.render();
-        assertThat(text).contains("\"first\":[\"b\"]").contains("\"second\":[\"c\",\"d\"]");
+        assertThat(text).contains("\"task\":[\"b\"]").contains("\"session\":[\"c\",\"d\"]");
     }
 
     private static TokenMeter meter() {

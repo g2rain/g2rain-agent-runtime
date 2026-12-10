@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.flow.plan;
 
 
 import lombok.extern.slf4j.Slf4j;
+import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.ExecutionMode;
@@ -63,6 +64,11 @@ public class DefaultPlanner implements Planner {
     private final StepEvents stepEvents;
 
     /**
+     * 规划相关上限（补前置节点轮数等）。
+     */
+    private final RuntimeProperties runtimeProperties;
+
+    /**
      * 规划本轮任务图并经 Facade 写入当前 Task。
      *
      * <ol>
@@ -90,13 +96,13 @@ public class DefaultPlanner implements Planner {
         }
 
         // 续跑沿用热态已有图，不再出新计划
-        if (decision.loadExistingPlan()) {
+        if (decision.mode().loadExistingPlan()) {
             Trace.at(TraceStage.PLAN, "skipped").kv("reason", SkipReason.LOAD_EXISTING).info();
             return;
         }
 
         // 仅回复等模式明确不建图
-        if (!decision.createPlan()) {
+        if (!decision.mode().createPlan()) {
             Trace.at(TraceStage.PLAN, "skipped").kv("reason", SkipReason.NO_PLAN).kv("mode", decision.mode()).info();
             return;
         }
@@ -179,7 +185,7 @@ public class DefaultPlanner implements Planner {
         // ⑩ 落图、补 provider 前置、focus；空 goal 才补
         TaskGraph graph = PlanGraphs.materialize(steps);
         try {
-            ProviderNodes.expand(graph, skillByKey, turn);
+            ProviderNodes.expand(graph, skillByKey, turn, runtimeProperties.getPlan().getMaxExpandRounds());
             applyDefaultTargets(graph, skillByKey);
         } catch (BusinessException ex) {
             log.error("failed to plan", ex);
@@ -241,7 +247,12 @@ public class DefaultPlanner implements Planner {
             .map(node -> Strings.defaultIfBlank(node.getTitle(), node.getSkillKey()))
             .toList();
         String count = RuntimeMessage.STEP_PLAN_DONE.text("count", String.valueOf(titles.size()));
-        return titles.isEmpty() ? count : count + "：" + String.join(" → ", titles);
+        return titles.isEmpty()
+            ? count
+            : RuntimeMessage.STEP_PLAN_DETAIL.text(
+                "summary", count,
+                "titles", String.join(RuntimeMessage.JOIN_ARROW.text(), titles)
+            );
     }
 
     /**

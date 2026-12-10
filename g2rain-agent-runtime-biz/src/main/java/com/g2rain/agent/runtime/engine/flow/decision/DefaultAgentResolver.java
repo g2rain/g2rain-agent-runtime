@@ -75,7 +75,7 @@ public final class DefaultAgentResolver implements AgentResolver {
         }
 
         // 续跑且无显式 id：锁任务已绑定的 Agent，避免中途换人
-        if (decision.shouldContinue()) {
+        if (decision.mode().shouldContinue()) {
             TaskMetadata task = ctx.getTurn().task().orElse(null);
             AgentSelection fromTask = resolveTaskAgent(task);
             if (Objects.isNull(fromTask)) {
@@ -119,12 +119,10 @@ public final class DefaultAgentResolver implements AgentResolver {
         List<AgentSelection> active = agentCatalog.listActive();
         if (active.size() == 1) {
             AgentSelection sole = active.getFirst();
+            // listActive 已是启用画像，唯一启用时直接绑定，不再按 id 重查
             if (Objects.nonNull(sole.getAgentId())) {
-                AgentSelection selection = agentCatalog.findActiveById(sole.getAgentId());
-                if (Objects.nonNull(selection)) {
-                    bind(ctx, decision, selection, Source.SOLE);
-                    return;
-                }
+                bind(ctx, decision, sole, Source.SOLE);
+                return;
             }
         }
 
@@ -191,7 +189,7 @@ public final class DefaultAgentResolver implements AgentResolver {
         String taskId = ctx.getTurn().task().map(TaskMetadata::getTaskId).orElse(null);
         TurnResult result = TurnResult.of(ctx.getRequest().getConversationId(), taskId, status, message.text());
         ctx.setResult(result);
-        ctx.setDecision(TurnDecision.empty());
+        ctx.setDecision(new TurnDecision(TurnMode.REPLY_ONLY, null));
         TraceEvent event = Trace.at(TraceStage.DECISION, "agent_unbound").kv("reason", message).kv("agentId", agentId);
         // 指定或选中的员工不可用是失败；没有合适的员工只是本轮无人承接
         if (status == TurnStatus.FAILED) {

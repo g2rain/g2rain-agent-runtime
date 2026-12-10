@@ -158,6 +158,8 @@ public enum ModelHint {
     PHASE_TARGET_PENDING("model.phase.target_pending", "完成目标 {tool} 尚未成功调用"),
     PHASE_TARGET_DONE("model.phase.target_done", "完成目标 {tool} 已成功调用"),
     PHASE_WRITE_DONE("model.phase.write_done", "已完成写操作 {tool}；用户诉求如还有未完成的写操作就继续，否则调用 builtin_node_finish"),
+    PHASE_JOIN("model.phase.join", "{left}；{right}"),
+    JOIN_ENUMERATION_COMMA("model.join.enumeration_comma", "、"),
     TOOL_TIMED_OUT("model.tool.timed_out", "工具调用超时"),
     TOOL_UNREACHABLE("model.tool.unreachable", "工具服务连接失败"),
     TOOL_IO_BROKEN("model.tool.io_broken", "工具调用时通信中断"),

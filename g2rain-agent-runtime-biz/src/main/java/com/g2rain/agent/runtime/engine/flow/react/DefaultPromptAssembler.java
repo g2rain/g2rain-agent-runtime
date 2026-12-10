@@ -2,7 +2,6 @@ package com.g2rain.agent.runtime.engine.flow.react;
 
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
-import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
@@ -89,6 +88,17 @@ public class DefaultPromptAssembler implements PromptAssembler {
     private final TokenMeter tokenMeter;
 
     /**
+     * 投影与计预算一次，本轮 budget / exhausted / assemble 共用结果。
+     *
+     * @param request 组装入参
+     * @return 本轮准备句柄
+     */
+    @Override
+    public Round prepare(PromptAssembleRequest request) {
+        return new PreparedRound(request, compute(request));
+    }
+
+    /**
      * 组装本轮模型请求：先算固定部分和预算，再按数据块预算裁剪，输出不超过预算。
      *
      * @param request 组装入参
@@ -96,8 +106,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
      */
     @Override
     public ChatCompletionRequest assemble(PromptAssembleRequest request) {
-        Prepared prepared = prepare(request, true);
-        return finish(request, prepared, prepared.budget().data());
+        return prepare(request).assemble();
     }
 
     /**
@@ -109,33 +118,38 @@ public class DefaultPromptAssembler implements PromptAssembler {
      */
     @Override
     public ChatCompletionRequest assemble(PromptAssembleRequest request, int dataBudget) {
-        return finish(request, prepare(request, true), dataBudget);
+        return prepare(request).assemble(dataBudget);
     }
 
     /**
-     * {@inheritDoc}
+     * 按当前固定部分计算三份 token 预算。历史不计入固定部分。
+     *
+     * @param request 组装入参
+     * @return 数据块 / 历史 / 输出预算
      */
     @Override
     public PromptBudget measure(PromptAssembleRequest request) {
-        return prepare(request, false).budget();
+        return prepare(request).budget();
     }
 
     /**
-     * {@inheritDoc}
+     * 固定部分是否已经占满窗口（rest ≤ 0）。
+     *
+     * @param request 组装入参
+     * @return 占满时为 {@code true}
      */
     @Override
     public boolean exhausted(PromptAssembleRequest request) {
-        return prepare(request, false).rest() <= 0;
+        return prepare(request).exhausted();
     }
 
     /**
-     * 投影一次，计固定部分，算出预算。需要记轨迹时，固定部分占满窗口就写 {@code budget_exhausted}。
+     * 投影一次，计固定部分，算出预算。不记轨迹。
      *
-     * @param request        组装入参
-     * @param traceExhausted 占满窗口时是否记轨迹
+     * @param request 组装入参
      * @return 系统提示、投影块、工具定义和预算
      */
-    private Prepared prepare(PromptAssembleRequest request, boolean traceExhausted) {
+    private Prepared compute(PromptAssembleRequest request) {
         String system = ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today());
         List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
         List<ChatTool> tools = toChatTools(request.toolCallbacks());
@@ -144,13 +158,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
         RuntimeProperties.BudgetRatio ratio = runtimeProperties.getReact().getBudgetRatio();
         PromptBudget budget = PromptBudget.of(fixed, capacity, ratio);
         int rest = PromptBudget.rest(fixed, capacity, ratio);
-        if (traceExhausted && rest <= 0) {
-            Trace.at(TraceStage.REACT, EVENT_BUDGET_EXHAUSTED)
-                .kv(FIXED, fixed)
-                .kv(WINDOW, runtimeProperties.getCapacity().getContextWindowTokens())
-                .warn();
-        }
-        return new Prepared(system, blocks, tools, budget, rest);
+        return new Prepared(system, blocks, tools, budget, rest, fixed);
     }
 
     /**
@@ -165,7 +173,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
         StringBuilder text = new StringBuilder(system);
         for (ReactProjection.TaggedBlock block : blocks) {
             if (!block.budgeted()) {
-                text.append(render(block));
+                text.append(DataBlock.render(block.tag(), block.payload()));
             }
         }
         text.append(JSON.obj2str(tools));
@@ -183,7 +191,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
     private ChatCompletionRequest finish(PromptAssembleRequest request, Prepared prepared, int dataBudget) {
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(ChatMessages.system(prepared.system()));
-        String user = projectUser(request, prepared.blocks(), dataBudget);
+        String user = projectUser(prepared.blocks(), dataBudget);
         messages.add(ChatMessages.user(user));
 
         if (Collections.isNotEmpty(request.historyMessages())) {
@@ -201,18 +209,17 @@ public class DefaultPromptAssembler implements PromptAssembler {
     }
 
     /**
-     * 将投影 record 序列化为带标签 JSON；数据块合计超出 token 预算时逐条省略最早的条目，委派结果送达后清便签。
+     * 将投影 record 序列化为带标签 JSON；数据块合计超出 token 预算时逐条省略最早的条目。
      *
      * <p>目标、手册、工具目录等固定说明不计入预算，始终保留；证据、上游结果、依赖产出、共享值、前情等数据块
      * 按 token 合计不超过数据块预算。超出时从优先级最低的数据块开始，每次省略一条最早的条目，
      * 每个数组至少保留最近一条，不丢整块。</p>
      *
-     * @param request    组装入参
      * @param blocks     投影块
      * @param dataBudget 数据块 token 预算
      * @return user 文本
      */
-    private String projectUser(PromptAssembleRequest request, List<ReactProjection.TaggedBlock> blocks, int dataBudget) {
+    private String projectUser(List<ReactProjection.TaggedBlock> blocks, int dataBudget) {
         int max = Math.max(0, dataBudget);
         List<String> rendered = new ArrayList<>(blocks.size());
         List<DataBlock> dataBlocks = new ArrayList<>();
@@ -220,13 +227,12 @@ public class DefaultPromptAssembler implements PromptAssembler {
         int dataTokens = 0;
         for (ReactProjection.TaggedBlock taggedBlock : blocks) {
             if (!taggedBlock.budgeted()) {
-                rendered.add(render(taggedBlock));
+                rendered.add(DataBlock.render(taggedBlock.tag(), taggedBlock.payload()));
                 continue;
             }
 
             DataBlock dataBlock = new DataBlock(taggedBlock.tag(), taggedBlock.payload(),
-                runtimeProperties.getReact().getOmittedRefsMax(),
-                ReactProjectionFactory.PRIOR_TAG.equals(taggedBlock.tag()), tokenMeter);
+                runtimeProperties.getReact().getOmittedRefsMax(), tokenMeter);
             String text = dataBlock.render();
             dataBlocks.add(dataBlock);
             dataSlots.add(rendered.size());
@@ -250,7 +256,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
             Map<String, Integer> omitted = new LinkedHashMap<>();
             for (DataBlock dataBlock : dataBlocks) {
                 if (dataBlock.omitted() > 0) {
-                    omitted.put(dataBlock.tag(), dataBlock.omitted());
+                    omitted.put(dataBlock.tag().code(), dataBlock.omitted());
                 }
             }
             Trace.at(TraceStage.REACT, "prompt_items_omitted")
@@ -260,35 +266,84 @@ public class DefaultPromptAssembler implements PromptAssembler {
                 .kv("max", max)
                 .warn();
         }
-
-        // 委派结果是一次性便签：确认进入最终提示词后才清
-        if (blocks.stream().anyMatch(block -> ReactProjectionFactory.DELEGATE_RESULT_TAG.equals(block.tag()))) {
-            request.node().note(NodeNote.DELEGATE_RESULT, null);
-        }
         return String.join("", rendered);
     }
 
     /**
      * 一次组装里算好的固定部分和预算。
      *
-     * @param system  系统提示
-     * @param blocks  投影块
-     * @param tools   工具定义
-     * @param budget  三份预算
-     * @param rest    扣掉输出后剩余的 token
+     * @param system 系统提示
+     * @param blocks 投影块
+     * @param tools  工具定义
+     * @param budget 三份预算
+     * @param rest   扣掉输出后剩余的 token
+     * @param fixed  固定部分 token
      */
     private record Prepared(String system, List<ReactProjection.TaggedBlock> blocks, List<ChatTool> tools,
-                            PromptBudget budget, int rest) {
+                            PromptBudget budget, int rest, int fixed) {
     }
 
     /**
-     * {@code <tag>{json}</tag>} 一块；json 来自 record 序列化。
-     *
-     * @param block 投影块
-     * @return 带标签文本，末尾换行
+     * 本轮准备句柄：measure / exhausted / assemble 共用同一份投影。
      */
-    private static String render(ReactProjection.TaggedBlock block) {
-        return "<" + block.tag() + ">" + JSON.obj2str(block.payload()) + "</" + block.tag() + ">\n";
+    private final class PreparedRound implements Round {
+
+        /**
+         * 组装入参。
+         */
+        private final PromptAssembleRequest request;
+
+        /**
+         * 投影与预算。
+         */
+        private final Prepared prepared;
+
+        /**
+         * 固定部分占满窗口的轨迹是否已经记过。
+         */
+        private boolean traced;
+
+        private PreparedRound(PromptAssembleRequest request, Prepared prepared) {
+            this.request = request;
+            this.prepared = prepared;
+        }
+
+        @Override
+        public PromptBudget budget() {
+            return prepared.budget();
+        }
+
+        @Override
+        public boolean exhausted() {
+            return prepared.rest() <= 0;
+        }
+
+        @Override
+        public ChatCompletionRequest assemble() {
+            traceIfExhausted();
+            return finish(request, prepared, prepared.budget().data());
+        }
+
+        @Override
+        public ChatCompletionRequest assemble(int dataBudget) {
+            traceIfExhausted();
+            return finish(request, prepared, dataBudget);
+        }
+
+        /**
+         * 固定部分占满窗口时记一条轨迹，本轮只记一次。
+         */
+        private void traceIfExhausted() {
+            if (traced || prepared.rest() > 0) {
+                return;
+            }
+
+            Trace.at(TraceStage.REACT, EVENT_BUDGET_EXHAUSTED)
+                .kv(FIXED, prepared.fixed())
+                .kv(WINDOW, runtimeProperties.getCapacity().getContextWindowTokens())
+                .warn();
+            traced = true;
+        }
     }
 
     /**

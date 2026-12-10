@@ -12,6 +12,7 @@ import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -33,15 +34,159 @@ public final class ReactProjection {
     }
 
     /**
+     * 投影块标签。
+     *
+     * <p>标签名写进提示词的尖括号。{@link #budgeted()} 为真的块计入数据预算：证据、上游结果、依赖产出、共享值、前情等随执行增长的数据计入；
+     * 目标、手册、工具目录等固定说明不计入，始终保留。{@link #trimmableFields()} 是对象块上允许逐条省略的数组字段，
+     * 空列表表示只在块本身是数组时省略。</p>
+     *
+     * @author alpha
+     * @since 2026/12/10
+     */
+    public enum BlockTag {
+
+        /**
+         * 节点目标。固定说明，不计入预算。
+         */
+        NODE_GOAL("node_goal"),
+
+        /**
+         * 任务内步骤。固定说明，不计入预算。
+         */
+        TASK_PLAN("task_plan"),
+
+        /**
+         * 委派结果。一次性便签，不计入预算。
+         */
+        DELEGATE_RESULT("delegate_result"),
+
+        /**
+         * 输入契约。固定说明，不计入预算。
+         */
+        INPUT_SCHEMA("input_schema"),
+
+        /**
+         * 工具目录。固定说明，不计入预算。
+         */
+        TOOL_CATALOG("tool_catalog"),
+
+        /**
+         * 能力用法。固定说明，不计入预算。
+         */
+        CAPABILITY_GUIDE("capability_guide"),
+
+        /**
+         * 本节点证据摘要。根数组可裁。
+         */
+        EVIDENCE_DIGEST("evidence_digest", true),
+
+        /**
+         * 上游查询结果。根数组可裁。
+         */
+        UPSTREAM_EVIDENCE("upstream_evidence", true),
+
+        /**
+         * 输出契约。固定说明，不计入预算。
+         */
+        OUTPUT_SCHEMA("output_schema"),
+
+        /**
+         * 依赖节点产出。根数组可裁。
+         */
+        DEPENDENCY_OUTPUTS("dependency_outputs", true),
+
+        /**
+         * 共享值。按 {@code task}、{@code session} 裁。
+         */
+        SHARED("shared", true, "task", "session"),
+
+        /**
+         * 任务前情。按 {@code tasks}、{@code entities} 裁。
+         */
+        PRIOR("prior", true, "tasks", "entities");
+
+        /**
+         * 提示词里的标签名。
+         */
+        private final String code;
+
+        /**
+         * 是否计入数据预算。
+         */
+        private final boolean budgeted;
+
+        /**
+         * 对象块上可逐条省略的数组字段，按声明顺序。
+         */
+        private final List<String> trimmableFields;
+
+        /**
+         * 不计入预算、也没有可裁字段的标签。
+         *
+         * @param code 提示词里的标签名
+         */
+        BlockTag(String code) {
+            this(code, false);
+        }
+
+        /**
+         * @param code            提示词里的标签名
+         * @param budgeted        是否计入数据预算
+         * @param trimmableFields 对象块上可裁的数组字段；没有时只裁根数组
+         */
+        BlockTag(String code, boolean budgeted, String... trimmableFields) {
+            this.code = code;
+            this.budgeted = budgeted;
+            this.trimmableFields = trimmableFields.length == 0 ? List.of() : Arrays.stream(trimmableFields).toList();
+        }
+
+        /**
+         * @return 提示词里的标签名
+         */
+        public String code() {
+            return code;
+        }
+
+        /**
+         * @return 计入数据预算时为 {@code true}
+         */
+        public boolean budgeted() {
+            return budgeted;
+        }
+
+        /**
+         * @return 可裁字段；根数组块为空列表
+         */
+        public List<String> trimmableFields() {
+            return trimmableFields;
+        }
+
+        /**
+         * 是否为任务前情块。
+         *
+         * @return 前情块为 {@code true}
+         */
+        public boolean prior() {
+            return this == PRIOR;
+        }
+    }
+
+    /**
      * 一块带标签的投影。
      *
-     * @param tag      投影块名称
-     * @param payload  将被 {@code JsonCodec} 序列化的 record / 列表
-     * @param budgeted 是否计入数据预算：证据、上游结果、依赖产出、共享值、前情等随执行增长的数据计入；
-     *                 目标、手册、工具目录等固定说明不计入，始终保留
+     * @param tag     块标签
+     * @param payload 将被 {@code JsonCodec} 序列化的 record / 列表
      */
-    public record TaggedBlock(String tag, Object payload, boolean budgeted) {
+    public record TaggedBlock(BlockTag tag, Object payload) {
 
+        /**
+         * 是否计入数据预算。
+         *
+         * @return 标签上声明的预算标记
+         */
+        public boolean budgeted() {
+            return tag.budgeted();
+        }
     }
 
     /**

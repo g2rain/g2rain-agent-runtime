@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.engine.flow.plan;
 
+import com.g2rain.agent.runtime.domain.decision.TurnMode;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
@@ -14,10 +15,6 @@ import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
-import com.g2rain.model.nexus.schema.ChatMessage;
-import com.g2rain.model.nexus.enums.MessageRole;
-import com.g2rain.model.nexus.schema.ChatCompletionChoice;
-import com.g2rain.model.nexus.vo.ChatCompletionResponse;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.JsonNode;
@@ -44,12 +41,11 @@ class PlanDrafterTest {
     @Test
     void p1_priorTasks_newestFirstWhenContinuity() {
         ModelGateway gateway = mock(ModelGateway.class);
-        when(gateway.chat(any(), any(), any())).thenReturn(planResponse());
         PlanDrafter drafter = new PlanDrafter(gateway, new CapabilityCatalog(List.of()), new PromptClock());
 
         TaskRecord older = record("t-old", "旧目标", "旧结论", "旧原话");
         TaskRecord newer = record("t-new", "新目标", "新结论", "新原话");
-        TurnContext ctx = context(TurnDecision.startFollowup(),
+        TurnContext ctx = context(new TurnDecision(TurnMode.START_WITH_CONTEXT, null),
             new Prior(List.of(older, newer), Map.of()));
 
         drafter.draft(ctx, List.of(new SkillItem("s1", "desc")), Map.of("s1", skill()), "goal");
@@ -67,11 +63,10 @@ class PlanDrafterTest {
     @Test
     void p2_priorTasks_absentWithoutContinuity() {
         ModelGateway gateway = mock(ModelGateway.class);
-        when(gateway.chat(any(), any(), any())).thenReturn(planResponse());
         PlanDrafter drafter = new PlanDrafter(gateway, new CapabilityCatalog(List.of()), new PromptClock());
 
         TaskRecord record = record("t1", "目标", "结论", "原话");
-        TurnContext ctx = context(TurnDecision.startFresh(),
+        TurnContext ctx = context(new TurnDecision(TurnMode.START_FRESH, null),
             new Prior(List.of(record), Map.of()));
 
         drafter.draft(ctx, List.of(new SkillItem("s1", "desc")), Map.of("s1", skill()), "goal");
@@ -81,7 +76,7 @@ class PlanDrafterTest {
 
     private static JsonNode captureUserJson(ModelGateway gateway) {
         ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
-        verify(gateway).chat(any(), any(), captor.capture());
+        verify(gateway).chatObject(any(), any(), captor.capture(), any());
         String user = captor.getValue().getMessages().get(1).getContent();
         int from = user.indexOf("【输入数据】") + "【输入数据】".length();
         int to = user.indexOf("【输出】");
@@ -105,16 +100,5 @@ class PlanDrafterTest {
 
     private static Skill skill() {
         return new Skill("s1", "s1", "desc", "manual", new SkillContract(), null);
-    }
-
-    private static ChatCompletionResponse planResponse() {
-        ChatMessage message = new ChatMessage();
-        message.setRole(MessageRole.ASSISTANT);
-        message.setContent("{\"nodes\":[{\"nodeId\":\"n1\",\"title\":\"做\",\"objective\":\"做完\",\"skillKey\":\"s1\",\"dependsOn\":[]}]}");
-        ChatCompletionChoice choice = new ChatCompletionChoice();
-        choice.setMessage(message);
-        ChatCompletionResponse response = new ChatCompletionResponse();
-        response.setChoices(List.of(choice));
-        return response;
     }
 }

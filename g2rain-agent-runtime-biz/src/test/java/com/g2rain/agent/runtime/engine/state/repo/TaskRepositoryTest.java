@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.engine.state.repo;
 
+import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
@@ -47,7 +48,7 @@ class TaskRepositoryTest {
     void setUp() {
         taskInstanceService = mock(TaskInstanceService.class);
         repository = new TaskRepository(taskInstanceService, mock(TaskCheckpointService.class),
-            mock(TaskResumeRecordService.class));
+            mock(TaskResumeRecordService.class), new RuntimeProperties());
     }
 
     @Test

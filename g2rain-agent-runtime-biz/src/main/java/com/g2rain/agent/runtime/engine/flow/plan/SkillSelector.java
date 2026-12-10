@@ -6,16 +6,13 @@ import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.support.FailureCategory;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.SkillCandidatePrompt;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
-import com.g2rain.model.nexus.support.OpenAiChatClientConverter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -78,38 +75,29 @@ public class SkillSelector {
                 ctx.getRequest().getUserInput(), goal, whitelist
             ));
 
-            ChatMessage assistant = OpenAiChatClientConverter.firstMessage(modelGateway.chat(ModelUse.SKILL_CANDIDATE, ctx.getRequest().getModel(),
-                ChatCompletionRequests.of().system(SkillCandidatePrompt.SYSTEM).user(SkillCandidatePrompt.USER.formatted(userPrompt)).build()
-            ));
-            if (Objects.isNull(assistant) || Strings.isBlank(assistant.getContent())) {
+            CandidateSkillsAnswer answer = modelGateway.chatObject(
+                ModelUse.SKILL_CANDIDATE,
+                ctx.getRequest().getModel(),
+                ChatCompletionRequests.of()
+                    .system(SkillCandidatePrompt.SYSTEM)
+                    .user(SkillCandidatePrompt.USER.formatted(userPrompt))
+                    .build(),
+                CandidateSkillsAnswer.class
+            );
+            if (Objects.isNull(answer) || Objects.isNull(answer.candidateSkillKeys())) {
+                // 解析失败或缺字段：退回全量，由后续规划再筛
+                log.debug("skill candidates unparsed or incomplete");
                 return whitelist;
             }
-
-            // 从模型正文抠出候选 skillKey 列表
-            List<String> keys;
-            try {
-                String raw = RuntimeUtils.extractObject(assistant.getContent());
-                CandidateSkillsAnswer answer = JSON.str2obj(raw, CandidateSkillsAnswer.class);
-                if (Objects.isNull(answer) || Objects.isNull(answer.candidateSkillKeys())) {
-                    // 解析失败或缺字段：退回全量，由后续规划再筛
-                    return whitelist;
-                }
-                if (answer.candidateSkillKeys().isEmpty()) {
-                    // 模型明确给出空数组：视为筛不出候选，交给上层失败
-                    return List.of();
-                }
-
-                keys = answer.candidateSkillKeys().stream()
-                    .filter(Strings::isNotBlank)
-                    .map(String::trim)
-                    .toList();
-            } catch (RuntimeException ex) {
-                log.error("failed to select", ex);
-                Trace.at(TraceStage.PLAN, "candidates_unparsed")
-                    .kv("error", ex.getClass().getSimpleName() + ": " + ex.getMessage())
-                    .warn();
-                keys = List.of();
+            if (answer.candidateSkillKeys().isEmpty()) {
+                // 模型明确给出空数组：视为筛不出候选，交给上层失败
+                return List.of();
             }
+
+            List<String> keys = answer.candidateSkillKeys().stream()
+                .filter(Strings::isNotBlank)
+                .map(String::trim)
+                .toList();
 
             Set<String> white = whitelist.stream().map(SkillItem::skillKey).collect(Collectors.toSet());
             Map<String, SkillItem> byKey = whitelist.stream().collect(Collectors.toMap(
@@ -130,7 +118,7 @@ public class SkillSelector {
             // 模型额度、密钥等致命失败不降级，交给收口按分类回复
             FailureCategory.throwIfFatal(ex);
             log.error("failed to select", ex);
-            // 调用或解析异常：不阻断规划，退回全量候选
+            // 调用异常：不阻断规划，退回全量候选
             Trace.at(TraceStage.PLAN, "candidates_failed")
                 .kv("error", ex.getClass().getSimpleName() + ": " + ex.getMessage())
                 .warn();
@@ -143,7 +131,7 @@ public class SkillSelector {
      *
      * @param candidateSkillKeys 模型挑出的 skillKey；可空
      */
-    private record CandidateSkillsAnswer(@Nullable List<String> candidateSkillKeys) {
+    record CandidateSkillsAnswer(@Nullable List<String> candidateSkillKeys) {
 
     }
 

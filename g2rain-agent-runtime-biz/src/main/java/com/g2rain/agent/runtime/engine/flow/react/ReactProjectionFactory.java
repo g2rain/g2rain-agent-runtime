@@ -23,7 +23,6 @@ import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
@@ -39,13 +38,12 @@ import java.util.Optional;
 /**
  * 把节点现场收成结构化投影 record，供提示组装器序列化。
  *
- * <p>按固定优先级生成块，空块省略，并标明是否计入数据预算。超长值替换为 {@link ReactProjection.OmittedValue}。
- * {@code delegate_result} 读出后会从节点便签清掉，避免下一轮重复投影。</p>
+ * <p>按固定优先级生成块，空块省略，是否计入预算由 {@link ReactProjection.BlockTag} 声明。超长值替换为 {@link ReactProjection.OmittedValue}。
+ * 循环在读出 {@code delegate_result} 后清掉节点便签，避免下一轮重复投影。</p>
  *
  * @author alpha
  * @since 2026/10/3
  */
-@Slf4j
 @Component
 public class ReactProjectionFactory {
 
@@ -53,16 +51,6 @@ public class ReactProjectionFactory {
      * 序列化投影值与反序列化委托结果。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
-
-    /**
-     * 委派结果块标签；组装方据此确认块已送达后再清一次性便签。
-     */
-    public static final String DELEGATE_RESULT_TAG = "delegate_result";
-
-    /**
-     * 前情块标签。
-     */
-    public static final String PRIOR_TAG = "prior";
 
     /**
      * 当前节点的执行提示。
@@ -114,32 +102,32 @@ public class ReactProjectionFactory {
      */
     public List<ReactProjection.TaggedBlock> blocks(PromptAssembleRequest request) {
         List<ReactProjection.TaggedBlock> blocks = new ArrayList<>();
-        add(blocks, "node_goal", nodeGoal(request), false);
-        add(blocks, "task_plan", taskPlan(request), false);
+        add(blocks, ReactProjection.BlockTag.NODE_GOAL, nodeGoal(request));
+        add(blocks, ReactProjection.BlockTag.TASK_PLAN, taskPlan(request));
         // 委派结果是一次性便签且体积很小，不计入预算，始终送达
-        add(blocks, DELEGATE_RESULT_TAG, delegateResult(request), false);
-        add(blocks, "input_schema", inputSchema(request), false);
-        add(blocks, "tool_catalog", ToolCatalogProjector.of(request.toolCallbacks(), request.contract()), false);
-        add(blocks, "capability_guide", capabilityGuide(request), false);
-        add(blocks, "evidence_digest", evidenceDigest(request), true);
-        add(blocks, "upstream_evidence", upstreamEvidence(request), true);
-        add(blocks, "output_schema", outputSchema(request), false);
-        add(blocks, "dependency_outputs", dependencyOutputs(request), true);
-        add(blocks, "shared", shared(request), true);
-        add(blocks, PRIOR_TAG, prior(request), true);
+        add(blocks, ReactProjection.BlockTag.DELEGATE_RESULT, delegateResult(request));
+        add(blocks, ReactProjection.BlockTag.INPUT_SCHEMA, inputSchema(request));
+        add(blocks, ReactProjection.BlockTag.TOOL_CATALOG,
+            ToolCatalogProjector.of(request.toolCallbacks(), request.contract()));
+        add(blocks, ReactProjection.BlockTag.CAPABILITY_GUIDE, capabilityGuide(request));
+        add(blocks, ReactProjection.BlockTag.EVIDENCE_DIGEST, evidenceDigest(request));
+        add(blocks, ReactProjection.BlockTag.UPSTREAM_EVIDENCE, upstreamEvidence(request));
+        add(blocks, ReactProjection.BlockTag.OUTPUT_SCHEMA, outputSchema(request));
+        add(blocks, ReactProjection.BlockTag.DEPENDENCY_OUTPUTS, dependencyOutputs(request));
+        add(blocks, ReactProjection.BlockTag.SHARED, shared(request));
+        add(blocks, ReactProjection.BlockTag.PRIOR, prior(request));
         return blocks;
     }
 
     /**
      * 空载荷或空列表不入投影，避免给模型空标签块。
      *
-     * @param blocks   已收集的投影块
-     * @param tag      标签名
-     * @param payload  块内容；可空，空则跳过
-     * @param budgeted 是否计入数据预算
+     * @param blocks  已收集的投影块
+     * @param tag     块标签
+     * @param payload 块内容；可空，空则跳过
      */
-    private static void add(List<ReactProjection.TaggedBlock> blocks, String tag, @Nullable Object payload,
-                            boolean budgeted) {
+    private static void add(List<ReactProjection.TaggedBlock> blocks, ReactProjection.BlockTag tag,
+                            @Nullable Object payload) {
         if (Objects.isNull(payload)) {
             return;
         }
@@ -148,7 +136,7 @@ public class ReactProjectionFactory {
             return;
         }
 
-        blocks.add(new ReactProjection.TaggedBlock(tag, payload, budgeted));
+        blocks.add(new ReactProjection.TaggedBlock(tag, payload));
     }
 
     /**
@@ -461,13 +449,13 @@ public class ReactProjectionFactory {
     }
 
     /**
-     * 组装 {@code delegate_result}：读出后从节点便签清掉。
+     * 组装 {@code delegate_result}。只读便签，清除放在循环确认提示之后。
      *
      * @param request 组装入参
-     * @return 委派结果投影；无便签或无法解析时为 {@code null}
+     * @return 委派结果投影；无便签时为 {@code null}
      */
     private ReactProjection.@Nullable DelegateResultView delegateResult(PromptAssembleRequest request) {
-        // 投影不清便签：由组装方确认块进入最终提示词后再清
+        // 投影只读便签：循环确认块进入提示后再清
         DelegateResult result = request.node().note(NodeNote.DELEGATE_RESULT);
         if (Objects.isNull(result)) {
             return null;

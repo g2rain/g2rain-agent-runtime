@@ -14,9 +14,12 @@ import com.g2rain.agent.runtime.spi.SpecSourceField;
 import com.g2rain.agent.runtime.spi.SpecSourceType;
 import com.g2rain.agent.runtime.spi.SpecUnavailableException;
 import com.g2rain.agent.studio.vo.AgentBundleVo;
+import com.g2rain.agent.runtime.support.trace.Trace;
+import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
+import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -132,10 +135,19 @@ public class DefaultBundleLoader implements BundleLoader {
             .toList();
 
         ParsedContract parsed = parseContract(skillKey, brief.getSkillContract(), toolNames, pins.get(skillKey));
-        if (Objects.isNull(parsed) || !contractValidator.valid(parsed.contract())) {
-            if (Objects.nonNull(parsed)) {
-                log.error("[BundleLoader] skill unavailable skillKey={} reason=contract_invalid", skillKey);
-            }
+        if (Objects.isNull(parsed)) {
+            // fail-closed：契约无效的技能不得进入规划
+            return null;
+        }
+
+        List<ContractValidator.Violation> violations = contractValidator.violations(parsed.contract());
+        if (Collections.isNotEmpty(violations)) {
+            log.error("[BundleLoader] skill unavailable skillKey={} reason=contract_invalid violations={}",
+                skillKey, violations);
+            Trace.at(TraceStage.HYDRATE, "contract_invalid")
+                .kv("skillKey", skillKey)
+                .kv("violations", violations)
+                .error();
             // fail-closed：契约无效的技能不得进入规划
             return null;
         }

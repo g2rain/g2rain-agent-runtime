@@ -103,6 +103,11 @@ public class RuntimeProperties {
          * 最大重试次数
          */
         private int maxRetries = 2;
+
+        /**
+         * 5xx 与连接失败重试的退避间隔（毫秒）
+         */
+        private long retryBackoffMs = 500;
     }
 
     /**
@@ -194,6 +199,11 @@ public class RuntimeProperties {
          * 任务图单轮调度步数上限；与节点内 {@code react.max-rounds} 无关，超出时任务按失败收口
          */
         private int maxGraphSteps = 256;
+
+        /**
+         * 为缺失 input 补前置节点的最大扫描轮数
+         */
+        private int maxExpandRounds = 8;
     }
 
     /**
@@ -461,6 +471,16 @@ public class RuntimeProperties {
          * Prior 最多带入的实体数
          */
         private int priorEntitiesMax = 10;
+
+        /**
+         * 意图分类读取的对话窗口条数
+         */
+        private int dialogueIntentLimit = 12;
+
+        /**
+         * 任务目标摘要写入上限（字符）
+         */
+        private int goalSummaryMax = 2000;
 
         /**
          * 单次 flush JSON 上限（字节）

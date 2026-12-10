@@ -174,6 +174,16 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
     }
 
     /**
+     * 错误码编码。
+     *
+     * @return 错误码编码；没有错误码时为 {@code null}
+     */
+    public @Nullable String code() {
+        RuntimeErrorCode code = errorCode;
+        return Objects.isNull(code) ? null : code.code();
+    }
+
+    /**
      * 给模型的说明：成功时为摘要；非成功时为"原因。下一步：…"，原因末尾的标点去掉后再接下一步。
      *
      * <p>例：原因 {@code 缺少参数 [a]。}、下一步 {@code 补齐后再调用}，得到 {@code 缺少参数 [a]。下一步：补齐后再调用}。</p>

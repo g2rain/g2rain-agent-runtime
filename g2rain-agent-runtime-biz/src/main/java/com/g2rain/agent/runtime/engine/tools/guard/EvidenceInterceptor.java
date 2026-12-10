@@ -13,7 +13,6 @@ import com.g2rain.agent.runtime.domain.tool.ToolResult;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolErrors;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
-import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
@@ -129,10 +128,9 @@ public class EvidenceInterceptor implements ToolInterceptor {
             );
         }
 
-        RuntimeErrorCode errorCode = observation.errorCode();
         return new ToolResult(
             status, observation.data(), businessOk, empty, counts, kind,
-            Objects.isNull(errorCode) ? null : errorCode.code(), observation.message(), entities, request.durationMs()
+            observation.code(), observation.message(), entities, request.durationMs()
         );
     }
 }

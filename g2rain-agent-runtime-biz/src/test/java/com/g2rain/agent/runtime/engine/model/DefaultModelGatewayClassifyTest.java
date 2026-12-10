@@ -84,6 +84,7 @@ class DefaultModelGatewayClassifyTest {
                 .body("{\"error\":{\"message\":\"m\",\"type\":\"" + type + "\",\"code\":\"" + code + "\"}}"));
         RuntimeProperties properties = new RuntimeProperties();
         properties.getModel().setMaxRetries(maxRetries);
+        properties.getModel().setRetryBackoffMs(0);
         DefaultModelGateway gateway = new DefaultModelGateway(builder.build(), properties, mock(StepEvents.class),
             new TokenMeter(properties));
         BusinessException ex = org.assertj.core.api.Assertions.catchThrowableOfType(
