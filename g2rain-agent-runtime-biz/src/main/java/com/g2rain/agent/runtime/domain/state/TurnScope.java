@@ -74,9 +74,7 @@ public interface TurnScope {
      *
      * @return 摘要
      */
-    default Optional<DialogueSummary> summary() {
-        return Optional.empty();
-    }
+    Optional<DialogueSummary> summary();
 
     /**
      * @return 已结束任务的回合摘要，时间正序（最新一条在末尾）

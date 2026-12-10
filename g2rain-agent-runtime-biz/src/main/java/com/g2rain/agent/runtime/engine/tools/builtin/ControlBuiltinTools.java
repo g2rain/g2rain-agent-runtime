@@ -9,7 +9,7 @@ import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.spec.ToolSpec;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
@@ -105,7 +105,7 @@ public class ControlBuiltinTools implements BuiltinTools {
         List<String> fields = reason == HaltReason.DENIED ? List.of() : asked;
         rejectAnswered(ctx, question, fields);
         // 用户的回复即决定，挂起后不再限制失败与其他写操作
-        ctx.scope().note(NodeNoteKey.GUARD_DENIAL, null);
+        ctx.scope().note(NodeNote.GUARD_DENIAL, null);
         ctx.applyFollowUp(question, reason, fields, suggestions);
         return new NodeActionResult(ctx.getNodeStatus().name(), question);
     }
@@ -137,7 +137,7 @@ public class ControlBuiltinTools implements BuiltinTools {
         summary = RuntimeUtils.unescapeLiteral(summary);
         requireWriteTool(ctx, toolName);
         PendingAction gated = gatedWrite(ctx, toolName);
-        ctx.scope().note(NodeNoteKey.GATED_WRITE, null);
+        ctx.scope().note(NodeNote.GATED_WRITE, null);
         ctx.applyApproval(summary, gated);
         return new NodeActionResult(ctx.getNodeStatus().name(), summary);
     }
@@ -221,7 +221,7 @@ public class ControlBuiltinTools implements BuiltinTools {
         reason = RuntimeUtils.unescapeLiteral(reason);
         HaltResolver.requireNoLookup(ctx);
         requireSkippable(ctx);
-        ctx.scope().note(NodeNoteKey.GATED_WRITE, null);
+        ctx.scope().note(NodeNote.GATED_WRITE, null);
         ctx.applySkip(reason);
         return new NodeActionResult(ctx.getNodeStatus().name(), reason);
     }
@@ -328,7 +328,7 @@ public class ControlBuiltinTools implements BuiltinTools {
             ));
         }
 
-        ctx.scope().note(NodeNoteKey.AWAITING, childId);
+        ctx.scope().note(NodeNote.AWAITING, childId);
         ctx.applyWaitingDelegate();
     }
 
@@ -401,7 +401,7 @@ public class ControlBuiltinTools implements BuiltinTools {
      * @return 被拦下的调用（绑定后参数 + 摘要）
      */
     private static PendingAction gatedWrite(ToolExecutionContext ctx, String toolName) {
-        PendingAction gated = PendingAction.from(ctx.scope().note(NodeNoteKey.GATED_WRITE));
+        PendingAction gated = ctx.scope().note(NodeNote.GATED_WRITE);
 
         if (Objects.isNull(gated)) {
             throw new ToolRejectedException(RuntimeErrorCode.APPROVAL_NOT_GATED, ModelHint.NEXT_CALL_WRITE.text(), toolName);

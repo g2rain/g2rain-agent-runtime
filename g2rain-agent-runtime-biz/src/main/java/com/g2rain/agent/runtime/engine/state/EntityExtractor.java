@@ -6,7 +6,7 @@ import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.hydrate.OutputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.ShareScope;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
@@ -118,7 +118,7 @@ public class EntityExtractor {
             }
         });
         if (!seeds.isEmpty()) {
-            node.note(NodeNoteKey.ENTITY_OUTPUTS, seeds);
+            node.note(NodeNote.ENTITY_OUTPUTS, seeds);
         }
     }
 
@@ -144,11 +144,11 @@ public class EntityExtractor {
             node.evidence().stream()
                 .filter(head -> head.status() == EvidenceStatus.SUCCESS && Objects.equals(traceId, head.traceId()))
                 .forEach(head -> mergeSeeds(scope, parse(head.entities()), head.evidenceId(), taskId, false));
-            Object raw = node.note(NodeNoteKey.ENTITY_OUTPUTS);
-            if (Objects.nonNull(raw) && done(scope, node.nodeId())) {
-                mergeSeeds(scope, parse(JSON.obj2str(raw)), null, taskId, true);
+            List<EntitySeed> outputs = node.note(NodeNote.ENTITY_OUTPUTS);
+            if (Objects.nonNull(outputs) && done(scope, node.nodeId())) {
+                mergeSeeds(scope, outputs, null, taskId, true);
                 // 一次性便签：并入后清掉，之后再重开该节点不再重复并入
-                node.note(NodeNoteKey.ENTITY_OUTPUTS, null);
+                node.note(NodeNote.ENTITY_OUTPUTS, null);
             }
         });
 

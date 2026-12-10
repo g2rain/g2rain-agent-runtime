@@ -104,7 +104,7 @@ class PlanDrafterTest {
     }
 
     private static Skill skill() {
-        return new Skill("s1", "s1", List.of(), "desc", "manual", new SkillContract(), null);
+        return new Skill("s1", "s1", "desc", "manual", new SkillContract(), null);
     }
 
     private static ChatCompletionResponse planResponse() {

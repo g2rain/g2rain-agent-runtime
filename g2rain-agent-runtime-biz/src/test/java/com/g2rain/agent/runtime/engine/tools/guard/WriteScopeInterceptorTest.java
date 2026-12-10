@@ -2,7 +2,7 @@ package com.g2rain.agent.runtime.engine.tools.guard;
 
 
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
@@ -54,7 +54,7 @@ class WriteScopeInterceptorTest {
 
     private static ToolInvokeRequest writeRequest(String toolName, @Nullable String denied) {
         NodeScope scope = mock(NodeScope.class);
-        when(scope.note(NodeNoteKey.GUARD_DENIAL)).thenReturn(denied);
+        when(scope.note(NodeNote.GUARD_DENIAL)).thenReturn(denied);
         TaskGraph graph = mock(TaskGraph.class);
         when(graph.targetOwner(any(), any())).thenReturn(null);
 

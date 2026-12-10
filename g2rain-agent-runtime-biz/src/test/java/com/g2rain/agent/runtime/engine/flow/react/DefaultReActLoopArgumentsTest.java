@@ -96,7 +96,7 @@ class DefaultReActLoopArgumentsTest {
         tool.setArgs(Map.of("secret", secret));
         SkillContract contract = new SkillContract();
         contract.setTools(Map.of("save", tool));
-        Skill skill = new Skill("s1", null, List.of("save"), null, null, contract, null);
+        Skill skill = new Skill("s1", null, null, null, contract, null);
 
         TaskNode node = new TaskNode();
         node.setNodeId("n1");

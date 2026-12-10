@@ -15,7 +15,7 @@ import java.util.Map;
  *
  * @param inputs  绑定输入（带来源证明）
  * @param outputs 节点产出（带来源证明）
- * @param state   私有便签（键见 {@link com.g2rain.agent.runtime.domain.state.NodeNoteKey}）
+ * @param state   私有便签（键见 {@link com.g2rain.agent.runtime.domain.state.NodeNote}）
  * @param rounds  已累计 ReAct 轮次
  * @param tokens  累计 token
  * @param actions 无业务证据的动作（内置工具调用、被拒或推迟的调用、用户确认或拒绝），供跨轮重建节点历史

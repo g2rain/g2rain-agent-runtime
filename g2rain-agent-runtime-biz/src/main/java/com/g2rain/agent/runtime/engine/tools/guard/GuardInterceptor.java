@@ -2,7 +2,7 @@ package com.g2rain.agent.runtime.engine.tools.guard;
 
 
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.domain.tool.Observation;
@@ -44,7 +44,7 @@ import java.util.Optional;
  * 或用户确认后执行的写调用时跳过。拦下发生在调用前，不登记证据、不触发审批；
  * 全部放行时收集各实现给出的警告，记到本次请求上。</p>
  *
- * <p>同时维护节点便签：拒绝记 {@link NodeNoteKey#GUARD_DENIAL}（并清补查），补查记 {@link NodeNoteKey#GUARD_LOOKUP}；
+ * <p>同时维护节点便签：拒绝记 {@link NodeNote#GUARD_DENIAL}（并清补查），补查记 {@link NodeNote#GUARD_LOOKUP}；
  * 被拦下的工具之后放行时清除对应便签。</p>
  *
  * @author alpha
@@ -128,12 +128,12 @@ public class GuardInterceptor implements ToolInterceptor {
      */
     private static void noteDenial(NodeScope scope, String toolName, boolean lookup) {
         if (lookup) {
-            scope.note(NodeNoteKey.GUARD_LOOKUP, toolName);
+            scope.note(NodeNote.GUARD_LOOKUP, toolName);
             return;
         }
 
-        scope.note(NodeNoteKey.GUARD_DENIAL, toolName);
-        scope.note(NodeNoteKey.GUARD_LOOKUP, null);
+        scope.note(NodeNote.GUARD_DENIAL, toolName);
+        scope.note(NodeNote.GUARD_LOOKUP, null);
     }
 
     /**
@@ -143,12 +143,12 @@ public class GuardInterceptor implements ToolInterceptor {
      * @param toolName 放行的工具名
      */
     private static void release(NodeScope scope, String toolName) {
-        if (toolName.equals(scope.note(NodeNoteKey.GUARD_DENIAL))) {
-            scope.note(NodeNoteKey.GUARD_DENIAL, null);
+        if (toolName.equals(scope.note(NodeNote.GUARD_DENIAL))) {
+            scope.note(NodeNote.GUARD_DENIAL, null);
         }
 
-        if (toolName.equals(scope.note(NodeNoteKey.GUARD_LOOKUP))) {
-            scope.note(NodeNoteKey.GUARD_LOOKUP, null);
+        if (toolName.equals(scope.note(NodeNote.GUARD_LOOKUP))) {
+            scope.note(NodeNote.GUARD_LOOKUP, null);
         }
     }
 

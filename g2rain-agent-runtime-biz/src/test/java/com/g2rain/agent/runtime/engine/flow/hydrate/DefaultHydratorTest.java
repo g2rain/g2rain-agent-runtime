@@ -90,6 +90,6 @@ class DefaultHydratorTest {
     }
 
     private static Skill skill(String pin) {
-        return new Skill(SKILL_KEY, SKILL_KEY, List.of(), null, null, new SkillContract(), pin);
+        return new Skill(SKILL_KEY, SKILL_KEY, null, null, new SkillContract(), pin);
     }
 }

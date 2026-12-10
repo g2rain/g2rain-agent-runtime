@@ -1,9 +1,6 @@
 package com.g2rain.agent.runtime.domain.state.task;
 
 
-import com.g2rain.common.json.JsonCodec;
-import com.g2rain.common.json.JsonCodecFactory;
-import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 import java.util.List;
@@ -24,11 +21,6 @@ import java.util.List;
  */
 public record PendingAction(String toolName, JsonNode args, List<String> notices) {
 
-    /**
-     * JSON 编解码。
-     */
-    private static final JsonCodec JSON = JsonCodecFactory.instance();
-
     public PendingAction {
         notices = List.copyOf(notices);
     }
@@ -41,21 +33,5 @@ public record PendingAction(String toolName, JsonNode args, List<String> notices
      */
     public PendingAction(String toolName, JsonNode args) {
         this(toolName, args, List.of());
-    }
-
-    /**
-     * 从节点便签值还原待确认动作。
-     *
-     * <p>同一轮内便签保存的是本类型；跨轮水合后为通用结构，按 JSON 还原。</p>
-     *
-     * @param raw 便签值；可空
-     * @return 待确认动作；便签为空时为 {@code null}
-     */
-    public static @Nullable PendingAction from(@Nullable Object raw) {
-        return switch (raw) {
-            case null -> null;
-            case PendingAction typed -> typed;
-            default -> JSON.convert(raw, PendingAction.class);
-        };
     }
 }

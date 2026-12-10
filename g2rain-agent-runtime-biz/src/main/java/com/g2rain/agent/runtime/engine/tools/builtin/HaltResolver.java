@@ -2,7 +2,7 @@ package com.g2rain.agent.runtime.engine.tools.builtin;
 
 
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
@@ -49,7 +49,7 @@ final class HaltResolver {
      * @return 停顿原因
      */
     static HaltReason followUp(ToolExecutionContext ctx, List<String> expectedFields) {
-        if (Objects.nonNull(ctx.scope().note(NodeNoteKey.GUARD_DENIAL))) {
+        if (Objects.nonNull(ctx.scope().note(NodeNote.GUARD_DENIAL))) {
             return HaltReason.DENIED;
         }
 
@@ -89,11 +89,10 @@ final class HaltResolver {
      * @param ctx 节点执行现场
      */
     static void requireNoLookup(ToolExecutionContext ctx) {
-        Object tool = ctx.scope().note(NodeNoteKey.GUARD_LOOKUP);
+        String tool = ctx.scope().note(NodeNote.GUARD_LOOKUP);
         if (Objects.nonNull(tool)) {
-            String toolName = tool.toString();
             throw new ToolRejectedException(RuntimeErrorCode.LOOKUP_PENDING,
-                ModelHint.NEXT_LOOKUP.text("tool", toolName), toolName);
+                ModelHint.NEXT_LOOKUP.text("tool", tool), tool);
         }
     }
 
@@ -103,10 +102,9 @@ final class HaltResolver {
      * @param ctx 节点执行现场
      */
     static void requireNoDecision(ToolExecutionContext ctx) {
-        Object tool = ctx.scope().note(NodeNoteKey.GUARD_DENIAL);
+        String tool = ctx.scope().note(NodeNote.GUARD_DENIAL);
         if (Objects.nonNull(tool)) {
-            throw new ToolRejectedException(RuntimeErrorCode.DECISION_PENDING, ModelHint.NEXT_DECISION.text(),
-                tool.toString());
+            throw new ToolRejectedException(RuntimeErrorCode.DECISION_PENDING, ModelHint.NEXT_DECISION.text(), tool);
         }
     }
 

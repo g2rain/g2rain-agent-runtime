@@ -30,9 +30,8 @@ public record Platform(ObjectNode values) {
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     public Platform {
-        // 缺值或非对象时收成空对象，保证后续 get/matches 只走 ObjectNode
+        // 缺值时收成空对象，保证后续 get/matches 只走 ObjectNode
         values = Objects.requireNonNullElseGet(values, JsonNodeFactory.instance::objectNode).deepCopy();
-        values = values.isObject() ? values : JsonNodeFactory.instance.objectNode();
     }
 
     /**

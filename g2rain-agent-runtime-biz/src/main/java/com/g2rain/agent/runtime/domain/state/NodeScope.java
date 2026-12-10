@@ -33,7 +33,7 @@ public interface NodeScope {
     Map<String, Sourced<?>> outputs();
 
     /**
-     * @return 私有便签（键见 {@link NodeNoteKey}）
+     * @return 私有便签（平台键见 {@link NodeNote}）
      */
     Map<String, Object> state();
 
@@ -63,32 +63,30 @@ public interface NodeScope {
     void output(String key, Sourced<?> value);
 
     /**
-     * 写私有便签。
+     * 写模型自用便签（仅 {@code builtin_state_set}）。
      *
      * @param key   便签键
      * @param value 便签值；传 {@code null} 表示删除该键
      */
-    void note(String key, @Nullable Object value);
+    void memo(String key, @Nullable Object value);
 
     /**
      * 写平台便签。
      *
      * @param key   便签键
      * @param value 便签值；传 {@code null} 表示删除该键
+     * @param <T>   值类型
      */
-    default void note(NodeNoteKey key, @Nullable Object value) {
-        note(key.wire(), value);
-    }
+    <T> void note(NodeNote<T> key, @Nullable T value);
 
     /**
      * 读平台便签。
      *
      * @param key 便签键
+     * @param <T> 值类型
      * @return 值；无则 {@code null}
      */
-    default @Nullable Object note(NodeNoteKey key) {
-        return state().get(key.wire());
-    }
+    <T> @Nullable T note(NodeNote<T> key);
 
     /**
      * 进入本节点下一 ReAct 轮次。

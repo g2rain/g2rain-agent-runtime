@@ -4,7 +4,7 @@ package com.g2rain.agent.runtime.engine.tools.builtin;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
@@ -75,18 +75,18 @@ class ControlBuiltinToolsHaltTest {
      */
     static Stream<Arguments> haltMatrix() {
         return Stream.of(
-            Arguments.of(NodeNoteKey.GUARD_LOOKUP, Action.FOLLOW_UP, RuntimeErrorCode.LOOKUP_PENDING),
-            Arguments.of(NodeNoteKey.GUARD_LOOKUP, Action.FAIL, RuntimeErrorCode.LOOKUP_PENDING),
-            Arguments.of(NodeNoteKey.GUARD_LOOKUP, Action.FINISH, RuntimeErrorCode.LOOKUP_PENDING),
-            Arguments.of(NodeNoteKey.GUARD_DENIAL, Action.FOLLOW_UP, null),
-            Arguments.of(NodeNoteKey.GUARD_DENIAL, Action.FAIL, RuntimeErrorCode.DECISION_PENDING),
-            Arguments.of(NodeNoteKey.GUARD_DENIAL, Action.FINISH, null)
+            Arguments.of(NodeNote.GUARD_LOOKUP, Action.FOLLOW_UP, RuntimeErrorCode.LOOKUP_PENDING),
+            Arguments.of(NodeNote.GUARD_LOOKUP, Action.FAIL, RuntimeErrorCode.LOOKUP_PENDING),
+            Arguments.of(NodeNote.GUARD_LOOKUP, Action.FINISH, RuntimeErrorCode.LOOKUP_PENDING),
+            Arguments.of(NodeNote.GUARD_DENIAL, Action.FOLLOW_UP, null),
+            Arguments.of(NodeNote.GUARD_DENIAL, Action.FAIL, RuntimeErrorCode.DECISION_PENDING),
+            Arguments.of(NodeNote.GUARD_DENIAL, Action.FINISH, null)
         );
     }
 
     @ParameterizedTest(name = "{0} × {1}")
     @MethodSource("haltMatrix")
-    void haltNote(NodeNoteKey note, Action action, @Nullable RuntimeErrorCode expected) {
+    void haltNote(NodeNote<String> note, Action action, @Nullable RuntimeErrorCode expected) {
         Map<String, Object> notes = new HashMap<>(Map.of(note.wire(), BLOCKED_TOOL));
         ToolExecutionContext ctx = context(notes);
         ControlBuiltinTools tools = tools();
@@ -111,13 +111,13 @@ class ControlBuiltinToolsHaltTest {
 
     @Test
     void deniedFollowUp_dropsFieldsAndReleasesDecision() {
-        Map<String, Object> notes = new HashMap<>(Map.of(NodeNoteKey.GUARD_DENIAL.wire(), BLOCKED_TOOL));
+        Map<String, Object> notes = new HashMap<>(Map.of(NodeNote.GUARD_DENIAL.wire(), BLOCKED_TOOL));
         ToolExecutionContext ctx = context(notes);
 
         Action.FOLLOW_UP.invoke(tools(), toolContext(ctx));
 
         verify(ctx).applyFollowUp(QUESTION, HaltReason.DENIED, List.of(), List.of("先停用再删除"));
-        assertFalse(notes.containsKey(NodeNoteKey.GUARD_DENIAL.wire()));
+        assertFalse(notes.containsKey(NodeNote.GUARD_DENIAL.wire()));
     }
 
     private static ControlBuiltinTools tools() {

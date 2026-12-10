@@ -2,7 +2,7 @@ package com.g2rain.agent.runtime.engine.tools.guard;
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.domain.tool.Observation;
@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -179,7 +179,7 @@ class GuardInterceptorTest {
         when(evidenceReader.nodeCalls(any())).thenReturn(List.of(local, upstream));
 
         ToolExecutionContext context = readyContext();
-        when(context.getSkill()).thenReturn(new Skill("cms.article", null, List.of("save"), null, null, null, "pin-9"));
+        when(context.getSkill()).thenReturn(new Skill("cms.article", null, null, null, null, "pin-9"));
 
         ObjectNode args = (ObjectNode) JsonCodecFactory.instance().str2node("{\"id\":1}");
         Map<String, Source> argSources = new LinkedHashMap<>();
@@ -213,12 +213,12 @@ class GuardInterceptorTest {
     void refuse_shouldNoteDenialAndClearLookup() {
         ToolGuard guard = mock(ToolGuard.class);
         when(guard.check(any())).thenReturn(GuardVerdict.deny(Denial.refuse("ENABLED", "启用中不能删除", "说明原因")));
-        Map<String, Object> notes = new HashMap<>(Map.of(NodeNoteKey.GUARD_LOOKUP.wire(), "save"));
+        Map<String, Object> notes = new HashMap<>(Map.of(NodeNote.GUARD_LOOKUP.wire(), "save"));
         GuardInterceptor interceptor = new GuardInterceptor(List.of(guard), emptyEvidence());
 
         interceptor.before(businessRequest(readyContext(notes)));
 
-        assertEquals(Map.of(NodeNoteKey.GUARD_DENIAL.wire(), "save"), notes);
+        assertEquals(Map.of(NodeNote.GUARD_DENIAL.wire(), "save"), notes);
     }
 
     @Test
@@ -231,7 +231,7 @@ class GuardInterceptorTest {
         Observation observation = interceptor.before(businessRequest(readyContext(notes))).orElseThrow();
 
         assertEquals(RuntimeErrorCode.GUARD_LOOKUP, observation.errorCode());
-        assertEquals(Map.of(NodeNoteKey.GUARD_LOOKUP.wire(), "save"), notes);
+        assertEquals(Map.of(NodeNote.GUARD_LOOKUP.wire(), "save"), notes);
     }
 
     @Test
@@ -239,7 +239,7 @@ class GuardInterceptorTest {
         ToolGuard guard = mock(ToolGuard.class);
         when(guard.check(any())).thenReturn(GuardVerdict.allow());
         Map<String, Object> notes = new HashMap<>(Map.of(
-            NodeNoteKey.GUARD_DENIAL.wire(), "save", NodeNoteKey.GUARD_LOOKUP.wire(), "save"));
+            NodeNote.GUARD_DENIAL.wire(), "save", NodeNote.GUARD_LOOKUP.wire(), "save"));
         GuardInterceptor interceptor = new GuardInterceptor(List.of(guard), emptyEvidence());
 
         assertTrue(interceptor.before(businessRequest(readyContext(notes))).isEmpty());
@@ -250,11 +250,11 @@ class GuardInterceptorTest {
     void otherToolPasses_shouldKeepNotes() {
         ToolGuard guard = mock(ToolGuard.class);
         when(guard.check(any())).thenReturn(GuardVerdict.allow());
-        Map<String, Object> notes = new HashMap<>(Map.of(NodeNoteKey.GUARD_DENIAL.wire(), "delete"));
+        Map<String, Object> notes = new HashMap<>(Map.of(NodeNote.GUARD_DENIAL.wire(), "delete"));
         GuardInterceptor interceptor = new GuardInterceptor(List.of(guard), emptyEvidence());
 
         assertTrue(interceptor.before(businessRequest(readyContext(notes))).isEmpty());
-        assertEquals(Map.of(NodeNoteKey.GUARD_DENIAL.wire(), "delete"), notes);
+        assertEquals(Map.of(NodeNote.GUARD_DENIAL.wire(), "delete"), notes);
     }
 
     @Test
@@ -311,8 +311,22 @@ class GuardInterceptorTest {
     }
 
     private static ToolExecutionContext readyContext(Map<String, Object> notes) {
-        NodeScope scope = mock(NodeScope.class, CALLS_REAL_METHODS);
+        NodeScope scope = mock(NodeScope.class);
         doReturn(notes).when(scope).state();
+        doAnswer(invocation -> {
+            NodeNote<?> key = invocation.getArgument(0);
+            return notes.get(key.wire());
+        }).when(scope).note(any(NodeNote.class));
+        doAnswer(invocation -> {
+            NodeNote<?> key = invocation.getArgument(0);
+            Object value = invocation.getArgument(1);
+            if (Objects.isNull(value)) {
+                notes.remove(key.wire());
+            } else {
+                notes.put(key.wire(), value);
+            }
+            return null;
+        }).when(scope).note(any(NodeNote.class), nullable(Object.class));
         doAnswer(invocation -> {
             String key = invocation.getArgument(0);
             Object value = invocation.getArgument(1);
@@ -322,7 +336,7 @@ class GuardInterceptorTest {
                 notes.put(key, value);
             }
             return null;
-        }).when(scope).note(anyString(), any());
+        }).when(scope).memo(anyString(), nullable(Object.class));
 
         ToolExecutionContext context = mock(ToolExecutionContext.class);
         when(context.scope()).thenReturn(scope);

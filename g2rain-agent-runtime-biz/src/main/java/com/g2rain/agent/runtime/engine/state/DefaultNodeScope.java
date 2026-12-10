@@ -1,10 +1,13 @@
 package com.g2rain.agent.runtime.engine.state;
 
 
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
+import com.g2rain.common.json.JsonCodec;
+import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import org.jspecify.annotations.Nullable;
 
@@ -24,6 +27,11 @@ import java.util.Objects;
  * @since 2026/10/3
  */
 public final class DefaultNodeScope implements NodeScope {
+
+    /**
+     * 平台便签持久化往返后的类型还原。
+     */
+    private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
      * 所属本轮视图。
@@ -90,6 +98,20 @@ public final class DefaultNodeScope implements NodeScope {
         this.inputs = new LinkedHashMap<>(inputs);
         this.outputs = new LinkedHashMap<>(outputs);
         this.state = new LinkedHashMap<>(state);
+        // 持久化往返后的唯一转换点：平台便签按键类型还原进内部 state
+        for (NodeNote<?> key : NodeNote.all()) {
+            Object raw = this.state.get(key.wire());
+            if (Objects.nonNull(raw)) {
+                // 先转 JsonNode 再 convert，避免纯 String 被当成 JSON 原文解析
+                Object converted = JSON.convert(JSON.obj2node(raw), key.type());
+                if (Objects.isNull(converted)) {
+                    // 持久化的值是 JSON null：视为没有该便签，state 不存 null 值
+                    this.state.remove(key.wire());
+                    continue;
+                }
+                this.state.put(key.wire(), converted);
+            }
+        }
         this.evidence = new ArrayList<>(evidence);
         this.actions = new ArrayList<>(actions);
         this.rounds = rounds;
@@ -238,13 +260,13 @@ public final class DefaultNodeScope implements NodeScope {
     }
 
     /**
-     * 写入或删除节点私有便签。
+     * 写入或删除模型自用便签（仅 {@code builtin_state_set}）。
      *
      * @param key   便签名称
      * @param value 便签值；为 {@code null} 时删除该名称
      */
     @Override
-    public void note(String key, @Nullable Object value) {
+    public void memo(String key, @Nullable Object value) {
         // null 表示删除便签，非 null 才写入节点私有状态。
         if (Objects.isNull(value)) {
             state.remove(key);
@@ -252,6 +274,31 @@ public final class DefaultNodeScope implements NodeScope {
         }
 
         state.put(key, value);
+    }
+
+    /**
+     * 写平台便签；{@code null} 表示删除。
+     *
+     * @param key   便签键
+     * @param value 便签值；传 {@code null} 表示删除该键
+     * @param <T>   值类型
+     */
+    @Override
+    public <T> void note(NodeNote<T> key, @Nullable T value) {
+        memo(key.wire(), value);
+    }
+
+    /**
+     * 读平台便签：直接取构造期已还原的内部值，不再转换。
+     *
+     * @param key 便签键
+     * @param <T> 值类型
+     * @return 值；无则 {@code null}
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> @Nullable T note(NodeNote<T> key) {
+        return (T) state.get(key.wire());
     }
 
     /**

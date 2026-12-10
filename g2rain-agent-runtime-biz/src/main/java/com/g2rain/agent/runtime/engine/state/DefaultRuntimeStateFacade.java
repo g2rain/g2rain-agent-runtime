@@ -7,7 +7,7 @@ import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.domain.react.ChatTurn;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
@@ -233,18 +233,18 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
     }
 
     /**
-     * 子节点已终态时结算委派等待：校验 DELEGATE 边，清 awaiting；失败写入 {@link NodeNoteKey#DELEGATE_RESULT}。
+     * 子节点已终态时结算委派等待：校验 DELEGATE 边，清 awaiting；失败写入 {@link NodeNote#DELEGATE_RESULT}。
      *
      * @param turn 本轮视图
      * @param node 正在打开的父节点
      * @throws BusinessException 等待的子节点或委派边缺失
      */
     private void settleDelegateAwaiting(DefaultTurnScope turn, DefaultNodeScope node) {
-        Object awaiting = node.note(NodeNoteKey.AWAITING);
-        if (Objects.isNull(awaiting) || Strings.isBlank(String.valueOf(awaiting))) {
+        String awaiting = node.note(NodeNote.AWAITING);
+        if (Strings.isBlank(awaiting)) {
             return;
         }
-        String childId = String.valueOf(awaiting).trim();
+        String childId = awaiting.trim();
         var graph = turn.graph();
         boolean edgeOk = graph.getEdges().stream()
             .anyMatch(edge -> edge.getType() == EdgeType.DELEGATE
@@ -258,7 +258,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
             // 子节点仍在跑，父节点继续等待
             return;
         }
-        node.note(NodeNoteKey.AWAITING, null);
+        node.note(NodeNote.AWAITING, null);
         TraceEvent settled = Trace.at(TraceStage.NODE, "delegate_done")
             .kv("childId", childId)
             .kv("skillKey", child.getSkillKey())
@@ -267,12 +267,12 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
         if (child.getStatus() == NodeStatus.DONE) {
             settled.info();
             // 成功委派不残留失败便签
-            node.note(NodeNoteKey.DELEGATE_RESULT, null);
+            node.note(NodeNote.DELEGATE_RESULT, null);
             return;
         }
 
         settled.warn();
-        node.note(NodeNoteKey.DELEGATE_RESULT,
+        node.note(NodeNote.DELEGATE_RESULT,
             new DelegateResult(child.getSkillKey(), child.getStatus(), child.getErrorCode(), child.getErrorMessage()));
     }
 

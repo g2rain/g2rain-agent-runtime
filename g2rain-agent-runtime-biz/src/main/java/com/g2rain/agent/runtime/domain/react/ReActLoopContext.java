@@ -93,6 +93,16 @@ public record ReActLoopContext(GraphFrame frame, TaskNode node, NodeScope scope,
      * @return 可委派 skillKey；没有则为空列表
      */
     public List<String> delegatableSkillKeys() {
+        return delegatableSkillKeys(frame);
+    }
+
+    /**
+     * 从图帧技能列表算出可委派技能键（唯一计算点，供 ReAct 与工具上下文共用）。
+     *
+     * @param frame 图帧
+     * @return 可委派 skillKey；没有则为空列表
+     */
+    public static List<String> delegatableSkillKeys(GraphFrame frame) {
         return frame.skills().stream()
             .filter(s -> Objects.nonNull(s.contract()))
             .filter(s -> s.contract().isDelegatable())

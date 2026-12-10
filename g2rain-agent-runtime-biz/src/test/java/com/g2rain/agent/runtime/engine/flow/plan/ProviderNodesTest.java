@@ -89,6 +89,6 @@ class ProviderNodesTest {
     }
 
     private static Skill skill(String skillKey, SkillContract contract) {
-        return new Skill(skillKey, skillKey, List.of(), null, null, contract, null);
+        return new Skill(skillKey, skillKey, null, null, contract, null);
     }
 }

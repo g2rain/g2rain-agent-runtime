@@ -159,6 +159,6 @@ class DefaultPlannerTest {
     private static Skill reactSkill(String key) {
         SkillContract contract = new SkillContract();
         contract.setMode(ExecutionMode.REACT);
-        return new Skill(key, key, List.of(), "desc", null, contract, null);
+        return new Skill(key, key, "desc", null, contract, null);
     }
 }

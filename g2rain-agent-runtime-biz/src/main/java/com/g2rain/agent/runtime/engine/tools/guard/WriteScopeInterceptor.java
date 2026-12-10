@@ -1,7 +1,7 @@
 package com.g2rain.agent.runtime.engine.tools.guard;
 
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.domain.tool.Observation;
@@ -52,11 +52,11 @@ public class WriteScopeInterceptor implements ToolInterceptor {
 
         ToolExecutionContext context = request.context();
         String toolName = request.toolName();
-        Object denied = context.scope().note(NodeNoteKey.GUARD_DENIAL);
+        String denied = context.scope().note(NodeNote.GUARD_DENIAL);
         if (Objects.nonNull(denied) && !toolName.equals(denied)) {
             return Optional.of(Observation.rejected(
                 RuntimeErrorCode.DECISION_PENDING,
-                ModelHint.WRITE_DECISION_PENDING.text("tool", denied.toString()),
+                ModelHint.WRITE_DECISION_PENDING.text("tool", denied),
                 ModelHint.NEXT_DECISION.text()
             ));
         }

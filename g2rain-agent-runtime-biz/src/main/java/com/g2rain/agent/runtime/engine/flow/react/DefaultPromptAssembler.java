@@ -2,7 +2,7 @@ package com.g2rain.agent.runtime.engine.flow.react;
 
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
@@ -263,7 +263,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
 
         // 委派结果是一次性便签：确认进入最终提示词后才清
         if (blocks.stream().anyMatch(block -> ReactProjectionFactory.DELEGATE_RESULT_TAG.equals(block.tag()))) {
-            request.node().note(NodeNoteKey.DELEGATE_RESULT, null);
+            request.node().note(NodeNote.DELEGATE_RESULT, null);
         }
         return String.join("", rendered);
     }

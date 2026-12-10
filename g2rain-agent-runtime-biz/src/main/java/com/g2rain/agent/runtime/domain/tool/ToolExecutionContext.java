@@ -7,7 +7,8 @@ import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.react.ReActLoopContext;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
@@ -64,9 +65,9 @@ public final class ToolExecutionContext {
     private NodeStatus nodeStatus = NodeStatus.RUNNING;
 
     /**
-     * 节点完成时的产出对象；未完成时为 {@code null}。
+     * 节点完成时的产出文案；未完成时为 {@code null}。
      */
-    private @Nullable Object output;
+    private @Nullable String output;
 
     /**
      * 展示给用户的追问或审批摘要；节点挂起时写入。
@@ -141,13 +142,8 @@ public final class ToolExecutionContext {
         this.scope = Objects.requireNonNull(scope);
         this.skills = frame.skills();
         this.skill = frame.findSkill(node.getSkillKey());
-        // 构造时拍下可委派技能键，调用期只读，避免重复扫契约
-        this.delegatableSkillKeys = skills.stream()
-            .filter(s -> Objects.nonNull(s.contract()))
-            .filter(s -> s.contract().isDelegatable())
-            .map(Skill::skillKey)
-            .filter(Strings::isNotBlank)
-            .toList();
+        // 构造时拍下可委派技能键，计算只保留在 ReActLoopContext
+        this.delegatableSkillKeys = ReActLoopContext.delegatableSkillKeys(frame);
     }
 
     /**
@@ -285,8 +281,8 @@ public final class ToolExecutionContext {
      * @return 可以换成新的写调用时为 {@code true}
      */
     private boolean claimedTargetReplaceable(String target) {
-        if (!node.isTargetClaimed() || Objects.nonNull(scope.note(NodeNoteKey.GATED_WRITE))
-            || Objects.nonNull(scope.note(NodeNoteKey.GUARD_DENIAL))) {
+        if (!node.isTargetClaimed() || Objects.nonNull(scope.note(NodeNote.GATED_WRITE))
+            || Objects.nonNull(scope.note(NodeNote.GUARD_DENIAL))) {
             return false;
         }
 
@@ -361,9 +357,9 @@ public final class ToolExecutionContext {
     /**
      * 标记节点完成：写 DONE 与产出，并清挂起/完成拒绝原因。
      *
-     * @param output 节点产出
+     * @param output 节点产出文案；可空
      */
-    public void applyFinish(Object output) {
+    public void applyFinish(@Nullable String output) {
         this.nodeStatus = NodeStatus.DONE;
         this.output = output;
         this.haltReason = null;

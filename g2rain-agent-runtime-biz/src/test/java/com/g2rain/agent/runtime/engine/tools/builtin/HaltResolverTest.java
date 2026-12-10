@@ -2,7 +2,7 @@ package com.g2rain.agent.runtime.engine.tools.builtin;
 
 
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -86,7 +86,7 @@ class HaltResolverTest {
                   @Nullable HaltReason expected) {
         Map<String, Object> notes = new HashMap<>();
         if (denied) {
-            notes.put(NodeNoteKey.GUARD_DENIAL.wire(), DENIED_TOOL);
+            notes.put(NodeNote.GUARD_DENIAL.wire(), DENIED_TOOL);
         }
 
         ToolExecutionContext ctx = context(notes, evidence, withContract ? contract() : null);
@@ -101,7 +101,7 @@ class HaltResolverTest {
 
     @Test
     void lookupPending_shouldReject() {
-        Map<String, Object> notes = new HashMap<>(Map.of(NodeNoteKey.GUARD_LOOKUP.wire(), DENIED_TOOL));
+        Map<String, Object> notes = new HashMap<>(Map.of(NodeNote.GUARD_LOOKUP.wire(), DENIED_TOOL));
         ToolExecutionContext ctx = context(notes, NONE, contract());
 
         ToolRejectedException ex = assertThrows(ToolRejectedException.class, () -> HaltResolver.requireNoLookup(ctx));
@@ -111,7 +111,7 @@ class HaltResolverTest {
 
     @Test
     void decisionPending_shouldReject() {
-        Map<String, Object> notes = new HashMap<>(Map.of(NodeNoteKey.GUARD_DENIAL.wire(), DENIED_TOOL));
+        Map<String, Object> notes = new HashMap<>(Map.of(NodeNote.GUARD_DENIAL.wire(), DENIED_TOOL));
         ToolExecutionContext ctx = context(notes, NONE, contract());
 
         ToolRejectedException ex = assertThrows(ToolRejectedException.class, () -> HaltResolver.requireNoDecision(ctx));
@@ -166,9 +166,23 @@ class HaltResolverTest {
      * @return 节点作用域
      */
     static NodeScope scope(Map<String, Object> notes, List<EvidenceHead> evidence) {
-        NodeScope scope = mock(NodeScope.class, CALLS_REAL_METHODS);
+        NodeScope scope = mock(NodeScope.class);
         doReturn(notes).when(scope).state();
         doReturn(evidence).when(scope).evidence();
+        doAnswer(invocation -> {
+            NodeNote<?> key = invocation.getArgument(0);
+            return notes.get(key.wire());
+        }).when(scope).note(any(NodeNote.class));
+        doAnswer(invocation -> {
+            NodeNote<?> key = invocation.getArgument(0);
+            Object value = invocation.getArgument(1);
+            if (Objects.isNull(value)) {
+                notes.remove(key.wire());
+            } else {
+                notes.put(key.wire(), value);
+            }
+            return null;
+        }).when(scope).note(any(NodeNote.class), nullable(Object.class));
         doAnswer(invocation -> {
             String key = invocation.getArgument(0);
             Object value = invocation.getArgument(1);
@@ -178,7 +192,7 @@ class HaltResolverTest {
                 notes.put(key, value);
             }
             return null;
-        }).when(scope).note(anyString(), any());
+        }).when(scope).memo(anyString(), nullable(Object.class));
         return scope;
     }
 

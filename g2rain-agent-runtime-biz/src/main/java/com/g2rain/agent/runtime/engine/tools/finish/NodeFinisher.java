@@ -67,7 +67,7 @@ public class NodeFinisher {
      * @param output 节点正式产出
      * @return 已完成为 {@code true}；被拒为 {@code false}，原因见 {@link ToolExecutionContext#getFinishRejectedReason()}
      */
-    public boolean finish(ToolExecutionContext ctx, Object output) {
+    public boolean finish(ToolExecutionContext ctx, @Nullable String output) {
         return finish(ctx, output, List.of());
     }
 
@@ -75,11 +75,11 @@ public class NodeFinisher {
      * 尝试完成节点。{@code tables} 在门槛通过后校验，不合法则拒绝且节点不完成。
      *
      * @param ctx    节点执行现场
-     * @param output 节点正式产出
+     * @param output 节点正式产出文案；可空
      * @param tables 结论引用的表格；可空
      * @return 已完成为 {@code true}；门槛未过为 {@code false}
      */
-    public boolean finish(ToolExecutionContext ctx, Object output, @Nullable List<TableRef> tables) {
+    public boolean finish(ToolExecutionContext ctx, @Nullable String output, @Nullable List<TableRef> tables) {
         FinishDecision decision = finishPolicy.evaluate(new FinishContext(output, ctx));
         if (!decision.allowed()) {
             ctx.applyFinishRejected(Objects.requireNonNullElse(decision.reason(), ModelHint.FINISH_REJECTED.text()));

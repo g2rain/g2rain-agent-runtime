@@ -6,7 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.hydrate.OutputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.domain.state.Sourced;
@@ -200,13 +200,13 @@ public class NodeBuiltinTools implements BuiltinTools {
         }
 
         String trimmed = key.trim();
-        for (NodeNoteKey reserved : NodeNoteKey.values()) {
+        for (NodeNote<?> reserved : NodeNote.all()) {
             if (reserved.wire().equals(trimmed)) {
                 throw new ToolRejectedException(RuntimeErrorCode.STATE_KEY_RESERVED, ModelHint.NEXT_STATE_KEY.text(), trimmed);
             }
         }
 
-        ctx.scope().note(trimmed, RuntimeUtils.plain(value));
+        ctx.scope().memo(trimmed, RuntimeUtils.plain(value));
         return new KeyResult(trimmed);
     }
 

@@ -9,6 +9,7 @@ import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -30,6 +31,7 @@ import java.util.Objects;
  * @author alpha
  * @since 2026/8/21
  */
+@Slf4j
 public final class ToolInvokeRequest {
 
     /**
@@ -237,7 +239,7 @@ public final class ToolInvokeRequest {
     }
 
     /**
-     * 参数树：尚未存入时按原文解析一次并缓存；原文不是 JSON 对象时返回一个空对象（不缓存）。
+     * 参数树：尚未存入时按原文解析一次并缓存；原文不是 JSON 对象或解析失败时缓存空对象，后续拦截器写入不丢。
      *
      * @return 参数树
      */
@@ -251,11 +253,14 @@ public final class ToolInvokeRequest {
                 this.args = parsed;
                 return parsed;
             }
-        } catch (RuntimeException _) {
-            // 原文不是合法 JSON：业务工具已由参数规范拦截器拒调，这里只给只读方一个空对象
+        } catch (RuntimeException ex) {
+            // 原文不是合法 JSON：业务工具已由参数规范拦截器拒调，这里缓存空对象供拦截器写常量
+            log.debug("tool args parse failed tool={} raw={}", toolName, rawArguments(), ex);
         }
 
-        return JsonNodeFactory.instance.objectNode();
+        // 非对象或解析失败也缓存，避免每次返回新空节点导致拦截器写入丢失
+        this.args = JsonNodeFactory.instance.objectNode();
+        return this.args;
     }
 
     /**

@@ -143,7 +143,6 @@ public class DefaultBundleLoader implements BundleLoader {
         return new Skill(
             skillKey,
             Strings.blankToNull(brief.getSkillName()),
-            toolNames,
             Strings.blankToNull(brief.getSemanticDesc()),
             brief.getSkillManual(),
             parsed.contract(),

@@ -3,7 +3,7 @@ package com.g2rain.agent.runtime.engine.tools.builtin;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
@@ -39,7 +39,7 @@ class ControlBuiltinToolsSkipTest {
     /** N10：有补查待完成 → LOOKUP_PENDING，节点不是 SKIPPED。 */
     @Test
     void n10_skip_lookupPending_rejects() {
-        Map<String, Object> notes = new HashMap<>(Map.of(NodeNoteKey.GUARD_LOOKUP.wire(), "lookup_tool"));
+        Map<String, Object> notes = new HashMap<>(Map.of(NodeNote.GUARD_LOOKUP.wire(), "lookup_tool"));
         NodeScope scope = HaltResolverTest.scope(notes, List.of());
         ToolExecutionContext ctx = mock(ToolExecutionContext.class);
         when(ctx.scope()).thenReturn(scope);

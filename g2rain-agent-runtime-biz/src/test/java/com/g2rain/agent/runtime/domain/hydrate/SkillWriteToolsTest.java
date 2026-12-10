@@ -23,7 +23,7 @@ class SkillWriteToolsTest {
         SkillContract contract = new SkillContract();
         contract.setTools(Map.of("save", write, "list", read));
 
-        Skill skill = new Skill("cms.article", "cms.article", List.of("list"), null, null, contract, null);
+        Skill skill = new Skill("cms.article", "cms.article", null, null, contract, null);
 
         assertThat(skill.writeTools()).containsExactly("save");
     }

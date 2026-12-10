@@ -8,7 +8,7 @@ import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.domain.react.ReActLoopContext;
 import com.g2rain.agent.runtime.domain.react.ReActLoopResult;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
@@ -651,18 +651,13 @@ public class DefaultReActLoop implements ReActLoop {
     }
 
     /**
-     * 把 finish 输出转成节点完成文案；空或字面 {@code null} 丢弃。
+     * 把 finish 输出转成节点完成文案；空或空白丢弃。
      *
-     * @param output finish 写出的产出；可空
-     * @return 完成文案；空、空白或字面 {@code null} 则为 {@code null}
+     * @param output finish 写出的产出文案；可空
+     * @return 完成文案；空或空白则为 {@code null}
      */
-    private static @Nullable String finishOutputText(@Nullable Object output) {
-        if (Objects.isNull(output)) {
-            return null;
-        }
-
-        String text = String.valueOf(output).trim();
-        return Strings.isBlank(text) || "null".equals(text) ? null : text;
+    private static @Nullable String finishOutputText(@Nullable String output) {
+        return Strings.blankToNull(Strings.trim(output));
     }
 
     /**
@@ -688,7 +683,7 @@ public class DefaultReActLoop implements ReActLoop {
      * @return 本轮可见工具
      */
     private static List<ToolCallback> offered(List<ToolCallback> tools, NodeScope scope) {
-        if (Objects.nonNull(scope.note(NodeNoteKey.GATED_WRITE))) {
+        if (Objects.nonNull(scope.note(NodeNote.GATED_WRITE))) {
             return tools;
         }
 

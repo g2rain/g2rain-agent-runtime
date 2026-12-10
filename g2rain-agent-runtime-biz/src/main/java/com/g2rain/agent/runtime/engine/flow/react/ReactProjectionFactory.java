@@ -6,7 +6,7 @@ import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.InputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.OutputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
-import com.g2rain.agent.runtime.domain.state.NodeNoteKey;
+import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.task.DelegateResult;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
@@ -467,13 +467,8 @@ public class ReactProjectionFactory {
      * @return 委派结果投影；无便签或无法解析时为 {@code null}
      */
     private ReactProjection.@Nullable DelegateResultView delegateResult(PromptAssembleRequest request) {
-        Object raw = request.node().note(NodeNoteKey.DELEGATE_RESULT);
-        if (Objects.isNull(raw)) {
-            return null;
-        }
-
         // 投影不清便签：由组装方确认块进入最终提示词后再清
-        DelegateResult result = typedDelegateResult(raw);
+        DelegateResult result = request.node().note(NodeNote.DELEGATE_RESULT);
         if (Objects.isNull(result)) {
             return null;
         }
@@ -484,25 +479,6 @@ public class ReactProjectionFactory {
             Strings.blankToNull(result.errorCode()),
             clipText(result.errorMessage())
         );
-    }
-
-    /**
-     * 把便签原值转成 {@link DelegateResult}。
-     *
-     * @param raw 节点便签原值
-     * @return 类型化结果；无法转换时为 {@code null}
-     */
-    private static @Nullable DelegateResult typedDelegateResult(Object raw) {
-        if (raw instanceof DelegateResult typed) {
-            return typed;
-        }
-
-        try {
-            return JSON.convert(raw, DelegateResult.class);
-        } catch (RuntimeException ex) {
-            log.warn("[Projection] delegateResult convert failed type={}", raw.getClass().getName(), ex);
-            return null;
-        }
     }
 
     /**
