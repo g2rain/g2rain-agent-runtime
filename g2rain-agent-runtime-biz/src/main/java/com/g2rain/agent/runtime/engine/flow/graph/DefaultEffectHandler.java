@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.engine.flow.graph;
 
 
+import com.g2rain.agent.runtime.domain.execute.ExecutorResult;
 import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
@@ -39,7 +40,7 @@ import java.util.Objects;
 /**
  * DefaultEffectHandler：默认副作用应用器。
  * <p>
- * 逐项处理：发布事件、保存/清除挂起（Facade checkpoint）、把停图结论写入帧。
+ * 逐项处理：标记节点、记下拒绝、保存/清除挂起（Facade checkpoint）、把停图结论写入帧与任务状态。
  * </p>
  *
  * @author alpha
@@ -99,6 +100,13 @@ public class DefaultEffectHandler implements EffectHandler {
 
         effects.forEach(effect -> {
             switch (effect) {
+                case GraphEffect.MarkNode marked -> {
+                    // RUNNING 的 startedAt 由 turn.mark 在尚无值时写入
+                    String errorCode = marked.errorCode();
+                    String errorMessage = marked.errorMessage();
+                    frame.turn().mark(marked.nodeId(), marked.status(), errorCode, errorMessage);
+                }
+                case GraphEffect.RecordRejection recorded -> frame.turn().recordRejection(recorded.rejection());
                 case GraphEffect.SaveSuspend s -> saveSuspend(frame, s);
                 case GraphEffect.ClearSuspend _ -> clearSuspend(frame);
                 case GraphEffect.Halt h -> halt(frame, h);
@@ -486,12 +494,18 @@ public class DefaultEffectHandler implements EffectHandler {
     }
 
     /**
-     * 把停图回执挂到帧上，结束图主循环。
+     * 把停图回执挂到帧上，并写下任务状态与焦点，结束图主循环。
      *
      * @param frame 当前图执行帧
      * @param halt  停图副作用，携带本轮结果
      */
     private void halt(GraphFrame frame, GraphEffect.Halt halt) {
-        frame.halt(halt.result());
+        ExecutorResult result = halt.result();
+        frame.halt(result);
+        frame.turn().setTaskStatus(result.status());
+        String nodeId = result.currentNodeId();
+        if (Strings.isNotBlank(nodeId)) {
+            frame.turn().focus(nodeId);
+        }
     }
 }

@@ -51,6 +51,7 @@ import tools.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 默认节点执行器：打开节点作用域、跑 ReAct，并按循环结果产出挂起、完成或失败副作用。
@@ -113,8 +114,10 @@ public class DefaultNodeRunner implements NodeRunner {
             long start = System.nanoTime();
             Trace.at(TraceStage.NODE, "node_start").kv("skillKey", node.getSkillKey()).kv("action", actionFor(node, frame)).info();
             List<GraphEffect> effects = execute(node, frame);
+            // 终态还在效果里，节点对象要等 EffectHandler 才改；轨迹取效果中的状态
+            NodeStatus endStatus = markedStatus(node.getNodeId(), effects).orElse(node.getStatus());
             Trace.at(TraceStage.NODE, "node_end")
-                .kv("status", node.getStatus())
+                .kv("status", endStatus)
                 .kv("errorCode", node.getErrorCode())
                 .kv("durationMs", (System.nanoTime() - start) / 1_000_000L)
                 .info();
@@ -127,7 +130,7 @@ public class DefaultNodeRunner implements NodeRunner {
      *
      * <ol>
      *   <li>Facade {@code open}（NodeSpace + 证据摘要）
-     *   <li>发 NODE_STARTED，节点推进 RUNNING
+     *   <li>发 NODE_STARTED（节点已由内核效果置为 RUNNING）
      *   <li>组装本节点对话消息（{@code facade.history}）
      *   <li>CONFIRM 时派发挂起上的待批工具
      *   <li>ReAct 循环 → 按结果产副作用
@@ -146,29 +149,33 @@ public class DefaultNodeRunner implements NodeRunner {
             frame.turn(), node.getNodeId(), Objects.isNull(skill) ? null : skill.contract()
         );
 
-        // provider 补入的节点且共享/会话里已有其产出：直接 SKIPPED，不跑工具、也不发 RUNNING
+        // provider 补入的节点且共享/会话里已有其产出：直接 SKIPPED，不跑工具
         if (Objects.nonNull(skill) && ProviderNodes.skipSatisfied(frame.turn(), node, skill)) {
             ProviderNodes.copySharedOutputs(frame.turn(), nodeScope, skill);
-            node.setStatus(NodeStatus.SKIPPED);
-            frame.turn().mark(node.getNodeId(), NodeStatus.SKIPPED, null, null);
+            effects.add(GraphEffect.MarkNode.of(node.getNodeId(), NodeStatus.SKIPPED));
             return effects;
         }
 
-        // 真正要跑才开节点步骤，并把节点推进 RUNNING；结束时按节点终态收尾步骤
+        // 真正要跑才开节点步骤；结束时按效果中的终态收尾步骤
         String startedCopy = Strings.isNotBlank(node.getTitle()) ? node.getTitle().trim() : RuntimeMessage.STEP_TITLE_DEFAULT.text();
         String stepId = stepEvents.start(StepStage.NODE, startedCopy, node.getNodeId(), null);
         boolean completed = false;
         try {
-            List<GraphEffect> result = proceed(node, frame, skill, nodeScope, effects);
+            // proceed 就地写入 effects 并原样返回，收尾直接读同一份列表
+            proceed(node, frame, skill, nodeScope, effects);
             completed = true;
-            return result;
+            return effects;
         } finally {
-            finishStep(stepId, node, completed);
+            // 节点对象上的状态要等效果落地；步骤收尾用效果里的目标态
+            NodeStatus status = markedStatus(node.getNodeId(), effects).orElse(node.getStatus());
+            finishStep(stepId, node, completed, status);
         }
     }
 
     /**
      * 节点已开跑：组历史与工具 → 写回查 / 确认续跑 → ReAct 循环 → 按结果产副作用。
+     *
+     * <p>RUNNING 已由内核在归约前落地，这里不再做选中迁移。</p>
      *
      * @param node      当前节点
      * @param frame     当前图执行帧
@@ -179,9 +186,6 @@ public class DefaultNodeRunner implements NodeRunner {
      */
     private List<GraphEffect> proceed(TaskNode node, GraphFrame frame, @Nullable Skill skill, NodeScope nodeScope,
                                       List<GraphEffect> effects) {
-        node.setStatus(nodeStateMachine.transit(NodeEvent.SELECTED, node.getStatus()).to());
-        frame.turn().mark(node.getNodeId(), node.getStatus(), null, null);
-
         // 历史与可见工具表必须在循环外组好，循环内只追加本轮消息
         List<ToolCallback> tools = nodeToolset.of(node, frame);
         List<ChatMessage> history = historyFor(node, frame, nodeScope, tools, skill);
@@ -208,19 +212,26 @@ public class DefaultNodeRunner implements NodeRunner {
             node.setResult(nodeResult.message().trim());
         }
 
-        // 用循环给出的事件过状态机，失败/取消才把错误码写进图节点
+        // 用循环给出的事件过状态机；错误码在循环结果上，这里按迁移目标产出 MarkNode
         NodeEvent event = nodeResult.nodeStatus().loopEvent();
-        NodeTransition transition = nodeStateMachine.transit(event, node.getStatus());
-        node.setStatus(transition.to());
+        NodeTransition transition = nodeStateMachine.transit(event, node.getStatus(), node.getNodeId());
+        NodeStatus to = transition.to();
         String errorCode = null;
         String errorMessage = null;
-        if (node.getStatus() == NodeStatus.FAILED) {
+        if (to == NodeStatus.FAILED) {
             errorCode = nodeResult.errorCode();
-            errorMessage = Strings.defaultIfBlank(nodeResult.message(), node.getStatus().name());
-        } else if (node.getStatus() == NodeStatus.CANCELLED) {
-            errorMessage = Strings.defaultIfBlank(nodeResult.message(), node.getStatus().name());
+            errorMessage = Strings.defaultIfBlank(nodeResult.message(), to.name());
+        } else if (to == NodeStatus.CANCELLED) {
+            errorMessage = Strings.defaultIfBlank(nodeResult.message(), to.name());
         }
-        frame.turn().mark(node.getNodeId(), node.getStatus(), errorCode, errorMessage);
+        // 收尾步骤在效果落地前读取错误信息，先写在节点上；MarkNode 再交给 EffectHandler
+        node.setErrorCode(errorCode);
+        node.setErrorMessage(errorMessage);
+        if (Objects.isNull(errorCode) && Objects.isNull(errorMessage)) {
+            effects.add(GraphEffect.MarkNode.of(node.getNodeId(), to));
+        } else {
+            effects.add(new GraphEffect.MarkNode(node.getNodeId(), to, errorCode, errorMessage));
+        }
 
         // 副作用（清挂起/存检查点/停图）交给图内核统一应用，本方法只产出清单
         effects.addAll(effectsOf(frame.graph(), node, nodeResult, event));
@@ -228,18 +239,19 @@ public class DefaultNodeRunner implements NodeRunner {
     }
 
     /**
-     * 按节点终态收尾节点步骤；异常中断按失败处理。
+     * 按效果中的节点终态收尾节点步骤；异常中断按失败处理。
      *
      * @param stepId    节点步骤；可空
      * @param node      刚跑完的节点
      * @param completed 是否正常返回
+     * @param status    本拍效果给出的目标态（效果尚未落地时用它，不读 {@code node.getStatus()}）
      */
-    private void finishStep(@Nullable String stepId, TaskNode node, boolean completed) {
+    private void finishStep(@Nullable String stepId, TaskNode node, boolean completed, NodeStatus status) {
         if (!completed) {
             stepEvents.fail(stepId, RuntimeMessage.STEP_FAILED.text(), null, null);
             return;
         }
-        switch (node.getStatus()) {
+        switch (status) {
             case FAILED -> stepEvents.fail(stepId,
                 Strings.defaultIfBlank(node.getErrorMessage(), RuntimeMessage.STEP_FAILED.text()), node.getErrorCode(), null);
             case SUSPENDED -> stepEvents.done(stepId, RuntimeMessage.STEP_WAITING.text());
@@ -248,6 +260,22 @@ public class DefaultNodeRunner implements NodeRunner {
             case SKIPPED -> stepEvents.done(stepId, node.getResult());
             default -> stepEvents.done(stepId, null);
         }
+    }
+
+    /**
+     * 从效果列表取该节点最后一次 {@link GraphEffect.MarkNode} 的目标态。
+     *
+     * @param nodeId  节点 id
+     * @param effects 本拍效果
+     * @return 目标态；没有标记效果时为空
+     */
+    private static Optional<NodeStatus> markedStatus(String nodeId, List<GraphEffect> effects) {
+        for (int i = effects.size() - 1; i >= 0; i--) {
+            if (effects.get(i) instanceof GraphEffect.MarkNode mark && nodeId.equals(mark.nodeId())) {
+                return Optional.of(mark.status());
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -265,8 +293,7 @@ public class DefaultNodeRunner implements NodeRunner {
         TaskGraph graph, TaskNode node, ReActLoopResult result, NodeEvent event) {
         String nodeId = node.getNodeId();
         List<GraphEffect> effects = new ArrayList<>();
-        boolean delegateChild = graph.getEdges().stream()
-            .anyMatch(edge -> edge.isDelegate() && nodeId.equals(edge.getFrom()));
+        boolean delegateChild = graph.isDelegateChild(nodeId);
         return switch (event) {
             // 断点在节点被唤醒时已消费，完成时无需再清
             case LOOP_DONE, LOOP_SKIPPED -> effects;

@@ -6,7 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * 节点证据的轻量索引和摘要。
@@ -44,10 +43,9 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
                            @Nullable String payloadId, int round, String traceId, @Nullable String detail) {
 
     /**
-     * 实体候选复制为不可变列表；传入为空时记成空列表。
+     * 实体候选复制为不可变列表。
      */
     public EvidenceHead {
-        // 没传候选时记成空列表，避免调用方和反序列化传入 null
         entities = List.copyOf(entities);
     }
 

@@ -188,11 +188,8 @@ public final class DefaultAgentResolver implements AgentResolver {
      */
     private static void failNoMatch(TurnContext ctx, RuntimeMessage message, TurnStatus status, @Nullable Long agentId) {
         ctx.setFailed(true);
-        TurnResult result = new TurnResult();
-        result.setConversationId(ctx.getRequest().getConversationId());
-        result.setTaskId(ctx.getTurn().task().map(TaskMetadata::getTaskId).orElse(null));
-        result.setContent(message.text());
-        result.setStatus(status);
+        String taskId = ctx.getTurn().task().map(TaskMetadata::getTaskId).orElse(null);
+        TurnResult result = TurnResult.of(ctx.getRequest().getConversationId(), taskId, status, message.text());
         ctx.setResult(result);
         ctx.setDecision(TurnDecision.empty());
         TraceEvent event = Trace.at(TraceStage.DECISION, "agent_unbound").kv("reason", message).kv("agentId", agentId);

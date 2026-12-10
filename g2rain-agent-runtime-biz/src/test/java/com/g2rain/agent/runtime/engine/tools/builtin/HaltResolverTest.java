@@ -131,9 +131,9 @@ class HaltResolverTest {
     @Test
     void t6_followUp_usesLatestEvidenceAfterInPlaceReplace() {
         EvidenceHead a = new EvidenceHead("A", "list", SideEffect.NONE, EvidenceStatus.SUCCESS, true, false,
-            Map.of("id", 1), FailureKind.NONE, null, null, null, null, null, null, null, 1, "trace-1", null);
+            Map.of("id", 1), FailureKind.NONE, null, null, null, null, null, List.of(), null, 1, "trace-1", null);
         EvidenceHead b = new EvidenceHead("B", "list", SideEffect.NONE, EvidenceStatus.SUCCESS, true, false,
-            Map.of("id", 3), FailureKind.NONE, null, null, null, null, null, null, null, 1, "trace-1", null);
+            Map.of("id", 3), FailureKind.NONE, null, null, null, null, null, List.of(), null, 1, "trace-1", null);
         com.g2rain.agent.runtime.engine.state.DefaultNodeScope scope = liveScope();
         scope.addEvidence(a);
         scope.addEvidence(b);
@@ -220,6 +220,6 @@ class HaltResolverTest {
     private static EvidenceHead head(EvidenceStatus status, @Nullable Boolean businessOk, @Nullable Boolean empty,
                                      @Nullable Map<String, Integer> extractCounts) {
         return new EvidenceHead("e1", "list", SideEffect.NONE, status, businessOk, empty, extractCounts,
-            FailureKind.NONE, null, null, null, null, null, null, null, 1, "trace-1", null);
+            FailureKind.NONE, null, null, null, null, null, List.of(), null, 1, "trace-1", null);
     }
 }

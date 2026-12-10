@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
  *   <li>按节点 dependsOn 自动补边</li>
  *   <li>按 ID 查找、找挂起节点、唤醒焦点</li>
  *   <li>{@link #nextWave(String)}：算出本波可跑节点，本轮焦点优先（当前实现单节点调度）</li>
- *   <li>{@link #resumeAwaiting()}：委派子节点终态后回醒父节点；链损坏的父节点 id 交由图内核经 {@code turn.mark} 失败</li>
+ *   <li>{@link #resumeAwaiting()}：只查询应回醒或链损坏的父节点，不改状态；升 READY / 失败由内核产出效果</li>
  * </ul>
  * 方法均同步或依赖可变列表，多线程场景需外部串行化访问。
  * </p>
@@ -63,6 +63,53 @@ public class TaskGraph {
         node.getDependsOn().forEach(from -> edges.add(
             new TaskEdge(from, node.getNodeId())
         ));
+    }
+
+    /**
+     * 增加一条普通依赖：{@code to} 依赖 {@code from}，并补一条边。
+     *
+     * <p>两端相同，或 {@code to} 不在图上、已经依赖 {@code from} 时不改。不改节点状态。</p>
+     *
+     * @param from 上游节点 id
+     * @param to   下游节点 id
+     */
+    public synchronized void link(String from, String to) {
+        if (from.equals(to)) {
+            return;
+        }
+
+        TaskNode consumer = find(to);
+        if (Objects.isNull(consumer) || consumer.getDependsOn().contains(from)) {
+            return;
+        }
+
+        consumer.getDependsOn().add(from);
+        edges.add(new TaskEdge(from, to));
+    }
+
+    /**
+     * 节点是否为委派子节点：存在以它为起点的委派边。
+     *
+     * @param nodeId 节点 id
+     * @return 是委派子节点时为 {@code true}
+     */
+    public boolean isDelegateChild(String nodeId) {
+        return edges.stream().anyMatch(edge ->
+            edge.isDelegate() && nodeId.equals(edge.getFrom())
+        );
+    }
+
+    /**
+     * 是否存在从子节点指向父节点的委派边。
+     *
+     * @param child  子节点 id
+     * @param parent 父节点 id
+     * @return 存在对应委派边时为 {@code true}
+     */
+    public boolean hasDelegateEdge(String child, String parent) {
+        return edges.stream().anyMatch(edge ->
+            edge.isDelegate() && child.equals(edge.getFrom()) && parent.equals(edge.getTo())
+        );
     }
 
     /**
@@ -287,39 +334,15 @@ public class TaskGraph {
      * @param focusNodeId 要置为 READY 的挂起节点 ID
      */
     public void readySuspendedFocus(@Nullable String focusNodeId) {
-        // 空白焦点 ID：静默不做
-        if (Strings.isBlank(focusNodeId)) {
-            return;
-        }
-
-        if (Collections.isEmpty(nodes)) {
-            return;
-        }
-
-        // 与 focusSuspended 同逻辑，只改状态不回传节点
-        for (TaskNode node : nodes) {
-            // ID 对不上就跳过
-            if (!focusNodeId.equals(node.getNodeId())) {
-                continue;
-            }
-
-            // 非挂起则不能改 READY
-            if (!node.getStatus().isSuspended()) {
-                continue;
-            }
-
-            // SUSPENDED → READY
-            node.setStatus(NodeStatus.READY);
-            return;
-        }
+        focusSuspended(focusNodeId);
     }
 
     /**
-     * 计算下一波可执行节点，并在必要时把 PENDING 升为 READY。
+     * 计算下一波可执行节点，不改任何节点状态。
      * <p>
      * 步骤：收集已 unlocksDownstream 的节点 ID；焦点节点排在最前，其余按列表顺序遍历，
-     * 跳过不可调度的，依赖未齐的也跳过；依赖齐的 PENDING 升 READY 后加入波。
-     * 委派回醒由调用方先执行 {@link #resumeAwaiting()} 并处理损坏链。
+     * 跳过不可调度的，依赖未齐的也跳过；依赖齐的节点（含仍为 PENDING 的）加入波。
+     * 委派回醒由调用方先执行 {@link #resumeAwaiting()}，升 READY 由图内核效果完成。
      * 当前实现在加入第一个节点后 break（单节点调度）；要同级并行时去掉该 break。
      * 焦点优先保证本轮唤醒的节点（确认审批、回答追问）先执行，而不是被列表中靠前的其他节点抢先。
      * </p>
@@ -352,12 +375,7 @@ public class TaskGraph {
                 continue;
             }
 
-            // 依赖齐了：PENDING → READY，再入波
-            if (status.isPending()) {
-                node.setStatus(NodeStatus.READY);
-            }
-
-            // 本节点可调度，加入本波
+            // 依赖齐了即入波；PENDING 升 READY 由图内核效果完成
             wave.add(node);
 
             /*
@@ -427,22 +445,23 @@ public class TaskGraph {
     }
 
     /**
-     * 扫描 WAITING_DELEGATE 发起节点：前置终态后回 READY；前置缺失则返回父节点 id，不改其状态。
+     * 扫描 WAITING_DELEGATE 发起节点，只查询、不改状态。
      * <p>
-     * 前置 FAILED / CANCELLED / SKIPPED 不连锁失败，仅回 READY（观察由 open 写 {@code delegateResult}）。
-     * 损坏链由调用方经 {@code turn.mark} 置 FAILED。
+     * {@link DelegateScan#wake()} 为子节点均已终态的父节点；{@link DelegateScan#broken()} 为没有子节点或子节点缺失的父节点。
+     * 前置 FAILED / CANCELLED / SKIPPED 不连锁失败，只记入 wake（升 READY 由图内核效果完成）。
      * </p>
      *
-     * @return 委派链损坏的父节点 id；没有为空列表
+     * @return 应回醒与链损坏的父节点 id
      */
-    public List<String> resumeAwaiting() {
+    public DelegateScan resumeAwaiting() {
         if (Collections.isEmpty(nodes)) {
-            return List.of();
+            return new DelegateScan(List.of(), List.of());
         }
 
+        List<String> wake = new ArrayList<>();
         List<String> broken = new ArrayList<>();
         for (TaskNode parent : nodes) {
-            // 只回醒等委派的发起节点
+            // 只看等委派的发起节点
             if (parent.getStatus() != NodeStatus.WAITING_DELEGATE) {
                 continue;
             }
@@ -452,7 +471,7 @@ public class TaskGraph {
                 .filter(edge -> parent.getNodeId().equals(edge.getTo()))
                 .map(TaskEdge::getFrom)
                 .toList();
-            // 委派边指向缺失节点：链已坏，交由图内核 mark，本方法不改状态
+            // 没有子节点，或委派边指向缺失节点：链已坏，本方法不改状态
             if (Collections.isEmpty(childIds) || childIds.stream().anyMatch(id -> Objects.isNull(find(id)))) {
                 broken.add(parent.getNodeId());
                 continue;
@@ -460,13 +479,24 @@ public class TaskGraph {
 
             boolean childStillOpen = childIds.stream()
                 .map(this::find)
-                .anyMatch(o -> Objects.nonNull(o) && !o.getStatus().isTerminal());
+                .anyMatch(child -> Objects.nonNull(child) && !child.getStatus().isTerminal());
             if (!childStillOpen) {
-                // 子节点均终态：父节点回 READY，FAILED 子节点不连锁失败
-                parent.setStatus(NodeStatus.READY);
+                // 子节点均终态：记入 wake，FAILED 子节点不连锁失败
+                wake.add(parent.getNodeId());
             }
         }
-        return broken;
+        return new DelegateScan(List.copyOf(wake), List.copyOf(broken));
+    }
+
+    /**
+     * 委派回醒扫描结果：应升 READY 的父节点，以及链已损坏的父节点。
+     *
+     * @param wake   子节点都已终态、应回醒的父节点 id
+     * @param broken 没有子节点或子节点缺失的父节点 id
+     * @author alpha
+     * @since 2026/12/10
+     */
+    public record DelegateScan(List<String> wake, List<String> broken) {
     }
 
     /**

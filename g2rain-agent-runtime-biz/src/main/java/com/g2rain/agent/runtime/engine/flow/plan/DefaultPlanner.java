@@ -194,7 +194,7 @@ public class DefaultPlanner implements Planner {
         }
         // 开任务时未写下 goal 才用本轮规划目标回填，避免覆盖意图摘要
         if (Strings.isBlank(task.getGoalSummary()) && Strings.isNotBlank(goal)) {
-            task.setGoalSummary(goal.trim());
+            turn.setGoalSummary(goal.trim());
         }
 
         Trace.at(TraceStage.PLAN, "planned")

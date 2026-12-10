@@ -22,10 +22,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -87,11 +84,12 @@ class DefaultNodeRunnerErrorCodeTest {
         when(reActLoop.run(any())).thenReturn(new ReActLoopResult(NodeStatus.FAILED, "rounds", null, null,
             RuntimeErrorCode.NODE_ROUNDS_EXHAUSTED.code()));
 
-        runner.run(node, frame);
+        List<GraphEffect> effects = runner.run(node, frame);
 
-        assertThat(node.getStatus()).isEqualTo(NodeStatus.FAILED);
-        verify(turn).mark(eq("n1"), eq(NodeStatus.FAILED), eq(RuntimeErrorCode.NODE_ROUNDS_EXHAUSTED.code()),
-            eq("rounds"));
+        // 终态在效果里，节点对象要等 EffectHandler 才改
+        assertThat(node.getStatus()).isEqualTo(NodeStatus.READY);
+        assertThat(effects).contains(new GraphEffect.MarkNode("n1", NodeStatus.FAILED,
+            RuntimeErrorCode.NODE_ROUNDS_EXHAUSTED.code(), "rounds"));
     }
 
     /** N5：连续无进展 → 42257。 */
@@ -100,9 +98,10 @@ class DefaultNodeRunnerErrorCodeTest {
         when(reActLoop.run(any())).thenReturn(new ReActLoopResult(NodeStatus.FAILED, "stalled", null, null,
             RuntimeErrorCode.NODE_STALLED.code()));
 
-        runner.run(node, frame);
+        List<GraphEffect> effects = runner.run(node, frame);
 
-        verify(turn).mark(eq("n1"), eq(NodeStatus.FAILED), eq(RuntimeErrorCode.NODE_STALLED.code()), eq("stalled"));
+        assertThat(effects).contains(new GraphEffect.MarkNode("n1", NodeStatus.FAILED,
+            RuntimeErrorCode.NODE_STALLED.code(), "stalled"));
     }
 
     /** N6：builtin_node_fail → 42258，文案为模型原因。 */
@@ -111,10 +110,10 @@ class DefaultNodeRunnerErrorCodeTest {
         when(reActLoop.run(any())).thenReturn(new ReActLoopResult(NodeStatus.FAILED, "下游超时", null, null,
             RuntimeErrorCode.NODE_DECLARED_FAILED.code()));
 
-        runner.run(node, frame);
+        List<GraphEffect> effects = runner.run(node, frame);
 
-        verify(turn).mark(eq("n1"), eq(NodeStatus.FAILED), eq(RuntimeErrorCode.NODE_DECLARED_FAILED.code()),
-            eq("下游超时"));
+        assertThat(effects).contains(new GraphEffect.MarkNode("n1", NodeStatus.FAILED,
+            RuntimeErrorCode.NODE_DECLARED_FAILED.code(), "下游超时"));
     }
 
     /** N7：取消 → errorCode 为空。 */
@@ -122,8 +121,8 @@ class DefaultNodeRunnerErrorCodeTest {
     void n7_cancelled_errorCodeNull() {
         when(reActLoop.run(any())).thenReturn(new ReActLoopResult(NodeStatus.CANCELLED, "cancelled", null, null));
 
-        runner.run(node, frame);
+        List<GraphEffect> effects = runner.run(node, frame);
 
-        verify(turn).mark(eq("n1"), eq(NodeStatus.CANCELLED), isNull(), eq("cancelled"));
+        assertThat(effects).contains(new GraphEffect.MarkNode("n1", NodeStatus.CANCELLED, null, "cancelled"));
     }
 }

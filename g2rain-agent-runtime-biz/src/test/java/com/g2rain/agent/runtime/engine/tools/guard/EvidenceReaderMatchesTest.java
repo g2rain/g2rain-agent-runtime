@@ -84,6 +84,6 @@ class EvidenceReaderMatchesTest {
 
     private static EvidenceHead head(String evidenceId, EvidenceStatus status, Boolean businessOk) {
         return new EvidenceHead(evidenceId, "tool", SideEffect.NONE, status, businessOk, null, null, FailureKind.NONE,
-            null, null, null, null, null, null, null, 1, "trace", null);
+            null, null, null, null, null, List.of(), null, 1, "trace", null);
     }
 }

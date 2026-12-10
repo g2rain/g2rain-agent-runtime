@@ -22,27 +22,29 @@ class TaskGraphResumeAwaitingTest {
         graph.setNodes(List.of(parent));
         graph.setEdges(List.of(new TaskEdge("missing", "parent", EdgeType.DELEGATE)));
 
-        List<String> broken = graph.resumeAwaiting();
+        TaskGraph.DelegateScan scan = graph.resumeAwaiting();
 
-        assertThat(broken).containsExactly("parent");
+        assertThat(scan.broken()).containsExactly("parent");
+        assertThat(scan.wake()).isEmpty();
         assertThat(parent.getStatus()).isEqualTo(NodeStatus.WAITING_DELEGATE);
         assertThat(parent.getErrorCode()).isNull();
         assertThat(parent.getFinishedAt()).isNull();
     }
 
-    /** N13：子节点都已终态 → 父回到 READY，返回空列表。 */
+    /** N13：子节点都已终态 → wake 含父节点，状态保持 WAITING_DELEGATE。 */
     @Test
-    void n13_resumeAwaiting_childrenTerminal_readyAndEmpty() {
+    void n13_resumeAwaiting_childrenTerminal_wakeWithoutMutation() {
         TaskGraph graph = new TaskGraph();
         TaskNode parent = node("parent", NodeStatus.WAITING_DELEGATE);
         TaskNode child = node("child", NodeStatus.DONE);
         graph.setNodes(List.of(parent, child));
         graph.setEdges(List.of(new TaskEdge("child", "parent", EdgeType.DELEGATE)));
 
-        List<String> broken = graph.resumeAwaiting();
+        TaskGraph.DelegateScan scan = graph.resumeAwaiting();
 
-        assertThat(broken).isEmpty();
-        assertThat(parent.getStatus()).isEqualTo(NodeStatus.READY);
+        assertThat(scan.wake()).containsExactly("parent");
+        assertThat(scan.broken()).isEmpty();
+        assertThat(parent.getStatus()).isEqualTo(NodeStatus.WAITING_DELEGATE);
     }
 
     private static TaskNode node(String id, NodeStatus status) {

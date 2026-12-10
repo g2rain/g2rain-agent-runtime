@@ -1,7 +1,6 @@
 package com.g2rain.agent.runtime.engine.flow.plan;
 
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
-import com.g2rain.agent.runtime.domain.graph.TaskEdge;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.InputSpec;
@@ -209,7 +208,7 @@ public final class ProviderNodes {
         provider.setObjective(provider.getTitle());
         provider.setStatus(NodeStatus.READY);
         provider.setProviderInserted(true);
-        graph.getNodes().add(provider);
+        graph.addNode(provider);
         link(graph, consumer, provider.getNodeId());
         return true;
     }
@@ -276,8 +275,7 @@ public final class ProviderNodes {
             return false;
         }
 
-        consumer.getDependsOn().add(fromId);
-        graph.getEdges().add(new TaskEdge(fromId, consumer.getNodeId()));
+        graph.link(fromId, consumer.getNodeId());
         if (consumer.getStatus() == NodeStatus.READY) {
             // 新依赖尚未完成，不能继续当本波可跑节点
             consumer.setStatus(NodeStatus.PENDING);

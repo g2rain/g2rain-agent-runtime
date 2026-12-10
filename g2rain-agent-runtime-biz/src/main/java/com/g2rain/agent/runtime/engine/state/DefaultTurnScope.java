@@ -17,6 +17,7 @@ import com.g2rain.agent.runtime.domain.state.task.ClosedTask;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.NodeSpace;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
+import com.g2rain.agent.runtime.domain.state.task.RejectedAction;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.ResumeMark;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
@@ -626,6 +627,54 @@ public final class DefaultTurnScope implements TurnScope {
         }
         if (status.isTerminal()) {
             node.setFinishedAt(now);
+        }
+    }
+
+    /**
+     * 写下目标是否达成；没有活跃任务时忽略。
+     *
+     * @param goalMet 目标已达成时为 {@code true}
+     */
+    @Override
+    public void setGoalMet(boolean goalMet) {
+        if (Objects.nonNull(task)) {
+            task.setGoalMet(goalMet);
+        }
+    }
+
+    /**
+     * 写下任务目标摘要；没有活跃任务时忽略。
+     *
+     * @param goalSummary 目标摘要
+     */
+    @Override
+    public void setGoalSummary(String goalSummary) {
+        if (Objects.nonNull(task)) {
+            task.setGoalSummary(goalSummary);
+        }
+    }
+
+    /**
+     * 记下用户拒绝的待批动作；没有活跃任务时忽略。
+     *
+     * @param rejection 被拒绝的动作
+     */
+    @Override
+    public void recordRejection(RejectedAction rejection) {
+        if (Objects.nonNull(task)) {
+            task.setRejected(rejection);
+        }
+    }
+
+    /**
+     * 写下任务状态；没有活跃任务时忽略。
+     *
+     * @param status 任务状态
+     */
+    @Override
+    public void setTaskStatus(TaskStatus status) {
+        if (Objects.nonNull(task)) {
+            task.setStatus(status);
         }
     }
 

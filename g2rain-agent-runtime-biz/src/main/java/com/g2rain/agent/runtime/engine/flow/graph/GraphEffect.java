@@ -2,8 +2,10 @@ package com.g2rain.agent.runtime.engine.flow.graph;
 
 
 import com.g2rain.agent.runtime.domain.execute.ExecutorResult;
+import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
+import com.g2rain.agent.runtime.domain.state.task.RejectedAction;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
@@ -16,7 +18,7 @@ import java.util.List;
 /**
  * GraphEffect（图副作用）：本拍归约后、待应用到帧/图上的动作。
  * <p>
- * 含：保存挂起、清除挂起、停图挂回执。执行步骤由各环节经 {@code StepEvents} 直接推送，不走副作用。
+ * 含：标记节点、记下拒绝、保存挂起、清除挂起、停图挂回执。执行步骤由各环节经 {@code StepEvents} 直接推送，不走副作用。
  * </p>
  *
  * @author alpha
@@ -100,6 +102,44 @@ public sealed interface GraphEffect {
      * @param result 执行回执
      */
     record Halt(ExecutorResult result) implements GraphEffect {
+
+    }
+
+    /**
+     * 把图上某个节点标成目标状态，并带上失败码与说明。
+     *
+     * <p>只描述要写成什么样，真正改节点的是 {@link EffectHandler}。成功、跳过、回醒时错误信息为空。</p>
+     *
+     * @param nodeId       节点 id
+     * @param status       要写成的状态
+     * @param errorCode    失败码；没有为空
+     * @param errorMessage 失败说明；没有为空
+     * @author alpha
+     * @since 2026/12/10
+     */
+    record MarkNode(String nodeId, NodeStatus status, @Nullable String errorCode,
+                    @Nullable String errorMessage) implements GraphEffect {
+
+        /**
+         * 不带错误码与说明的节点标记。
+         *
+         * @param nodeId 节点 id
+         * @param status 要写成的状态
+         * @return 错误信息均为 {@code null} 的标记
+         */
+        public static MarkNode of(String nodeId, NodeStatus status) {
+            return new MarkNode(nodeId, status, null, null);
+        }
+    }
+
+    /**
+     * 记下用户拒绝的待批动作，供后续任务还原已经给出的参数。
+     *
+     * @param rejection 被拒绝的动作（工具名与脱敏后的参数）
+     * @author alpha
+     * @since 2026/12/10
+     */
+    record RecordRejection(RejectedAction rejection) implements GraphEffect {
 
     }
 }

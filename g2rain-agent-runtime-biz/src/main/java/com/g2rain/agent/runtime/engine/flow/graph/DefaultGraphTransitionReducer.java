@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -47,7 +48,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
     /**
      * 节点执行器：执行波时跑波内首个节点。
      */
-    private final DefaultNodeRunner nodeRunner;
+    private final NodeRunner nodeRunner;
 
     /**
      * 节点状态机：关挂起时推进节点态。
@@ -66,7 +67,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
         List<GraphEffect> effects = switch (step) {
             // 用户拒绝/取消：关挂起并停图
             case GraphStep.CloseByAction _ -> closeByAction(frame);
-            // 续跑唤醒：挂起节点改为 READY，本拍无副作用
+            // 续跑唤醒：产出 READY 与清挂起，不在这里改节点
             case GraphStep.WakeFocus _ -> wakeFocus(frame);
             // 无可跑节点：按图状态产出最终停图回执
             case GraphStep.ResolveIdle _ -> resolveIdle(frame);
@@ -79,16 +80,17 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
     }
 
     /**
-     * 按用户动作关闭挂起焦点：取消与拒绝都把节点置为 CANCELLED、任务置为 CANCELLED。
+     * 按用户动作关闭挂起焦点：取消与拒绝都产出 CANCELLED 标记，并以取消停图。
      *
-     * <p>拒绝时回执带上未执行的操作（审批摘要），并提示用户可以换个做法再说。</p>
+     * <p>拒绝时另记被拒动作；回执带上未执行的操作（审批摘要），并提示用户可以换个做法再说。</p>
      *
      * @param frame 当前图执行帧
      * @return 停图副作用；找不到挂起点时退回空闲收口
      */
     private List<GraphEffect> closeByAction(GraphFrame frame) {
-        // 按焦点找挂起节点；焦点空则取图上第一个挂起节点
-        TaskNode node = frame.graph().focusSuspended(frame.currentNodeId());
+        // 只查看挂起焦点，不改状态；空白焦点与 focusSuspended 一样视为没有可关节点
+        String focusId = frame.currentNodeId();
+        TaskNode node = Strings.isBlank(focusId) ? null : frame.graph().peekSuspendedFocus(focusId);
         if (Objects.isNull(node)) {
             // 没有可关的挂起点：按当前图态收口
             return resolveIdle(frame);
@@ -97,19 +99,20 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
         // CANCEL → 取消；其余关挂起动作（典型拒绝审批）→ 拒绝；两者都按取消收口
         boolean rejected = !ResumeAction.isCancel(frame.action());
         NodeEvent event = rejected ? NodeEvent.USER_REJECTED : NodeEvent.USER_CANCELLED;
-        NodeTransition transition = nodeStateMachine.transit(event, node.getStatus());
-        frame.turn().mark(node.getNodeId(), transition.to(), null, null);
+        NodeTransition transition = nodeStateMachine.transit(event, node.getStatus(), node.getNodeId());
+        List<GraphEffect> effects = new ArrayList<>(transition.effects());
+        effects.add(new GraphEffect.ClearSuspend(node.getNodeId()));
 
         String message = null;
         if (rejected) {
             message = rejectedMessage(frame, node);
             RejectedAction action = rejectedAction(frame, node);
-            frame.turn().task().ifPresent(task -> task.setRejected(action));
+            if (Objects.nonNull(action)) {
+                effects.add(new GraphEffect.RecordRejection(action));
+            }
         }
-        return List.of(
-            new GraphEffect.ClearSuspend(node.getNodeId()),
-            new GraphEffect.Halt(new ExecutorResult(TaskStatus.CANCELLED, node.getNodeId(), message, null, List.of()))
-        );
+        effects.add(new GraphEffect.Halt(new ExecutorResult(TaskStatus.CANCELLED, node.getNodeId(), message)));
+        return effects;
     }
 
     /**
@@ -187,21 +190,23 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
     }
 
     /**
-     * 唤醒焦点挂起节点为 READY，并消费断点：用户已在本轮回应，断点不再是"等待中"。
+     * 唤醒焦点：产出 READY 与清挂起，不在这里改节点。用户已在本轮回应，断点不再是"等待中"。
      *
      * <p>消费后的断点仍可经 {@code turn.resumed()} 读取，确认续跑时据此派发待批写操作。</p>
      *
      * @param frame 当前图执行帧
-     * @return 清挂起副作用；没有挂起焦点时为空
+     * @return READY 与清挂起；没有挂起焦点时为空
      */
     private List<GraphEffect> wakeFocus(GraphFrame frame) {
         TaskNode focus = frame.graph().peekSuspendedFocus(frame.currentNodeId());
-        frame.graph().readySuspendedFocus(frame.currentNodeId());
         if (Objects.isNull(focus)) {
             return List.of();
         }
 
-        return List.of(new GraphEffect.ClearSuspend(focus.getNodeId()));
+        return List.of(
+            GraphEffect.MarkNode.of(focus.getNodeId(), NodeStatus.READY),
+            new GraphEffect.ClearSuspend(focus.getNodeId())
+        );
     }
 
     /**
@@ -217,11 +222,14 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
     /**
      * 执行本波：当前只跑波内第一个节点。
      *
+     * <p>与 {@link com.g2rain.agent.runtime.domain.graph.TaskGraph#nextWave} 的单节点调度预留对应；放开并行时两处一起改。</p>
+     *
      * @param wave  本波节点
      * @param frame 当前图执行帧
      * @return 节点执行产出的副作用
      */
     private List<GraphEffect> executeWave(List<TaskNode> wave, GraphFrame frame) {
+        // 只跑第一个节点，与 TaskGraph.nextWave 的单节点调度预留对应；放开并行时两处一起改
         return nodeRunner.run(wave.getFirst(), frame);
     }
 
@@ -251,7 +259,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
         for (TaskNode node : graph.getNodes()) {
             NodeStatus status = node.getStatus();
             if (status == NodeStatus.FAILED) {
-                if (delegateChild(graph, node)) {
+                if (graph.isDelegateChild(node.getNodeId())) {
                     continue;
                 }
 
@@ -259,7 +267,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
             }
 
             if (status == NodeStatus.CANCELLED) {
-                if (delegateChild(graph, node)) {
+                if (graph.isDelegateChild(node.getNodeId())) {
                     continue;
                 }
 
@@ -296,19 +304,6 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
             checkpoint.getQuestion(),
             checkpoint.getType(),
             List.copyOf(checkpoint.getAllowedActions())
-        );
-    }
-
-    /**
-     * DELEGATE 边的前置（子）节点：失败只写 {@code delegateResult}，不把整图打成 FAILED。
-     *
-     * @param graph 当前任务图
-     * @param node  待判断节点
-     * @return 该节点是委派子节点时为 {@code true}
-     */
-    private static boolean delegateChild(TaskGraph graph, TaskNode node) {
-        return graph.getEdges().stream().anyMatch(edge ->
-            edge.isDelegate() && node.getNodeId().equals(edge.getFrom())
         );
     }
 }

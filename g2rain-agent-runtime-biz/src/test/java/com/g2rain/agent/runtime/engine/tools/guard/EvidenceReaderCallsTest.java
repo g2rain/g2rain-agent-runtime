@@ -193,6 +193,6 @@ class EvidenceReaderCallsTest {
     private static EvidenceHead head(String evidenceId, String tool, SideEffect sideEffect, EvidenceStatus status,
                                      Boolean businessOk) {
         return new EvidenceHead(evidenceId, tool, sideEffect, status, businessOk, null, null, FailureKind.NONE,
-            null, null, null, null, null, null, null, 1, "trace", null);
+            null, null, null, null, null, List.of(), null, 1, "trace", null);
     }
 }

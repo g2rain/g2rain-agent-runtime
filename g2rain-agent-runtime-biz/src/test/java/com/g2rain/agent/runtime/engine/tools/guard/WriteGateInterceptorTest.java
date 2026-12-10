@@ -121,7 +121,7 @@ class WriteGateInterceptorTest {
     @Test
     void reused_shouldReturnSuccess() {
         EvidenceHead head = EvidenceHead.fromRecord("ev-9", "save", SideEffect.WRITE, EvidenceStatus.SUCCESS, true,
-            false, FailureKind.NONE, null, null, "已保存", null, null, null, 1, "trace", null);
+            false, FailureKind.NONE, null, null, "已保存", null, List.of(), null, 1, "trace", null);
         ObjectNode payload = JsonNodeFactory.instance.objectNode().put("ok", true);
         when(stateFacade.existing(any(), any())).thenReturn(Optional.of(new PrewriteResult.Reused("ev-9")));
         when(stateFacade.payload(any(), eq("task-1"), eq("ev-9"))).thenReturn(payload);

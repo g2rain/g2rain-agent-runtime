@@ -112,4 +112,50 @@ public final class TurnResult {
         result.setContent(message);
         return result;
     }
+
+    /**
+     * 按给定状态组装回执，带上会话和可选的任务定位。
+     *
+     * @param conversationId 会话 ID
+     * @param taskId         任务 ID；可空
+     * @param status         回执状态
+     * @param content        回给用户的文案
+     * @return 已填定位与状态的回执
+     */
+    public static TurnResult of(String conversationId, @Nullable String taskId, TurnStatus status, String content) {
+        TurnResult result = new TurnResult();
+        result.setConversationId(conversationId);
+        result.setTaskId(taskId);
+        result.setStatus(status);
+        result.setContent(content);
+        return result;
+    }
+
+    /**
+     * 带错误码的失败回执，不含会话定位。
+     *
+     * @param content   失败文案
+     * @param errorCode 业务错误码
+     * @return status=FAILED 且带错误码的回执
+     */
+    public static TurnResult failWithCode(String content, String errorCode) {
+        TurnResult result = new TurnResult();
+        result.setStatus(TurnStatus.FAILED);
+        result.setContent(content);
+        result.setErrorCode(errorCode);
+        return result;
+    }
+
+    /**
+     * 仅含失败文案的回执，不含会话定位。
+     *
+     * @param content 失败文案
+     * @return status=FAILED 的回执
+     */
+    public static TurnResult failed(String content) {
+        TurnResult result = new TurnResult();
+        result.setStatus(TurnStatus.FAILED);
+        result.setContent(content);
+        return result;
+    }
 }

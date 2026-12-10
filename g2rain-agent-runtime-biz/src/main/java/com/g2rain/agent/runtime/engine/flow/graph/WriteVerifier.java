@@ -93,8 +93,7 @@ public class WriteVerifier {
                 continue;
             }
             String ask = RuntimeMessage.VERIFY_ASK.text();
-            node.setStatus(NodeStatus.SUSPENDED);
-            frame.turn().mark(node.getNodeId(), NodeStatus.SUSPENDED, null, null);
+            effects.add(GraphEffect.MarkNode.of(node.getNodeId(), NodeStatus.SUSPENDED));
             effects.add(new GraphEffect.SaveSuspend(node.getNodeId(), HaltReason.VERIFY, ask, null, List.of(),
                 List.of()));
             effects.add(new GraphEffect.Halt(new ExecutorResult(TaskStatus.SUSPENDED, node.getNodeId(), ask,

@@ -39,7 +39,7 @@ class GoalEvidenceAssemblerTest {
     @Test
     void p6_calls_excludesBusinessFailure() {
         EvidenceHead failed = new EvidenceHead("e1", "save", SideEffect.WRITE, EvidenceStatus.SUCCESS,
-            false, false, null, FailureKind.NONE, null, null, null, "业务失败摘要", null, null, null, 1, "t", null);
+            false, false, null, FailureKind.NONE, null, null, null, "业务失败摘要", null, List.of(), null, 1, "t", null);
         TaskNode node = new TaskNode();
         node.setNodeId("n1");
         node.setStatus(NodeStatus.DONE);

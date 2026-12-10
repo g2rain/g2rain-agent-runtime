@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.progress.TurnProgress;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
+import com.g2rain.agent.runtime.domain.state.task.RejectedAction;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
@@ -213,6 +214,34 @@ public interface TurnScope {
      * @param errorMessage 失败说明；成功为空
      */
     void mark(String nodeId, NodeStatus status, @Nullable String errorCode, @Nullable String errorMessage);
+
+    /**
+     * 写下目标是否达成；没有活跃任务时忽略。
+     *
+     * @param goalMet 目标已达成时为 {@code true}
+     */
+    void setGoalMet(boolean goalMet);
+
+    /**
+     * 写下任务目标摘要；没有活跃任务时忽略。
+     *
+     * @param goalSummary 目标摘要
+     */
+    void setGoalSummary(String goalSummary);
+
+    /**
+     * 记下用户拒绝的待批动作；没有活跃任务时忽略。
+     *
+     * @param rejection 被拒绝的动作
+     */
+    void recordRejection(RejectedAction rejection);
+
+    /**
+     * 写下任务状态；没有活跃任务时忽略。停图时由 Halt 效果调用。
+     *
+     * @param status 任务状态
+     */
+    void setTaskStatus(TaskStatus status);
 
     /**
      * 挂起任务，写入断点与 suspendedAt。

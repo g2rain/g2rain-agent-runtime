@@ -11,20 +11,9 @@ import java.util.List;
  * @param from      迁移前状态
  * @param to        迁移后状态
  * @param haltGraph 是否应停图（挂起、失败、取消通常为 true）
- * @param effects   伴随的副作用；默认可为空
+ * @param effects   伴随的副作用；状态机迁移带 {@link GraphEffect.MarkNode}
  * @author alpha
  * @since 2026/8/21
  */
 public record NodeTransition(NodeStatus from, NodeStatus to, boolean haltGraph, List<GraphEffect> effects) {
-
-    /**
-     * 无伴随副作用的迁移。
-     *
-     * @param from      迁移前状态
-     * @param to        迁移后状态
-     * @param haltGraph 是否应停图
-     */
-    public NodeTransition(NodeStatus from, NodeStatus to, boolean haltGraph) {
-        this(from, to, haltGraph, List.of());
-    }
 }

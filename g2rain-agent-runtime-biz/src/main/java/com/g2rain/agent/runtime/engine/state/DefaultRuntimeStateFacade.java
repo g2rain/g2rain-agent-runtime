@@ -2,7 +2,6 @@ package com.g2rain.agent.runtime.engine.state;
 
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
-import com.g2rain.agent.runtime.domain.graph.EdgeType;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
@@ -241,10 +240,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
         }
         String childId = awaiting.trim();
         var graph = turn.graph();
-        boolean edgeOk = graph.getEdges().stream()
-            .anyMatch(edge -> edge.getType() == EdgeType.DELEGATE
-                && childId.equals(edge.getFrom())
-                && node.nodeId().equals(edge.getTo()));
+        boolean edgeOk = graph.hasDelegateEdge(childId, node.nodeId());
         TaskNode child = graph.find(childId);
         if (!edgeOk || Objects.isNull(child)) {
             throw new BusinessException(RuntimeErrorCode.DELEGATE_BROKEN, childId);

@@ -1,0 +1,155 @@
+package com.g2rain.agent.runtime.engine.flow.finalize;
+
+import com.g2rain.agent.runtime.domain.execute.ExecutorResult;
+import com.g2rain.agent.runtime.domain.graph.TaskGraph;
+import com.g2rain.agent.runtime.domain.state.ConversationFence;
+import com.g2rain.agent.runtime.domain.state.TurnStatus;
+import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
+import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
+import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
+import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
+import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
+import com.g2rain.agent.runtime.engine.TurnContext;
+import com.g2rain.agent.runtime.engine.TurnDecision;
+import com.g2rain.agent.runtime.engine.TurnRequest;
+import com.g2rain.agent.runtime.engine.TurnResult;
+import com.g2rain.agent.runtime.engine.state.DefaultTurnScope;
+import com.g2rain.agent.runtime.engine.state.TurnScopes;
+import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * {@link DefaultFinalizer} 成功、挂起、失败兜底与取消。
+ *
+ * @author alpha
+ * @since 2026/12/10
+ */
+class DefaultFinalizerTest {
+
+    private GoalGate goalGate;
+    private DefaultFinalizer finalizer;
+
+    @BeforeEach
+    void setUp() {
+        goalGate = mock(GoalGate.class);
+        when(goalGate.present(any(), any(), anyBoolean())).thenAnswer(inv -> inv.getArgument(1));
+        finalizer = new DefaultFinalizer(goalGate, mock(TableRenderer.class));
+    }
+
+    /**
+     * 图执行成功：回执 DONE，并关闭任务。
+     */
+    @Test
+    void succeed_closesTaskAndReturnsDone() {
+        TaskMetadata meta = meta(TaskStatus.RUNNING);
+        DefaultTurnScope turn = turn(meta);
+        TurnContext ctx = new TurnContext(request(), turn);
+        ctx.setExecutorResult(new ExecutorResult(TaskStatus.SUCCEEDED));
+        when(goalGate.present(any(), isNull(), eq(true))).thenReturn("已完成");
+
+        TurnResult result = finalizer.finalize(ctx);
+
+        assertThat(result.getStatus()).isEqualTo(TurnStatus.DONE);
+        assertThat(result.getContent()).isEqualTo("已完成");
+        assertThat(meta.getStatus()).isEqualTo(TaskStatus.SUCCEEDED);
+        assertThat(turn.reply()).isPresent();
+    }
+
+    /**
+     * 挂起：正文取检查点问题，动作列表取自回执。
+     */
+    @Test
+    void suspended_usesCheckpointQuestion() {
+        TaskMetadata meta = meta(TaskStatus.SUSPENDED);
+        TaskCheckpoint checkpoint = new TaskCheckpoint();
+        checkpoint.setType(CheckpointType.FOLLOW_UP);
+        checkpoint.setQuestion("请补充订单号");
+        checkpoint.setAllowedActions(List.of(ResumeAction.REPLY, ResumeAction.CANCEL));
+        DefaultTurnScope turn = turn(meta, checkpoint);
+        TurnContext ctx = new TurnContext(request(), turn);
+        ctx.setExecutorResult(new ExecutorResult(
+            TaskStatus.SUSPENDED, "n1", "旧文案", CheckpointType.FOLLOW_UP,
+            List.of(ResumeAction.REPLY, ResumeAction.CANCEL)));
+        when(goalGate.present(any(), any(), eq(false))).thenReturn("旧文案");
+
+        TurnResult result = finalizer.finalize(ctx);
+
+        assertThat(result.getStatus()).isEqualTo(TurnStatus.WAITING);
+        assertThat(result.getContent()).isEqualTo("请补充订单号");
+        assertThat(result.getAllowedActions()).containsExactly(ResumeAction.REPLY, ResumeAction.CANCEL);
+        assertThat(meta.getStatus()).isEqualTo(TaskStatus.SUSPENDED);
+    }
+
+    /**
+     * 无回执时补失败兜底。
+     */
+    @Test
+    void ensureResult_fillsFailedWhenMissing() {
+        DefaultTurnScope turn = turn(null);
+        TurnContext ctx = new TurnContext(request(), turn);
+        ctx.setDecision(TurnDecision.startFresh());
+        when(goalGate.present(any(), any(), anyBoolean())).thenReturn(null);
+
+        TurnResult result = finalizer.finalize(ctx);
+
+        assertThat(result.getStatus()).isEqualTo(TurnStatus.FAILED);
+        assertThat(result.getContent()).isEqualTo(RuntimeMessage.ERROR_GENERIC.text());
+        assertThat(ctx.isFailed()).isTrue();
+    }
+
+    /**
+     * 取消任务：不走 GoalGate 证据，直接取消文案。
+     */
+    @Test
+    void cancelTask_returnsCancelled() {
+        TaskMetadata meta = meta(TaskStatus.RUNNING);
+        DefaultTurnScope turn = turn(meta);
+        TurnContext ctx = new TurnContext(request(), turn);
+        ctx.setDecision(TurnDecision.cancelTask());
+
+        TurnResult result = finalizer.finalize(ctx);
+
+        assertThat(result.getStatus()).isEqualTo(TurnStatus.CANCELLED);
+        assertThat(result.getContent()).isEqualTo(RuntimeMessage.REPLY_CANCELLED.text());
+        verify(goalGate, never()).present(any(), any(), anyBoolean());
+        assertThat(meta.getStatus()).isEqualTo(TaskStatus.CANCELLED);
+    }
+
+    private static TaskMetadata meta(TaskStatus status) {
+        TaskMetadata meta = new TaskMetadata();
+        meta.setTaskId("t1");
+        meta.setStatus(status);
+        return meta;
+    }
+
+    private static DefaultTurnScope turn(TaskMetadata meta) {
+        return turn(meta, null);
+    }
+
+    private static DefaultTurnScope turn(TaskMetadata meta, TaskCheckpoint checkpoint) {
+        ConversationFence fence = new ConversationFence("c1", "u1",
+            meta == null ? null : meta.getTaskId(), 1L, "trace", 1L);
+        return TurnScopes.create(1L, 1L, "trace", fence, List.of(), List.of(), new HashMap<>(),
+            meta, new TaskGraph(), checkpoint, new HashMap<>(), null, new HashMap<>(), 60);
+    }
+
+    private static TurnRequest request() {
+        TurnRequest request = new TurnRequest();
+        request.setChannel("web");
+        return request;
+    }
+}

@@ -4,6 +4,7 @@ package com.g2rain.agent.runtime.engine.flow.graph;
 import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.graph.GraphStep;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
+import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
@@ -15,6 +16,7 @@ import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.utils.Strings;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -33,22 +35,24 @@ public class DefaultGraphKernel implements GraphKernel {
      * 计算本拍下一步并输出 {@code [Trace][GRAPH] next} 轨迹。
      *
      * @param frame 当前图执行帧
-     * @return 本拍步骤
+     * @return 本拍步骤与待应用效果
      */
     @Override
-    public GraphStep next(GraphFrame frame) {
-        GraphStep step = decide(frame);
-        trace(step, frame);
-        return step;
+    public GraphKernel.Decision next(GraphFrame frame) {
+        GraphKernel.Decision decision = decide(frame);
+        trace(decision.step(), frame);
+        return decision;
     }
 
     /**
-     * 计算本拍下一步：唤醒分支只处理一次，随后按依赖取波或空闲收口。
+     * 计算本拍决定：唤醒分支只处理一次，随后按依赖取波或空闲收口。
+     *
+     * <p>委派回醒、损坏链、PENDING 升 READY、选中升 RUNNING 只放进效果，不在这里改节点。</p>
      *
      * @param frame 当前图执行帧
-     * @return 本拍步骤
+     * @return 本拍步骤与待应用效果
      */
-    private static GraphStep decide(GraphFrame frame) {
+    private static GraphKernel.Decision decide(GraphFrame frame) {
         // 唤醒/关挂起每帧只走一次，避免主循环里反复处理
         if (!frame.wakeDone()) {
             frame.markWakeDone();
@@ -59,7 +63,7 @@ public class DefaultGraphKernel implements GraphKernel {
 
             // 用户拒绝或取消：不进节点，直接关挂起（VERIFY 的 REJECT 只改证据，不关任务）
             if (ResumeAction.closesSuspend(action) && !verifyCheckpoint) {
-                return new GraphStep.CloseByAction();
+                return new GraphKernel.Decision(new GraphStep.CloseByAction());
             }
 
             // 有挂起焦点才谈唤醒；首轮无挂起则跳过
@@ -71,26 +75,38 @@ public class DefaultGraphKernel implements GraphKernel {
                 if (ResumeAction.wakesFocus(action)
                     || (verifyCheckpoint && action == ResumeAction.REJECT)
                     || Strings.isNotBlank(userInput)) {
-                    return new GraphStep.WakeFocus();
+                    return new GraphKernel.Decision(new GraphStep.WakeFocus());
                 }
             }
         }
 
-        // 委派链损坏的父节点经 mark 置 FAILED（写 finishedAt / 错误码）
-        for (String brokenId : frame.graph().resumeAwaiting()) {
-            frame.turn().mark(brokenId, NodeStatus.FAILED, RuntimeErrorCode.DELEGATE_BROKEN.code(),
-                RuntimeMessage.NODE_DELEGATE_BROKEN.text());
+        // 委派回醒与损坏链只产出效果，由 EffectHandler 写 READY / FAILED
+        TaskGraph.DelegateScan scan = frame.graph().resumeAwaiting();
+        List<GraphEffect> effects = new ArrayList<>();
+        for (String wakeId : scan.wake()) {
+            effects.add(GraphEffect.MarkNode.of(wakeId, NodeStatus.READY));
+        }
+        for (String brokenId : scan.broken()) {
+            effects.add(new GraphEffect.MarkNode(brokenId, NodeStatus.FAILED, RuntimeErrorCode.DELEGATE_BROKEN.code(),
+                RuntimeMessage.NODE_DELEGATE_BROKEN.text()));
         }
 
-        // 按依赖把可跑节点推进到 READY，并取本波（当前按单节点调度）；本轮焦点优先，唤醒的节点先执行
+        // 取本波（当前按单节点调度）；本轮焦点优先。PENDING 仍保持原状态，升 READY 放进效果
         List<TaskNode> wave = frame.graph().nextWave(frame.currentNodeId());
         if (wave.isEmpty()) {
             // 没有可跑节点：交给空闲收口（挂起/失败/成功等）
-            return new GraphStep.ResolveIdle();
+            return new GraphKernel.Decision(new GraphStep.ResolveIdle(), effects);
         }
 
+        for (TaskNode node : wave) {
+            if (node.getStatus().isPending()) {
+                effects.add(GraphEffect.MarkNode.of(node.getNodeId(), NodeStatus.READY));
+            }
+            // 选中即运行：归约前先落地 RUNNING，节点开跑时已是进行中
+            effects.add(GraphEffect.MarkNode.of(node.getNodeId(), NodeStatus.RUNNING));
+        }
         // 有可跑波：本拍执行（归约侧只跑波内第一个节点）
-        return new GraphStep.ExecuteWave(wave);
+        return new GraphKernel.Decision(new GraphStep.ExecuteWave(wave), effects);
     }
 
     /**

@@ -226,7 +226,7 @@ class EvidenceFlowTest {
 
     private static EvidenceHead started(String evidenceId) {
         return new EvidenceHead(evidenceId, "tool.write", SideEffect.WRITE, EvidenceStatus.STARTED, null, null, null,
-            FailureKind.NONE, "idem-1", "hash", null, null, null, null, null, 1, "trace", null);
+            FailureKind.NONE, "idem-1", "hash", null, null, null, List.of(), null, 1, "trace", null);
     }
 
     private static ToolResult success(JsonNode payload) {

@@ -19,7 +19,6 @@ import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -36,7 +35,6 @@ import java.util.Optional;
  * @author alpha
  * @since 2026/8/21
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public final class DefaultFinalizer implements Finalizer {
@@ -82,11 +80,9 @@ public final class DefaultFinalizer implements Finalizer {
         if (Objects.nonNull(existing)) {
             return existing;
         }
-        TurnResult result = new TurnResult();
-        result.setConversationId(ctx.getTurn().conversation().conversationId());
-        result.setTaskId(ctx.getTurn().task().map(TaskMetadata::getTaskId).orElse(null));
-        result.setStatus(TurnStatus.FAILED);
-        result.setContent(RuntimeMessage.ERROR_GENERIC.text());
+        String taskId = ctx.getTurn().task().map(TaskMetadata::getTaskId).orElse(null);
+        TurnResult result = TurnResult.fail(ctx.getTurn().conversation().conversationId(), taskId,
+            RuntimeMessage.ERROR_GENERIC.text());
         ctx.setFailed(true);
         ctx.setResult(result);
         return result;

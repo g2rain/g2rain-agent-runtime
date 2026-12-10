@@ -18,9 +18,10 @@ public interface NodeStateMachine {
     /**
      * 计算一次状态迁移。
      *
-     * @param event 触发事件
-     * @param from  当前节点状态
-     * @return 迁移结果（目标态、是否停图等）
+     * @param event  触发事件
+     * @param from   当前节点状态
+     * @param nodeId 节点 id，写入伴随的 {@link GraphEffect.MarkNode}
+     * @return 迁移结果（目标态、是否停图、标记节点效果）
      */
-    NodeTransition transit(NodeEvent event, NodeStatus from);
+    NodeTransition transit(NodeEvent event, NodeStatus from, String nodeId);
 }

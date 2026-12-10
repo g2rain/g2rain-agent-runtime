@@ -152,7 +152,7 @@ class DefaultRuntimeStateFacadeHistoryTest {
 
     private static EvidenceHead head(String id, String argsBrief) {
         return new EvidenceHead(id, TOOL, SideEffect.WRITE, EvidenceStatus.SUCCESS, true, false, null,
-            FailureKind.NONE, null, null, argsBrief, "ok", null, null, null, 1, "trace", null);
+            FailureKind.NONE, null, null, argsBrief, "ok", null, List.of(), null, 1, "trace", null);
     }
 
     private static SkillContract contract(boolean sensitiveToken) {

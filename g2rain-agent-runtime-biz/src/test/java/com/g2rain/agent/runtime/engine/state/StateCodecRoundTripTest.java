@@ -90,6 +90,6 @@ class StateCodecRoundTripTest {
 
     private static EvidenceHead head(String id, int round) {
         return new EvidenceHead(id, "tool", SideEffect.NONE, EvidenceStatus.SUCCESS, true, false, null,
-            FailureKind.NONE, null, null, "{}", "ok", null, null, null, round, "trace", null);
+            FailureKind.NONE, null, null, "{}", "ok", null, List.of(), null, round, "trace", null);
     }
 }

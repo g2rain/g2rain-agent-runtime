@@ -107,7 +107,7 @@ class EvidenceReaderCapabilityTest {
 
     private static EvidenceHead head(String evidenceId, String toolName) {
         return new EvidenceHead(evidenceId, toolName, SideEffect.NONE, EvidenceStatus.SUCCESS, null, null, null,
-            FailureKind.NONE, null, null, null, null, null, null, null, 1, "trace", null);
+            FailureKind.NONE, null, null, null, null, null, List.of(), null, 1, "trace", null);
     }
 
     private static Capability capability(String name, boolean external) {

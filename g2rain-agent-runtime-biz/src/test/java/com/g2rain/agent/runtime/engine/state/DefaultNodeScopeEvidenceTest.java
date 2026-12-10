@@ -52,6 +52,6 @@ class DefaultNodeScopeEvidenceTest {
 
     private static EvidenceHead head(String id, EvidenceStatus status) {
         return new EvidenceHead(id, "tool", SideEffect.NONE, status, null, null, null, FailureKind.NONE,
-            null, null, null, null, null, null, null, 1, "trace", null);
+            null, null, null, null, null, List.of(), null, 1, "trace", null);
     }
 }

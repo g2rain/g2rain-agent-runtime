@@ -26,6 +26,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
@@ -92,8 +93,9 @@ class DefaultNodeRunnerDispatchTest {
         when(turn.conversation()).thenReturn(new ConversationFence("c1", "u1", "t1", 1L, "trace", 1L));
 
         GraphFrame frame = new GraphFrame(turn, List.of(), null, ResumeAction.CONFIRM, null, null, null);
-        runner.run(node, frame);
+        List<GraphEffect> effects = runner.run(node, frame);
 
+        assertThat(effects).contains(GraphEffect.MarkNode.of("n1", NodeStatus.DONE));
         verify(nodeToolset, times(1)).of(any(), any());
         verify(toolInvoker).invoke(any());
     }

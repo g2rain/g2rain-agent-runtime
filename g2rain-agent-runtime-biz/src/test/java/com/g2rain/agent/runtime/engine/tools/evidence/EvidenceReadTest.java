@@ -268,6 +268,6 @@ class EvidenceReadTest {
      */
     private static EvidenceHead head(String evidenceId) {
         return new EvidenceHead(evidenceId, "tool", SideEffect.NONE, EvidenceStatus.SUCCESS, null, null, null,
-            FailureKind.NONE, null, null, null, null, null, null, null, 1, "trace", null);
+            FailureKind.NONE, null, null, null, null, null, List.of(), null, 1, "trace", null);
     }
 }

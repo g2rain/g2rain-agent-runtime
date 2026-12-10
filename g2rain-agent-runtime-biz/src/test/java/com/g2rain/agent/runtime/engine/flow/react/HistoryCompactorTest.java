@@ -168,7 +168,7 @@ class HistoryCompactorTest {
 
     private static EvidenceHead head(String id) {
         return new EvidenceHead(id, "lookup", SideEffect.NONE, EvidenceStatus.SUCCESS, true, false, null,
-            FailureKind.NONE, null, null, null, "brief-" + id, null, null, null, 1, "trace", null);
+            FailureKind.NONE, null, null, null, "brief-" + id, null, List.of(), null, 1, "trace", null);
     }
 
     private static List<String> contents(List<ChatMessage> messages) {

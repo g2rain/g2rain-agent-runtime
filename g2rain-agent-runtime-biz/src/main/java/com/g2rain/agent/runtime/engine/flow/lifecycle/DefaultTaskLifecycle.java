@@ -4,7 +4,6 @@ import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.decision.AgentSelection;
 import com.g2rain.agent.runtime.domain.decision.IntentResult;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
-import com.g2rain.agent.runtime.domain.state.TurnStatus;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
@@ -62,10 +61,7 @@ public final class DefaultTaskLifecycle implements TaskLifecycle {
         if (decision.shouldContinue() && ctx.getTurn().task().isEmpty()) {
             Trace.at(TraceStage.TASK, "missing").kv("mode", decision.mode()).error();
             ctx.setFailed(true);
-            TurnResult missing = new TurnResult();
-            missing.setStatus(TurnStatus.FAILED);
-            missing.setContent(RuntimeMessage.TASK_GONE.text());
-            ctx.setResult(missing);
+            ctx.setResult(TurnResult.failed(RuntimeMessage.TASK_GONE.text()));
             return;
         }
 

@@ -172,7 +172,7 @@ class NodeBuiltinToolsEvidenceTest {
 
     private static EvidenceHead head(String evidenceId, String toolName, EvidenceStatus status) {
         return new EvidenceHead(evidenceId, toolName, SideEffect.NONE, status, null, null, null, FailureKind.NONE,
-            null, null, null, null, null, null, null, 1, "trace", null);
+            null, null, null, null, null, List.of(), null, 1, "trace", null);
     }
 
     /**

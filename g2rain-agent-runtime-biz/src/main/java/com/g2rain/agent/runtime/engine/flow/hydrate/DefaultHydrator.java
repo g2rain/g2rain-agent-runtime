@@ -6,7 +6,6 @@ import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
-import com.g2rain.agent.runtime.domain.state.TurnStatus;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnDecision;
@@ -110,11 +109,7 @@ public class DefaultHydrator implements Hydrator {
      */
     private static void failTurn(TurnContext ctx, RuntimeErrorCode errorCode, String message) {
         ctx.setFailed(true);
-        TurnResult failed = new TurnResult();
-        failed.setStatus(TurnStatus.FAILED);
-        failed.setErrorCode(errorCode.code());
-        failed.setContent(message);
-        ctx.setResult(failed);
+        ctx.setResult(TurnResult.failWithCode(message, errorCode.code()));
     }
 
     /**

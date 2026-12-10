@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.flow.graph;
 
 import com.g2rain.agent.runtime.domain.graph.EdgeType;
 import com.g2rain.agent.runtime.domain.graph.GraphFrame;
+import com.g2rain.agent.runtime.domain.graph.GraphStep;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskEdge;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
@@ -16,9 +17,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -29,7 +28,7 @@ import static org.mockito.Mockito.when;
  */
 class DefaultGraphKernelDelegateTest {
 
-    /** N12：损坏父节点经 turn.mark 失败，错误码与 finishedAt。 */
+    /** N12：损坏父节点产出 MarkNode(FAILED)，内核本身不改节点。 */
     @Test
     void n12_kernel_marksBrokenDelegateParent() {
         TaskNode parent = new TaskNode();
@@ -45,31 +44,15 @@ class DefaultGraphKernelDelegateTest {
         when(turn.task()).thenReturn(Optional.of(meta));
         when(turn.graph()).thenReturn(graph);
         when(turn.checkpoint()).thenReturn(Optional.empty());
-        // mark 走真实图节点，便于断言 finishedAt
-        org.mockito.Mockito.doAnswer(inv -> {
-            String id = inv.getArgument(0);
-            NodeStatus status = inv.getArgument(1);
-            String code = inv.getArgument(2);
-            String message = inv.getArgument(3);
-            TaskNode node = graph.find(id);
-            if (java.util.Objects.nonNull(node)) {
-                node.setStatus(status);
-                node.setErrorCode(code);
-                node.setErrorMessage(message);
-                node.setFinishedAt(System.currentTimeMillis());
-            }
-            return null;
-        }).when(turn).mark(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-            org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.nullable(String.class));
 
         GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null);
         frame.markWakeDone();
-        new DefaultGraphKernel().next(frame);
+        GraphKernel.Decision decision = new DefaultGraphKernel().next(frame);
 
-        verify(turn).mark(eq("parent"), eq(NodeStatus.FAILED), eq(RuntimeErrorCode.DELEGATE_BROKEN.code()),
-            eq(RuntimeMessage.NODE_DELEGATE_BROKEN.text()));
-        assertThat(parent.getStatus()).isEqualTo(NodeStatus.FAILED);
-        assertThat(parent.getErrorCode()).isEqualTo(RuntimeErrorCode.DELEGATE_BROKEN.code());
-        assertThat(parent.getFinishedAt()).isNotNull();
+        assertThat(decision.step()).isInstanceOf(GraphStep.ResolveIdle.class);
+        assertThat(decision.effects()).containsExactly(new GraphEffect.MarkNode(
+            "parent", NodeStatus.FAILED, RuntimeErrorCode.DELEGATE_BROKEN.code(),
+            RuntimeMessage.NODE_DELEGATE_BROKEN.text()));
+        assertThat(parent.getStatus()).isEqualTo(NodeStatus.WAITING_DELEGATE);
     }
 }
