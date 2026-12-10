@@ -52,7 +52,7 @@ class DialogueSearchTest {
         when(dao.searchDialogue(any(), nullable(String.class), nullable(Long.class), any(), nullable(Long.class),
             nullable(Long.class), anyInt(), anyInt())).thenReturn(List.of(hit("m1"), hit("m2"), hit("m3")));
 
-        DialogueSearch.View result = search.search("订\"单 金额", null, "2026-12-01", "2026-12-02", 2, "9", "7", "c1");
+        DialogueSearch.View result = search.search("订\"单 金额", null, "2026-12-01", "2026-12-02", 2, 9L, 7L, "c1");
 
         ZoneId zone = new PromptClock().zone();
         Long since = LocalDate.parse("2026-12-01").atStartOfDay(zone).toInstant().toEpochMilli();
@@ -69,7 +69,7 @@ class DialogueSearchTest {
         when(dao.searchDialogue(any(), nullable(String.class), nullable(Long.class), any(), nullable(Long.class),
             nullable(Long.class), anyInt(), anyInt())).thenReturn(List.of());
 
-        search.search("订单 金额", "MINE", null, null, null, "9", "7", "c1");
+        search.search("订单 金额", "MINE", null, null, null, 9L, 7L, "c1");
 
         verify(dao).searchDialogue(eq(9L), isNull(), eq(7L), eq("+\"订单\" +\"金额\""), isNull(), isNull(), eq(0), eq(3));
     }
@@ -87,7 +87,7 @@ class DialogueSearchTest {
 
     private ToolRejectedException rejected(String keywords, String scope, String since, String until, Integer page) {
         return assertThrows(ToolRejectedException.class,
-            () -> search.search(keywords, scope, since, until, page, "9", "7", "c1"));
+            () -> search.search(keywords, scope, since, until, page, 9L, 7L, "c1"));
     }
 
     private static DialogueHit hit(String id) {

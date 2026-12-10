@@ -207,7 +207,7 @@ public class DefaultNodeRunner implements NodeRunner {
         }
 
         // 用户确认续跑：先把挂起上的待批写动作真正派发，再进循环
-        if (GraphResumeActions.isConfirm(actionFor(node, frame))) {
+        if (ResumeAction.isConfirm(actionFor(node, frame))) {
             dispatchPending(node, history, frame, nodeScope, tools);
         }
 
@@ -291,7 +291,7 @@ public class DefaultNodeRunner implements NodeRunner {
             case LOOP_CANCELLED -> {
                 String message = Strings.defaultIfBlank(result.message(), RuntimeMessage.STEP_CANCELLED.text());
                 if (!delegateChild) {
-                    effects.add(new GraphEffect.Halt(new ExecutorResult(TaskStatus.CANCELED, nodeId, message)));
+                    effects.add(new GraphEffect.Halt(new ExecutorResult(TaskStatus.CANCELLED, nodeId, message)));
                 }
                 yield effects;
             }

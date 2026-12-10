@@ -8,8 +8,6 @@ import com.g2rain.agent.runtime.domain.entry.RejectedReply;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.TurnStatus;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
-import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.engine.flow.decision.TurnDispatcher;
@@ -133,15 +131,8 @@ public class DefaultTurnPipeline implements TurnPipeline {
             TurnScope turn = ctx.getTurn();
             String content = early.getContent();
             if (Strings.isNotBlank(content)) {
-                DialogueMessage agent = new DialogueMessage(
-                    DialogueRole.AGENT, content
-                );
-
-                String taskId = turn.conversation().activeTaskId();
-                agent.setMessageId(RuntimeUtils.uuid());
-                agent.setTraceId(turn.traceId());
-                agent.setType(MessageType.AGENT_REPLY);
-                agent.setTaskId(taskId);
+                DialogueMessage agent = DialogueMessage.agentReply(content, turn.traceId());
+                agent.setTaskId(turn.conversation().activeTaskId());
                 turn.append(agent);
             }
 

@@ -1,6 +1,8 @@
 package com.g2rain.agent.runtime.domain.state.task;
 
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
 
 /**
@@ -63,5 +65,45 @@ public enum ResumeAction {
      */
     public static List<ResumeAction> verifies() {
         return List.of(CONFIRM, REJECT);
+    }
+
+    /**
+     * 该续跑动作是否表示拒绝或取消，从而应关闭挂起而非进入节点。
+     *
+     * @param action 用户续跑动作；可空
+     * @return 为 REJECT 或 CANCEL 则为 true
+     */
+    public static boolean closesSuspend(@Nullable ResumeAction action) {
+        return action == REJECT || action == CANCEL;
+    }
+
+    /**
+     * 该续跑动作是否应唤醒当前挂起焦点（确认审批或文字回复）。
+     *
+     * @param action 用户续跑动作；可空
+     * @return 为 CONFIRM 或 REPLY 则为 true
+     */
+    public static boolean wakesFocus(@Nullable ResumeAction action) {
+        return action == CONFIRM || action == REPLY;
+    }
+
+    /**
+     * 是否为取消类续跑动作。
+     *
+     * @param action 用户续跑动作；可空
+     * @return 为 CANCEL 则为 true
+     */
+    public static boolean isCancel(@Nullable ResumeAction action) {
+        return action == CANCEL;
+    }
+
+    /**
+     * 是否为确认类续跑动作（如审批通过）。
+     *
+     * @param action 用户续跑动作；可空
+     * @return 为 CONFIRM 则为 true
+     */
+    public static boolean isConfirm(@Nullable ResumeAction action) {
+        return action == CONFIRM;
     }
 }

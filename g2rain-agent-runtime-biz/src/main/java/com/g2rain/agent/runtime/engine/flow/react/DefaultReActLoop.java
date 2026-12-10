@@ -11,8 +11,6 @@ import com.g2rain.agent.runtime.domain.react.ReActLoopResult;
 import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
-import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
@@ -613,11 +611,9 @@ public class DefaultReActLoop implements ReActLoop {
             return;
         }
 
-        DialogueMessage message = new DialogueMessage(DialogueRole.AGENT, text);
+        DialogueMessage message = DialogueMessage.agentReply(text, context.frame().turn().traceId());
         message.setNodeId(context.nodeId());
         message.setTaskId(context.taskId());
-        message.setTraceId(context.frame().turn().traceId());
-        message.setType(MessageType.AGENT_REPLY);
         message.setRound(context.scope().rounds());
         context.frame().turn().append(message);
     }

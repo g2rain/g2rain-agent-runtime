@@ -37,8 +37,8 @@ class SessionBuiltinToolsTest {
             nullable(Long.class), anyInt(), anyInt())).thenReturn(List.of());
         SessionBuiltinTools tools = new SessionBuiltinTools(new DialogueSearch(dao, new RuntimeProperties(), new PromptClock()));
         TurnScope turn = mock(TurnScope.class);
-        when(turn.organId()).thenReturn("9");
-        when(turn.userId()).thenReturn("7");
+        when(turn.organId()).thenReturn(9L);
+        when(turn.userId()).thenReturn(7L);
         GraphFrame frame = mock(GraphFrame.class);
         when(frame.turn()).thenReturn(turn);
         ToolExecutionContext ctx = mock(ToolExecutionContext.class);

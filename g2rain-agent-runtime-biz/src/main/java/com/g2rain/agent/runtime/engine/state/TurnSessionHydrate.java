@@ -162,13 +162,11 @@ public class TurnSessionHydrate {
         } else if (Strings.isBlank(fence.userId()) && Objects.nonNull(row)) {
             Long rowUserId = row.getUserId();
             if (Objects.nonNull(rowUserId)) {
-                fence = new ConversationFence(conversationId, Long.toString(rowUserId), fence.activeTaskId(),
-                    fence.version(), fence.lastTraceId(), fence.updatedAt());
+                fence = fence.withUser(Long.toString(rowUserId));
             }
         }
         if (Strings.isBlank(fence.userId())) {
-            fence = new ConversationFence(conversationId, userId, fence.activeTaskId(), fence.version(),
-                fence.lastTraceId(), fence.updatedAt());
+            fence = fence.withUser(userId);
         }
         if (!owner.owns(fence.userId())) {
             throw new BusinessException(RuntimeErrorCode.CONVERSATION_FORBIDDEN);
@@ -213,8 +211,7 @@ public class TurnSessionHydrate {
             if (Objects.isNull(group) || TaskStatus.isTerminal(group.metadata().getStatus())) {
                 log.warn("active task dangling, cleared conversationId={} taskId={} status={}", conversationId,
                     activeTaskId, Objects.isNull(group) ? null : group.metadata().getStatus());
-                fence = new ConversationFence(conversationId, fence.userId(), null, fence.version(), fence.lastTraceId(),
-                    fence.updatedAt());
+                fence = fence.withActiveTask(null);
             } else {
                 cold = group.cold();
                 task = group.metadata();
@@ -232,7 +229,7 @@ public class TurnSessionHydrate {
                 }
             }
         }
-        DefaultTurnScope turn = new DefaultTurnScope(organId, userId, traceId, fence, dialogue, records, entities, task,
+        DefaultTurnScope turn = new DefaultTurnScope(organ, user, traceId, fence, dialogue, records, entities, task,
             graph, checkpoint, shared, prior, sessionShared, dialogueMax, attachmentMaxPerTurn, attachmentMaxChars);
         turn.rememberSummary(summaryOf(keys, hash, row));
         turn.markCreated(createdTitle);
@@ -262,8 +259,7 @@ public class TurnSessionHydrate {
             log.error("failed to load", e);
             throw new BusinessException(RuntimeErrorCode.STATE_UNAVAILABLE);
         }
-        turn.replaceFence(new ConversationFence(fence.conversationId(), fence.userId(), fence.activeTaskId(),
-            renewed.version(), traceId, System.currentTimeMillis()));
+        turn.replaceFence(fence.withVersion(renewed.version(), traceId));
         // 上一轮未收尾，或本轮冷组：RUNNING→READY，STARTED→UNKNOWN
         if (renewed.interrupted() || cold) {
             tidyInterrupt(turn, keys);

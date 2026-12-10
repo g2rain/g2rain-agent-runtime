@@ -108,7 +108,7 @@ class DefaultReActLoopArgumentsTest {
         meta.setTaskId("t1");
         meta.setCurrentNodeId("n1");
         ConversationFence fence = new ConversationFence("c1", "u1", "t1", 1L, "trace", 1L);
-        DefaultTurnScope turn = TurnScopes.create("1", "u1", "trace", fence, List.of(), List.of(), new HashMap<>(),
+        DefaultTurnScope turn = TurnScopes.create(1L, 1L, "trace", fence, List.of(), List.of(), new HashMap<>(),
             meta, graph, null, new HashMap<>(), null, new HashMap<>(), 60);
         DefaultNodeScope scope = new DefaultNodeScope(turn, "n1", Map.of(), Map.of(), Map.of(), new ArrayList<>(),
             new ArrayList<>(), 0, 0L);

@@ -145,7 +145,7 @@ class TurnSessionHydrateTest {
         seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
         store.set(keys.prior(TASK), "");
         lenient().when(tasks.loadShared(TASK)).thenReturn(Map.of("k", sourced("v")));
-        lenient().when(tasks.loadPrior(TASK)).thenReturn(new Prior(List.of(), Map.of(), List.of()));
+        lenient().when(tasks.loadPrior(TASK)).thenReturn(new Prior(List.of(), Map.of()));
 
         DefaultTurnScope turn = load();
 
@@ -358,7 +358,7 @@ class TurnSessionHydrateTest {
         TaskGraph newGraph = graph(NODE_A);
         ConversationFence fence = new ConversationFence(CONV, Long.toString(USER), TASK, 1L, TRACE,
             System.currentTimeMillis());
-        DefaultTurnScope turn = TurnScopes.create(Long.toString(ORGAN), Long.toString(USER), TRACE, fence,
+        DefaultTurnScope turn = TurnScopes.create(ORGAN, USER, TRACE, fence,
             List.of(), List.of(), Map.of(), meta, newGraph, null, Map.of(), null, Map.of(), 60);
 
         DefaultNodeScope node = hydrate.openSpace(turn, keys, NODE_A);

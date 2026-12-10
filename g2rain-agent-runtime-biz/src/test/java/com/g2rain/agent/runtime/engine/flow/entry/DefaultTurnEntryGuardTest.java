@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.flow.entry;
 
 import com.g2rain.agent.runtime.client.AgentProfiles;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.domain.entry.EntryOutcome;
 import com.g2rain.agent.runtime.domain.entry.EntryResult;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
@@ -53,7 +54,7 @@ class DefaultTurnEntryGuardTest {
         // 回复可能是回答，也可能是放弃或改办别的事，交给意图分类
         EntryResult result = guard.guard(context(CheckpointType.FOLLOW_UP, "上海"));
 
-        assertThat(result.forceContinue()).isFalse();
+        assertThat(result.outcome()).isEqualTo(EntryOutcome.ACCEPT);
         assertThat(result.failedReply()).isNull();
     }
 
@@ -61,7 +62,7 @@ class DefaultTurnEntryGuardTest {
     void approvalWithTextGoesToClassification() {
         EntryResult result = guard.guard(context(CheckpointType.APPROVAL, "好的，继续"));
 
-        assertThat(result.forceContinue()).isFalse();
+        assertThat(result.outcome()).isEqualTo(EntryOutcome.ACCEPT);
         assertThat(result.failedReply()).isNull();
     }
 
@@ -138,7 +139,7 @@ class DefaultTurnEntryGuardTest {
 
         EntryResult result = guard.guard(new TurnContext(request, turn));
 
-        assertThat(result.forceContinue()).isTrue();
+        assertThat(result.outcome()).isEqualTo(EntryOutcome.CONTINUE);
         assertThat(result.failedReply()).isNull();
     }
 
@@ -197,7 +198,7 @@ class DefaultTurnEntryGuardTest {
 
         EntryResult result = guard.guard(new TurnContext(request, turn));
 
-        assertThat(result.forceContinue()).isTrue();
+        assertThat(result.outcome()).isEqualTo(EntryOutcome.CONTINUE);
         assertThat(result.failedReply()).isNull();
         verify(agentProfiles, never()).requireSkillDigest(agentId);
         verify(agentProfiles, never()).listSkillDigest(agentId);

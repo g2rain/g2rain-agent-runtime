@@ -39,7 +39,7 @@ class WorkingTreeTest {
         // 较新的先插入、较旧的后插入，与时间先后相反
         entities.put("article:2", new EntityEntry("新文章", JsonNodeFactory.instance.objectNode(), null, null, 200L, 1));
         entities.put("article:1", new EntityEntry("旧文章", JsonNodeFactory.instance.objectNode(), null, null, 100L, 1));
-        Prior prior = new Prior(List.of(), entities, List.of());
+        Prior prior = new Prior(List.of(), entities);
 
         TurnScope turn = mock(TurnScope.class);
         when(turn.prior()).thenReturn(Optional.of(prior));

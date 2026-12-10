@@ -84,6 +84,7 @@ class ConversationRepositoryTest {
         ConversationRepository repository = new ConversationRepository(conversationService, chatMessageService);
         DialogueMessage message = new DialogueMessage();
         message.setRole(DialogueRole.USER);
+        message.setType(MessageType.USER_TEXT);
         message.setText("hi");
         message.setMessageId("m1");
         message.setCreatedAt(1L);

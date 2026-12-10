@@ -77,7 +77,7 @@ public class FingerprintInterceptor implements ToolInterceptor {
         if (decision == FingerprintDecision.TRIP) {
             String message = ModelHint.FINGERPRINT_TRIP.text("tool", toolName);
             NodeStatus nodeStatus = context.getNodeStatus();
-            if (nodeStatus.isNonRunning()) {
+            if (nodeStatus != NodeStatus.RUNNING) {
                 throw new BusinessException(RuntimeErrorCode.NODE_NOT_RUNNING, nodeStatus.name());
             }
 

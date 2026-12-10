@@ -15,7 +15,6 @@ import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceEvent;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
-import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -151,19 +150,15 @@ public final class DefaultAgentResolver implements AgentResolver {
      * 从任务前情记录解析关联 Agent。
      *
      * @param turn 当前会话视图
-     * @return 选中画像；无前情 Agent 或格式非法则为 {@code null}
+     * @return 选中画像；无前情 Agent 则为 {@code null}
      */
     private @Nullable AgentSelection resolveContinuityAgent(TurnScope turn) {
-        String agentId = turn.latestRecord().map(TaskRecord::agentId).orElse(null);
-        if (Strings.isBlank(agentId)) {
+        Long agentId = turn.latestRecord().map(TaskRecord::agentId).orElse(null);
+        if (Objects.isNull(agentId)) {
             return null;
         }
 
-        try {
-            return agentCatalog.findActiveById(Long.valueOf(agentId));
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return agentCatalog.findActiveById(agentId);
     }
 
     /**

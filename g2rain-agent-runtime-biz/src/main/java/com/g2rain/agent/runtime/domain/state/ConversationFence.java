@@ -24,4 +24,47 @@ public record ConversationFence(@JsonIgnore String conversationId, @Nullable Str
                                 @Nullable String activeTaskId, long version, @Nullable String lastTraceId,
                                 long updatedAt) {
 
+    /**
+     * 改活跃任务；同时刷新 {@code updatedAt}。
+     *
+     * @param activeTaskId 新活跃任务 id；可空表示清空
+     * @return 新栅栏
+     */
+    public ConversationFence withActiveTask(@Nullable String activeTaskId) {
+        return new ConversationFence(conversationId, userId, activeTaskId, version, lastTraceId,
+            System.currentTimeMillis());
+    }
+
+    /**
+     * 改所属用户；同时刷新 {@code updatedAt}。
+     *
+     * @param userId 用户 id；可空
+     * @return 新栅栏
+     */
+    public ConversationFence withUser(@Nullable String userId) {
+        return new ConversationFence(conversationId, userId, activeTaskId, version, lastTraceId,
+            System.currentTimeMillis());
+    }
+
+    /**
+     * 改乐观版本，并可顺带写入未收尾 trace；同时刷新 {@code updatedAt}。
+     *
+     * @param version     新版本
+     * @param lastTraceId 未收尾 trace；可空
+     * @return 新栅栏
+     */
+    public ConversationFence withVersion(long version, @Nullable String lastTraceId) {
+        return new ConversationFence(conversationId, userId, activeTaskId, version, lastTraceId,
+            System.currentTimeMillis());
+    }
+
+    /**
+     * 清空未收尾 trace；同时刷新 {@code updatedAt}。
+     *
+     * @return 新栅栏
+     */
+    public ConversationFence withoutLastTrace() {
+        return new ConversationFence(conversationId, userId, activeTaskId, version, null,
+            System.currentTimeMillis());
+    }
 }

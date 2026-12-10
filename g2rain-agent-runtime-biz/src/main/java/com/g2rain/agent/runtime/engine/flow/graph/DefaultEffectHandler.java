@@ -9,8 +9,6 @@ import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.spec.SourceType;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
@@ -476,12 +474,7 @@ public class DefaultEffectHandler implements EffectHandler {
      */
     private void clearSuspend(GraphFrame frame) {
         ResumeAction action = Objects.requireNonNullElse(frame.action(), ResumeAction.REPLY);
-        String messageId = frame.turn().allDialogue().stream()
-            .filter(message -> message.getRole() == DialogueRole.USER
-                && Objects.equals(message.getTraceId(), frame.turn().traceId()))
-            .reduce((_, second) -> second)
-            .map(DialogueMessage::getMessageId)
-            .orElse("");
+        String messageId = Objects.requireNonNullElse(frame.turn().userMessageId(), "");
         frame.turn().resume(action, messageId);
     }
 

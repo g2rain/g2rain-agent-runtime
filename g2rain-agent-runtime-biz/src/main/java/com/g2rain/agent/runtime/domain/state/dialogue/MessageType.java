@@ -18,18 +18,5 @@ public enum MessageType {
      * Agent 回复。
      * <p>给用户看的最终或中间文字。</p>
      */
-    AGENT_REPLY;
-
-    /**
-     * 由交互历史角色映射到落库消息类型。
-     *
-     * @param role 发言角色
-     * @return 对应消息类型
-     */
-    public static MessageType from(DialogueRole role) {
-        return switch (role) {
-            case USER -> USER_TEXT;
-            case AGENT -> AGENT_REPLY;
-        };
-    }
+    AGENT_REPLY
 }

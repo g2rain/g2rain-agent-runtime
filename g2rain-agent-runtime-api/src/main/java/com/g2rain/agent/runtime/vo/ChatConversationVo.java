@@ -59,7 +59,7 @@ public class ChatConversationVo extends BaseVo {
     /**
      * 当前任务状态（查询时回填，非表字段）
      */
-    @Schema(description = "当前任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELED]")
+    @Schema(description = "当前任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELLED]")
     private String activeTaskStatus;
 
     /**

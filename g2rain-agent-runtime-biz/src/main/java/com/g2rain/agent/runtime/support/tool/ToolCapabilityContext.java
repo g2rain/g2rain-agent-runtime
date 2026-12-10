@@ -57,13 +57,23 @@ public final class ToolCapabilityContext implements CapabilityContext {
         this.stateFacade = Objects.requireNonNull(stateFacade);
     }
 
+    /**
+     * 当前机构 id。
+     *
+     * @return 机构 id
+     */
     @Override
-    public String organId() {
+    public Long organId() {
         return execution.scope().turn().organId();
     }
 
+    /**
+     * 当前用户 id。
+     *
+     * @return 用户 id
+     */
     @Override
-    public String userId() {
+    public Long userId() {
         return execution.scope().turn().userId();
     }
 

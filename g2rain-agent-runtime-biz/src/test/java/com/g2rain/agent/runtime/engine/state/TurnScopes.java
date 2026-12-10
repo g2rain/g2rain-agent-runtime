@@ -51,7 +51,7 @@ public final class TurnScopes {
      * @param dialogueMax   交互历史保留条数
      * @return 本轮视图
      */
-    public static DefaultTurnScope create(String organId, String userId, String traceId, ConversationFence fence,
+    public static DefaultTurnScope create(Long organId, Long userId, String traceId, ConversationFence fence,
                                    List<DialogueMessage> dialogue, List<TaskRecord> records,
                                    Map<String, EntityEntry> entities, @Nullable TaskMetadata task, TaskGraph graph,
                                    @Nullable TaskCheckpoint checkpoint, Map<String, Sourced<?>> shared,

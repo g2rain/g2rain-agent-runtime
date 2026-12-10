@@ -198,7 +198,7 @@ public class TaskGraph {
             }
 
             // 已经不是挂起，不能当焦点唤醒
-            if (node.getStatus().isUnsuspended()) {
+            if (!node.getStatus().isSuspended()) {
                 continue;
             }
 
@@ -235,7 +235,7 @@ public class TaskGraph {
             }
 
             // 非挂起则不能改 READY
-            if (node.getStatus().isUnsuspended()) {
+            if (!node.getStatus().isSuspended()) {
                 continue;
             }
 
@@ -274,7 +274,7 @@ public class TaskGraph {
         for (TaskNode node : focusFirst(focusNodeId)) {
             NodeStatus status = node.getStatus();
             // RUNNING / SUSPENDED / 终态等一律不入波
-            if (status.isNotSchedulable()) {
+            if (!status.isSchedulable()) {
                 continue;
             }
 

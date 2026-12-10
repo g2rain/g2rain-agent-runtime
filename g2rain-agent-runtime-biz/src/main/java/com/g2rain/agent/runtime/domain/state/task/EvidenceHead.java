@@ -51,6 +51,74 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
     }
 
     /**
+     * 工具调用前登记：状态 {@link EvidenceStatus#STARTED}，尚无结果字段。
+     *
+     * @param evidenceId     证据 id（与 callId 相同）
+     * @param toolName       工具名
+     * @param sideEffect     副作用
+     * @param idempotencyKey 写工具幂等键；可空
+     * @param argsHash       入参摘要哈希；可空
+     * @param argsBrief      入参摘要文案；可空
+     * @param round          所在 ReAct 轮次
+     * @param traceId        本轮 traceId
+     * @return 新证据头
+     */
+    public static EvidenceHead started(String evidenceId, String toolName, SideEffect sideEffect,
+                                       @Nullable String idempotencyKey, @Nullable String argsHash,
+                                       @Nullable String argsBrief, int round, String traceId) {
+        return new EvidenceHead(evidenceId, toolName, sideEffect, EvidenceStatus.STARTED, null, null, null,
+            FailureKind.NONE, idempotencyKey, argsHash, argsBrief, null, null, null, null, round, traceId, null);
+    }
+
+    /**
+     * 从写索引拼出的轻量头：仅身份、状态与幂等键，结果字段为空。
+     *
+     * @param evidenceId     证据 id
+     * @param toolName       工具名
+     * @param status         调用态
+     * @param businessOk     业务是否成功；可空
+     * @param idempotencyKey 幂等键；可空
+     * @return 新证据头
+     */
+    public static EvidenceHead indexed(String evidenceId, String toolName, EvidenceStatus status,
+                                       @Nullable Boolean businessOk, @Nullable String idempotencyKey) {
+        return new EvidenceHead(evidenceId, toolName, SideEffect.WRITE, status, businessOk, null, null,
+            FailureKind.NONE, idempotencyKey, null, null, null, null, null, null, 0, "", null);
+    }
+
+    /**
+     * 从调用记录表行还原证据头。
+     *
+     * @param evidenceId     证据 id
+     * @param toolName       工具名
+     * @param sideEffect     副作用
+     * @param status         调用态
+     * @param businessOk     业务是否成功；可空
+     * @param empty          是否空结果；可空
+     * @param failureKind    失败分类
+     * @param idempotencyKey 幂等键；可空
+     * @param argsHash       入参摘要哈希；可空
+     * @param resultBrief    结果摘要；可空
+     * @param errorCode      错误码；可空
+     * @param entities       实体 JSON；可空
+     * @param payloadId      报文 id；可空
+     * @param round          轮次
+     * @param traceId        链路标识
+     * @param detail         失败说明；可空
+     * @return 新证据头
+     */
+    public static EvidenceHead fromRecord(String evidenceId, String toolName, SideEffect sideEffect,
+                                          EvidenceStatus status, @Nullable Boolean businessOk,
+                                          @Nullable Boolean empty, FailureKind failureKind,
+                                          @Nullable String idempotencyKey, @Nullable String argsHash,
+                                          @Nullable String resultBrief, @Nullable String errorCode,
+                                          @Nullable String entities, @Nullable String payloadId, int round,
+                                          String traceId, @Nullable String detail) {
+        return new EvidenceHead(evidenceId, toolName, sideEffect, status, businessOk, empty, null, failureKind,
+            idempotencyKey, argsHash, null, resultBrief, errorCode, entities, payloadId, round, traceId, detail);
+    }
+
+    /**
      * 改调用态。
      *
      * @param status 新状态
@@ -69,7 +137,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      * @return 新证据头
      */
     public EvidenceHead withStatus(EvidenceStatus status, FailureKind kind, @Nullable String errorCode) {
-        return new EvidenceHead(evidenceId, toolName, sideEffect, status, businessOk, empty, extractCounts, kind,
+        return copy(evidenceId, toolName, sideEffect, status, businessOk, empty, extractCounts, kind,
             idempotencyKey, argsHash, argsBrief, resultBrief, errorCode, entities, payloadId, round, traceId, detail);
     }
 
@@ -82,7 +150,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      * @return 新证据头
      */
     public EvidenceHead withOutcome(EvidenceStatus status, @Nullable Boolean businessOk, FailureKind kind) {
-        return new EvidenceHead(evidenceId, toolName, sideEffect, status, businessOk, empty, extractCounts, kind,
+        return copy(evidenceId, toolName, sideEffect, status, businessOk, empty, extractCounts, kind,
             idempotencyKey, argsHash, argsBrief, resultBrief, errorCode, entities, payloadId, round, traceId, detail);
     }
 
@@ -97,7 +165,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      */
     public EvidenceHead withResult(ToolResult result, @Nullable String resultBrief, @Nullable String entities,
                                    @Nullable String detail) {
-        return new EvidenceHead(evidenceId, toolName, sideEffect, result.status(), result.businessOk(), result.empty(),
+        return copy(evidenceId, toolName, sideEffect, result.status(), result.businessOk(), result.empty(),
             result.extractCounts(), result.failureKind(), idempotencyKey, argsHash, argsBrief, resultBrief,
             result.errorCode(), entities, payloadId, round, traceId, detail);
     }
@@ -109,6 +177,39 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      * @return 新证据头
      */
     public EvidenceHead withPayloadId(@Nullable String payloadId) {
+        return copy(evidenceId, toolName, sideEffect, status, businessOk, empty, extractCounts, failureKind,
+            idempotencyKey, argsHash, argsBrief, resultBrief, errorCode, entities, payloadId, round, traceId, detail);
+    }
+
+    /**
+     * 全参复制：仅 {@code with*} 内部使用，避免四处各写一遍构造。
+     *
+     * @param evidenceId     证据 id
+     * @param toolName       工具名
+     * @param sideEffect     副作用
+     * @param status         调用态
+     * @param businessOk     业务是否成功；可空
+     * @param empty          是否空结果；可空
+     * @param extractCounts  抽取条数；可空
+     * @param failureKind    失败分类
+     * @param idempotencyKey 幂等键；可空
+     * @param argsHash       入参摘要哈希；可空
+     * @param argsBrief      入参摘要文案；可空
+     * @param resultBrief    结果摘要；可空
+     * @param errorCode      错误码；可空
+     * @param entities       实体 JSON；可空
+     * @param payloadId      报文 id；可空
+     * @param round          轮次
+     * @param traceId        链路标识
+     * @param detail         失败说明；可空
+     * @return 新证据头
+     */
+    private EvidenceHead copy(String evidenceId, String toolName, SideEffect sideEffect, EvidenceStatus status,
+                              @Nullable Boolean businessOk, @Nullable Boolean empty,
+                              @Nullable Map<String, Integer> extractCounts, FailureKind failureKind,
+                              @Nullable String idempotencyKey, @Nullable String argsHash, @Nullable String argsBrief,
+                              @Nullable String resultBrief, @Nullable String errorCode, @Nullable String entities,
+                              @Nullable String payloadId, int round, String traceId, @Nullable String detail) {
         return new EvidenceHead(evidenceId, toolName, sideEffect, status, businessOk, empty, extractCounts, failureKind,
             idempotencyKey, argsHash, argsBrief, resultBrief, errorCode, entities, payloadId, round, traceId, detail);
     }

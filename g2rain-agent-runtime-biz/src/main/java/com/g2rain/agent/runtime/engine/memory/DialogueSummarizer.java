@@ -207,7 +207,8 @@ public class DialogueSummarizer {
                 break;
             }
         }
-        return new SummaryJob(scope.organId(), scope.conversation().conversationId(), scope.allDialogue(),
+        Long organId = scope.organId();
+        return new SummaryJob(Long.toString(organId), scope.conversation().conversationId(), scope.allDialogue(),
             scope.summary().orElse(null), language, model);
     }
 
@@ -254,18 +255,15 @@ public class DialogueSummarizer {
         return open;
     }
 
+    /**
+     * 摘要边界之后的消息才进入本轮压缩；无既有摘要则全部算边界之后。
+     *
+     * @param message 待判断消息
+     * @param prior   既有摘要；可空
+     * @return 在边界之后为 {@code true}
+     */
     private static boolean after(DialogueMessage message, @Nullable DialogueSummary prior) {
-        if (Objects.isNull(prior)) {
-            return true;
-        }
-        if (message.getCreatedAt() > prior.untilMs()) {
-            return true;
-        }
-        if (message.getCreatedAt() < prior.untilMs()) {
-            return false;
-        }
-        String messageId = message.getMessageId();
-        return Objects.nonNull(messageId) && messageId.compareTo(prior.untilMessageId()) > 0;
+        return Objects.isNull(prior) || !prior.covers(message);
     }
 
     private static List<Turn> turnsOf(List<DialogueMessage> open) {

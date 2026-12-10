@@ -89,7 +89,7 @@ CREATE TABLE `task_instance` (
     `prior` JSON DEFAULT NULL COMMENT                                                                   '前情',
     `task_record` JSON DEFAULT NULL COMMENT                                                             '结束时的任务记录',
     `source_message_id` VARCHAR(64) DEFAULT NULL COMMENT                                                '触发开任务的消息标识',
-    `status` VARCHAR(32) NOT NULL DEFAULT 'RUNNING' COMMENT                                             '任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELED]',
+    `status` VARCHAR(32) NOT NULL DEFAULT 'RUNNING' COMMENT                                             '任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELLED]',
     `current_node_id` VARCHAR(64) DEFAULT NULL COMMENT                                                  '当前节点',
     `final_message` VARCHAR(2000) DEFAULT NULL COMMENT                                                  '终态对外文案',
     `started_time` TIMESTAMP NULL DEFAULT NULL COMMENT                                                  '开始时间',

@@ -32,17 +32,25 @@ public interface TurnScope {
     /**
      * @return 机构 id
      */
-    String organId();
+    Long organId();
 
     /**
      * @return 当前用户 id
      */
-    String userId();
+    Long userId();
 
     /**
      * @return 本轮 traceId（与网关 requestId 对应）
      */
     String traceId();
+
+    /**
+     * 本轮用户消息 id；begin 写入用户原文时记下，纯按钮动作无用户消息时为空。
+     *
+     * @return 消息 id；没有为 {@code null}
+     */
+    @Nullable
+    String userMessageId();
 
     /**
      * @return 本轮平台身份快照（begin 时拍定）

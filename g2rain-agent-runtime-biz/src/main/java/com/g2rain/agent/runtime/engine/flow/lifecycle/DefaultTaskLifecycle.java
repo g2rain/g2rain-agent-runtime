@@ -5,8 +5,6 @@ import com.g2rain.agent.runtime.domain.decision.AgentSelection;
 import com.g2rain.agent.runtime.domain.decision.IntentResult;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.TurnStatus;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
@@ -23,7 +21,6 @@ import com.g2rain.agent.runtime.support.trace.TraceScope;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -78,7 +75,7 @@ public final class DefaultTaskLifecycle implements TaskLifecycle {
                 // 先消费挂起再关任务，避免留下未清断点
                 ctx.getTurn().resume(ResumeAction.CANCEL, "");
                 ctx.getTurn().close(
-                    TaskStatus.CANCELED, RuntimeMessage.REPLY_CANCELLED.text()
+                    TaskStatus.CANCELLED, RuntimeMessage.REPLY_CANCELLED.text()
                 );
             });
         }
@@ -108,7 +105,7 @@ public final class DefaultTaskLifecycle implements TaskLifecycle {
         metadata.setStatus(TaskStatus.RUNNING);
         metadata.setStartedAt(System.currentTimeMillis());
         metadata.setTraceId(turn.traceId());
-        metadata.setSourceMessageId(sourceMessageId(turn));
+        metadata.setSourceMessageId(turn.userMessageId());
         if (Objects.nonNull(agent)) {
             metadata.setAgentId(agent.getAgentId());
         }
@@ -140,20 +137,6 @@ public final class DefaultTaskLifecycle implements TaskLifecycle {
     }
 
     /**
-     * 本轮用户消息的 id：开启任务的就是这一条；纯按钮动作没有用户消息时为空。
-     *
-     * @param turn 本轮视图
-     * @return 消息 id；没有为 {@code null}
-     */
-    private static @Nullable String sourceMessageId(TurnScope turn) {
-        return turn.allDialogue().stream()
-            .filter(message -> message.getRole() == DialogueRole.USER && Objects.equals(message.getTraceId(), turn.traceId()))
-            .reduce((_, last) -> last)
-            .map(DialogueMessage::getMessageId)
-            .orElse(null);
-    }
-
-    /**
      * 从会话任务记录与实体切出 Prior：任务取最近的若干条，实体取最近提及的若干个。
      *
      * @param turn 当前会话视图
@@ -174,6 +157,6 @@ public final class DefaultTaskLifecycle implements TaskLifecycle {
             .limit(maxEntities)
             .forEach(entry -> entities.put(entry.getKey(), entry.getValue()));
 
-        return new Prior(tasks, entities, List.of());
+        return new Prior(tasks, entities);
     }
 }

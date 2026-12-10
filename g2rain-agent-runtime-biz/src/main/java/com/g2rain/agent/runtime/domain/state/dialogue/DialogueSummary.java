@@ -42,6 +42,23 @@ public record DialogueSummary(String text, long untilMs, String untilMessageId) 
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
+     * 消息是否落在摘要边界之内（含边界那条）；边界之后的原文不在此列。
+     *
+     * @param message 待判断的交互历史消息
+     * @return 在边界之内为 {@code true}
+     */
+    public boolean covers(DialogueMessage message) {
+        if (message.getCreatedAt() > untilMs) {
+            return false;
+        }
+        if (message.getCreatedAt() < untilMs) {
+            return true;
+        }
+        String messageId = message.getMessageId();
+        return Objects.isNull(messageId) || messageId.compareTo(untilMessageId) <= 0;
+    }
+
+    /**
      * 从库表三列组装；任一缺失则视为没有摘要。
      *
      * @param text           摘要正文

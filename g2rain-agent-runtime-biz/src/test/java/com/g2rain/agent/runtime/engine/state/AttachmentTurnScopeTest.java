@@ -104,7 +104,7 @@ class AttachmentTurnScopeTest {
 
     private static DefaultTurnScope turn(int maxPerTurn, int maxChars) {
         ConversationFence fence = new ConversationFence("c1", "u1", null, 1L, "trace", 1L);
-        return new DefaultTurnScope("1", "u1", "trace", fence, List.of(), List.of(), new HashMap<>(),
+        return new DefaultTurnScope(1L, 1L, "trace", fence, List.of(), List.of(), new HashMap<>(),
             null, new TaskGraph(), null, new HashMap<>(), null, new HashMap<>(), 60, maxPerTurn, maxChars);
     }
 

@@ -76,11 +76,11 @@ public class TaskInstanceDto extends BaseDto {
     private String sourceMessageId;
 
     /**
-     * 任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELED]
+     * 任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELLED]
      */
     @NotBlank(groups = CreateGroup.class)
     @Size(max = 32)
-    @Schema(description = "任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELED]（新增必填）", maxLength = 32)
+    @Schema(description = "任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELLED]（新增必填）", maxLength = 32)
     private String status;
 
     /**

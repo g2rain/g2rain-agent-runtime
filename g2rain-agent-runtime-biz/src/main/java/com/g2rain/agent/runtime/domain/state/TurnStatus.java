@@ -56,7 +56,7 @@ public enum TurnStatus {
             case RUNNING, FAILED -> FAILED;
             case SUCCEEDED -> DONE;
             case SUSPENDED -> WAITING;
-            case CANCELED -> CANCELLED;
+            case CANCELLED -> CANCELLED;
         };
     }
 }

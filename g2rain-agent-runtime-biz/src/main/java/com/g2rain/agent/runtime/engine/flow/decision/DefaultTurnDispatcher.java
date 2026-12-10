@@ -6,6 +6,7 @@ import com.g2rain.agent.runtime.domain.decision.AgentSelection;
 import com.g2rain.agent.runtime.domain.decision.IntentResult;
 import com.g2rain.agent.runtime.domain.decision.TurnMode;
 import com.g2rain.agent.runtime.domain.decision.TurnScene;
+import com.g2rain.agent.runtime.domain.entry.EntryOutcome;
 import com.g2rain.agent.runtime.domain.entry.EntryResult;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
@@ -108,13 +109,13 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
      * @return 尚未绑定 Agent 的决策
      */
     private TurnDecision decideMode(TurnContext ctx, EntryResult entry) {
-        if (entry.forceContinue()) {
+        if (entry.outcome() == EntryOutcome.CONTINUE) {
             traceProtocol(TurnMode.CONTINUE_TASK);
             return TurnDecision.continueTask();
         }
 
         // 入口已判定 Agent 与挂起任务不一致：跳过模型，直接换人
-        if (entry.agentMismatch()) {
+        if (entry.outcome() == EntryOutcome.SWITCH) {
             traceProtocol(TurnMode.SWITCH_AGENT);
             return TurnDecision.switchAgent();
         }
@@ -334,19 +335,10 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
      * 从最近任务记录中解析可复用的 Agent 标识。
      *
      * @param turn 当前会话视图
-     * @return 可解析的 Agent id；没有记录或格式非法时返回 {@code null}
+     * @return 可复用的 Agent id；没有记录时返回 {@code null}
      */
     private static @Nullable Long continuityAgentId(TurnScope turn) {
-        String raw = turn.latestRecord().map(TaskRecord::agentId).orElse(null);
-        if (Strings.isBlank(raw)) {
-            return null;
-        }
-
-        try {
-            return Long.valueOf(raw);
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return turn.latestRecord().map(TaskRecord::agentId).orElse(null);
     }
 
     /**

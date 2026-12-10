@@ -8,8 +8,6 @@ import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.TurnStatus;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
-import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
@@ -18,7 +16,6 @@ import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnDecision;
 import com.g2rain.agent.runtime.engine.TurnResult;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
@@ -108,7 +105,7 @@ public final class DefaultFinalizer implements Finalizer {
                 .map(IntentResult::getUserReply)
                 .filter(Strings::isNotBlank)
                 .orElse(RuntimeMessage.REPLY_CANCELLED.text());
-            return new GoalEvaluation(TaskStatus.CANCELED, true, reply);
+            return new GoalEvaluation(TaskStatus.CANCELLED, true, reply);
         }
         if (Objects.nonNull(decision) && decision.mode().skipsTask()) {
             TaskStatus keep = ctx.getTurn().task().map(TaskMetadata::getStatus).orElse(TaskStatus.SUCCEEDED);
@@ -193,10 +190,7 @@ public final class DefaultFinalizer implements Finalizer {
         if (Strings.isBlank(agentContent)) {
             return;
         }
-        DialogueMessage agent = new DialogueMessage(DialogueRole.AGENT, agentContent.trim());
-        agent.setMessageId(RuntimeUtils.uuid());
-        agent.setTraceId(ctx.getTurn().traceId());
-        agent.setType(MessageType.AGENT_REPLY);
+        DialogueMessage agent = DialogueMessage.agentReply(agentContent.trim(), ctx.getTurn().traceId());
         agent.setTaskId(ctx.getTurn().conversation().activeTaskId());
         ctx.getTurn().append(agent);
     }
@@ -242,7 +236,7 @@ public final class DefaultFinalizer implements Finalizer {
         return switch (status) {
             case SUCCEEDED -> RuntimeMessage.REPLY_DONE.text();
             case SUSPENDED -> RuntimeMessage.REPLY_NEED_INPUT.text();
-            case CANCELED -> RuntimeMessage.REPLY_CANCELLED.text();
+            case CANCELLED -> RuntimeMessage.REPLY_CANCELLED.text();
             case FAILED, RUNNING -> RuntimeMessage.ERROR_GENERIC.text();
         };
     }

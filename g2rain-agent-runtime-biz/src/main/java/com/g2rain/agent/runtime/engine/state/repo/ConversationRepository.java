@@ -110,8 +110,9 @@ public class ConversationRepository {
             return Map.of();
         }
 
-        return Objects.requireNonNullElse(RepoSupport.JSON.str2obj(row.getSessionShared(), RepoSupport.SHARED_MAP),
-            Map.of());
+        var shared = RepoSupport.JSON.str2obj(row.getSessionShared(), RepoSupport.SHARED_MAP);
+        // str2obj 按可空接；空则给不可变空 Map
+        return Objects.isNull(shared) ? Map.of() : shared;
     }
 
     /**
@@ -147,8 +148,7 @@ public class ConversationRepository {
         dto.setRound(message.getRound());
         dto.setMessageId(messageId);
         dto.setRole(Objects.requireNonNull(message.getRole()).name());
-        MessageType type = Objects.nonNull(message.getType()) ? message.getType() : MessageType.from(message.getRole());
-        dto.setMessageType(type.name());
+        dto.setMessageType(Objects.requireNonNull(message.getType()).name());
         dto.setContent(message.getText());
         dto.setAttachments(StateCodec.attachmentsJson(message.getAttachments()));
         dto.setCreatedAtMs(message.getCreatedAt());

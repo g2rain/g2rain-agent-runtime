@@ -17,12 +17,12 @@ public interface CapabilityContext {
     /**
      * @return 机构 id
      */
-    String organId();
+    Long organId();
 
     /**
      * @return 用户 id
      */
-    String userId();
+    Long userId();
 
     /**
      * @return 会话 id

@@ -132,13 +132,13 @@ class RuntimeStatePersistenceTest {
         DefaultTurnScope scope = turn(true);
         scope.suspend(checkpoint("n1"));
         scope.resume(ResumeAction.CANCEL, "msg-cancel");
-        scope.close(TaskStatus.CANCELED, "cancelled");
+        scope.close(TaskStatus.CANCELLED, "cancelled");
         TaskMetadata next = new TaskMetadata();
         next.setTaskId("t2");
         next.setConversationId(CONV);
         next.setStatus(TaskStatus.RUNNING);
         next.setSourceMessageId("msg-2");
-        scope.start(next, new Prior(List.of(), Map.of(), List.of()));
+        scope.start(next, new Prior(List.of(), Map.of()));
 
         persistence.persistTurn(scope);
 
@@ -200,7 +200,7 @@ class RuntimeStatePersistenceTest {
         }
         ConversationFence fence = new ConversationFence(CONV, "u1", withTask ? TASK : null, 1L, "trace",
             System.currentTimeMillis());
-        return TurnScopes.create("1", "u1", "trace", fence, List.of(), List.of(), new HashMap<>(), meta, graph,
+        return TurnScopes.create(1L, 1L, "trace", fence, List.of(), List.of(), new HashMap<>(), meta, graph,
             null, new HashMap<>(), null, new HashMap<>(), 60);
     }
 }

@@ -50,7 +50,7 @@ class PlanDrafterTest {
         TaskRecord older = record("t-old", "旧目标", "旧结论", "旧原话");
         TaskRecord newer = record("t-new", "新目标", "新结论", "新原话");
         TurnContext ctx = context(TurnDecision.startFollowup(),
-            new Prior(List.of(older, newer), Map.of(), List.of()));
+            new Prior(List.of(older, newer), Map.of()));
 
         drafter.draft(ctx, List.of(new SkillItem("s1", "desc")), Map.of("s1", skill()), "goal");
 
@@ -72,7 +72,7 @@ class PlanDrafterTest {
 
         TaskRecord record = record("t1", "目标", "结论", "原话");
         TurnContext ctx = context(TurnDecision.startFresh(),
-            new Prior(List.of(record), Map.of(), List.of()));
+            new Prior(List.of(record), Map.of()));
 
         drafter.draft(ctx, List.of(new SkillItem("s1", "desc")), Map.of("s1", skill()), "goal");
 
@@ -99,8 +99,8 @@ class PlanDrafterTest {
     }
 
     private static TaskRecord record(String taskId, String goal, String summary, String request) {
-        return new TaskRecord(taskId, "1", goal, TaskStatus.SUCCEEDED, summary, request, null, null,
-            List.of(), List.of(), 1L);
+        return new TaskRecord(taskId, 1L, goal, TaskStatus.SUCCEEDED, summary, request, null, null,
+            List.of(), 1L);
     }
 
     private static Skill skill() {

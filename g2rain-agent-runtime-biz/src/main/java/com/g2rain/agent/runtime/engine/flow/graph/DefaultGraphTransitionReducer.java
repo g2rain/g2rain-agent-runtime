@@ -15,6 +15,7 @@ import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
 import com.g2rain.agent.runtime.domain.state.task.RejectedAction;
+import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
@@ -79,7 +80,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
     }
 
     /**
-     * 按用户动作关闭挂起焦点：取消与拒绝都把节点置为 CANCELLED、任务置为 CANCELED。
+     * 按用户动作关闭挂起焦点：取消与拒绝都把节点置为 CANCELLED、任务置为 CANCELLED。
      *
      * <p>拒绝时回执带上未执行的操作（审批摘要），并提示用户可以换个做法再说。</p>
      *
@@ -95,7 +96,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
         }
 
         // CANCEL → 取消；其余关挂起动作（典型拒绝审批）→ 拒绝；两者都按取消收口
-        boolean rejected = !GraphResumeActions.isCancel(frame.action());
+        boolean rejected = !ResumeAction.isCancel(frame.action());
         NodeEvent event = rejected ? NodeEvent.USER_REJECTED : NodeEvent.USER_CANCELLED;
         NodeTransition transition = nodeStateMachine.transit(event, node.getStatus());
         frame.turn().mark(node.getNodeId(), transition.to(), null, null);
@@ -108,7 +109,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
         }
         return List.of(
             new GraphEffect.ClearSuspend(node.getNodeId()),
-            new GraphEffect.Halt(new ExecutorResult(TaskStatus.CANCELED, node.getNodeId(), message, null, List.of()))
+            new GraphEffect.Halt(new ExecutorResult(TaskStatus.CANCELLED, node.getNodeId(), message, null, List.of()))
         );
     }
 
@@ -263,7 +264,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
                     continue;
                 }
 
-                return new ExecutorResult(TaskStatus.CANCELED, node.getNodeId());
+                return new ExecutorResult(TaskStatus.CANCELLED, node.getNodeId());
             }
         }
 

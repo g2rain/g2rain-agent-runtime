@@ -85,15 +85,6 @@ public enum NodeStatus {
     }
 
     /**
-     * 判断节点当前是否不再挂起。
-     *
-     * @return 不是 {@link #SUSPENDED} 时为 true，含运行中和终态
-     */
-    public boolean isUnsuspended() {
-        return this != SUSPENDED;
-    }
-
-    /**
      * 是否可被调度入波。
      * <p>仅 PENDING / READY；其它状态不会进 nextWave。</p>
      *
@@ -101,24 +92,6 @@ public enum NodeStatus {
      */
     public boolean isSchedulable() {
         return this == PENDING || this == READY;
-    }
-
-    /**
-     * {@link #isSchedulable()} 的取反，便于过滤。
-     *
-     * @return 不可入波时为 {@code true}
-     */
-    public boolean isNotSchedulable() {
-        return !isSchedulable();
-    }
-
-    /**
-     * 判断节点是否处于非运行状态。
-     *
-     * @return 当前状态不是 {@link #RUNNING} 时返回 {@code true}
-     */
-    public boolean isNonRunning() {
-        return this != RUNNING;
     }
 
     /**

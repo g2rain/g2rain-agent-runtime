@@ -39,8 +39,7 @@ class InputBinderTest {
         when(turn.sessionShared()).thenReturn(Map.of("a", session));
         when(turn.shared()).thenReturn(Map.of("a", shared));
         when(turn.prior()).thenReturn(Optional.of(new Prior(List.of(),
-            Map.of("article:1", new EntityEntry("文章A", JsonNodeFactory.instance.objectNode(), null, null, 1L, 1)),
-            List.of())));
+            Map.of("article:1", new EntityEntry("文章A", JsonNodeFactory.instance.objectNode(), null, null, 1L, 1)))));
 
         SkillContract contract = new SkillContract();
         contract.setInputs(Map.of(
@@ -78,7 +77,7 @@ class InputBinderTest {
         entities.put("article:1", new EntityEntry("旧文章", JsonNodeFactory.instance.objectNode(), null, null, 100L, 1));
 
         TurnScope turn = mock(TurnScope.class);
-        when(turn.prior()).thenReturn(Optional.of(new Prior(List.of(), entities, List.of())));
+        when(turn.prior()).thenReturn(Optional.of(new Prior(List.of(), entities)));
         when(turn.sessionShared()).thenReturn(Map.of());
         when(turn.shared()).thenReturn(Map.of());
         when(turn.graph()).thenReturn(graphWith(new com.g2rain.agent.runtime.domain.graph.TaskNode()));

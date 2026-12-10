@@ -352,7 +352,7 @@ class TurnFlushPlanChangeTest {
         meta.setConversationId(CONV);
         meta.setStatus(status);
         ConversationFence fence = new ConversationFence(CONV, USER, TASK, 3L, TRACE, System.currentTimeMillis());
-        return TurnScopes.create(ORGAN, USER, TRACE, fence, List.of(), List.of(), new HashMap<>(), meta, graph,
+        return TurnScopes.create(Long.valueOf(ORGAN), Long.valueOf(USER), TRACE, fence, List.of(), List.of(), new HashMap<>(), meta, graph,
             null, new HashMap<>(), null, new HashMap<>(), 60);
     }
 
@@ -370,7 +370,7 @@ class TurnFlushPlanChangeTest {
     }
 
     private static TaskRecord recordOf(String taskId, TaskStatus status) {
-        return new TaskRecord(taskId, "agent", "goal", status, "done", null, null, null, List.of(), List.of(),
+        return new TaskRecord(taskId, 1L, "goal", status, "done", null, null, null, List.of(),
             System.currentTimeMillis());
     }
 

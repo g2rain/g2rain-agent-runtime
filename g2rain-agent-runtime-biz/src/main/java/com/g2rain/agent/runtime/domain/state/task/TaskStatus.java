@@ -42,7 +42,7 @@ public enum TaskStatus {
      * 已取消。
      * <p>用户或系统主动取消本任务。</p>
      */
-    CANCELED;
+    CANCELLED;
 
     /**
      * 是否为挂起粗状态（{@link #SUSPENDED}）；{@code null} 为 false。
@@ -70,9 +70,9 @@ public enum TaskStatus {
      * 判断任务是否已进入终态（成功、失败或取消）。
      *
      * @param status 粗状态；可空
-     * @return SUCCEEDED / FAILED / CANCELED 为 true
+     * @return SUCCEEDED / FAILED / CANCELLED 为 true
      */
     public static boolean isTerminal(@Nullable TaskStatus status) {
-        return status == SUCCEEDED || status == FAILED || status == CANCELED;
+        return status == SUCCEEDED || status == FAILED || status == CANCELLED;
     }
 }

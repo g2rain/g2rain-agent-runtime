@@ -58,13 +58,13 @@ class NodeHistoryTest {
      */
     private static DefaultNodeScope nodeWith() {
         ConversationFence fence = new ConversationFence("c1", "u1", "task-1", 0L, "trace", System.currentTimeMillis());
-        DefaultTurnScope turn = TurnScopes.create("1", "u1", "trace", fence, List.of(), List.of(), new HashMap<>(),
+        DefaultTurnScope turn = TurnScopes.create(1L, 1L, "trace", fence, List.of(), List.of(), new HashMap<>(),
             null, new TaskGraph(), null, new HashMap<>(), null, new HashMap<>(), 60);
         TaskMetadata meta = new TaskMetadata();
         meta.setTaskId("task-1");
         meta.setConversationId("c1");
         meta.setStatus(TaskStatus.RUNNING);
-        turn.start(meta, new Prior(List.of(), Map.of(), List.of()));
+        turn.start(meta, new Prior(List.of(), Map.of()));
         return new DefaultNodeScope(turn, "n1", Map.of(), Map.of(), Map.of(), new ArrayList<>(),
             new ArrayList<>(), 1, 0L);
     }

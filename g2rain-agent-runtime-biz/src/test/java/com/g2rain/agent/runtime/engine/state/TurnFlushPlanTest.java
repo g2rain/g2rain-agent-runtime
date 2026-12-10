@@ -196,16 +196,16 @@ class TurnFlushPlanTest {
     /** W2：顶替旧任务、当前进行中 → 一次 flush；旧组 DEL；当前组写入；activeTaskId 为当前。 */
     @Test
     void w2_finish_replacedOld_keepsCurrentTask() {
-        DefaultTurnScope turn = turn(TaskStatus.CANCELED, graph("old-n"));
+        DefaultTurnScope turn = turn(TaskStatus.CANCELLED, graph("old-n"));
         TaskMetadata neu = new TaskMetadata();
         neu.setTaskId("task-new");
         neu.setConversationId(CONV);
         neu.setStatus(TaskStatus.RUNNING);
-        turn.start(neu, new Prior(List.of(), Map.of(), List.of()));
+        turn.start(neu, new Prior(List.of(), Map.of()));
         turn.plan(graph(N1));
         turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
         seedVersion(turn);
-        TaskRecord oldRecord = recordOf(TASK, TaskStatus.CANCELED);
+        TaskRecord oldRecord = recordOf(TASK, TaskStatus.CANCELLED);
 
         plan.finish(turn, Map.of(TASK, oldRecord));
 
@@ -271,7 +271,7 @@ class TurnFlushPlanTest {
         meta.setConversationId(CONV);
         meta.setStatus(status);
         ConversationFence fence = new ConversationFence(CONV, USER, TASK, 3L, TRACE, System.currentTimeMillis());
-        return TurnScopes.create(ORGAN, USER, TRACE, fence, List.of(), List.of(), new HashMap<>(), meta, graph,
+        return TurnScopes.create(Long.valueOf(ORGAN), Long.valueOf(USER), TRACE, fence, List.of(), List.of(), new HashMap<>(), meta, graph,
             null, new HashMap<>(), null, new HashMap<>(), 60);
     }
 
@@ -289,7 +289,7 @@ class TurnFlushPlanTest {
     }
 
     private static TaskRecord recordOf(String taskId, TaskStatus status) {
-        return new TaskRecord(taskId, "agent", "goal", status, "done", null, null, null, List.of(), List.of(),
+        return new TaskRecord(taskId, 1L, "goal", status, "done", null, null, null, List.of(),
             System.currentTimeMillis());
     }
 

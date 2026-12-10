@@ -31,7 +31,7 @@ class ReactProjectionFactoryPriorTest {
     @Test
     void p3_prior_emptyTasksAndEntities_omitsBlock() {
         TurnScope turn = mock(TurnScope.class);
-        when(turn.prior()).thenReturn(Optional.of(new Prior(List.of(), Map.of(), List.of())));
+        when(turn.prior()).thenReturn(Optional.of(new Prior(List.of(), Map.of())));
         when(turn.graph()).thenReturn(new TaskGraph());
         when(turn.shared()).thenReturn(Map.of());
         when(turn.sessionShared()).thenReturn(Map.of());

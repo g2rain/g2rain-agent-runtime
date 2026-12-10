@@ -144,19 +144,9 @@ final class DialogueLog {
     }
 
     /**
-     * 摘要边界之后的消息才进入窗口。时间相同再比消息 id，边界那条不算。
+     * 摘要边界之后的消息才进入窗口；无摘要则全部算边界之后。
      */
     private boolean afterBoundary(DialogueMessage message) {
-        if (Objects.isNull(summary)) {
-            return true;
-        }
-        if (message.getCreatedAt() > summary.untilMs()) {
-            return true;
-        }
-        if (message.getCreatedAt() < summary.untilMs()) {
-            return false;
-        }
-        String messageId = message.getMessageId();
-        return Objects.nonNull(messageId) && messageId.compareTo(summary.untilMessageId()) > 0;
+        return Objects.isNull(summary) || !summary.covers(message);
     }
 }

@@ -12,8 +12,6 @@ import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
-import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.DelegateResult;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
@@ -164,10 +162,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
             return turn;
         }
 
-        DialogueMessage user = new DialogueMessage(DialogueRole.USER, request.getUserInput());
-        user.setMessageId(RuntimeUtils.uuid());
-        user.setTraceId(turn.traceId());
-        user.setType(MessageType.USER_TEXT);
+        DialogueMessage user = DialogueMessage.userText(request.getUserInput(), turn.traceId());
         user.setModel(Strings.blankToNull(Strings.trim(request.getModel())));
         user.setTaskId(turn.conversation().activeTaskId());
         turn.checkpoint().filter(checkpoint -> checkpoint.getType() == CheckpointType.FOLLOW_UP).ifPresent(_ -> {

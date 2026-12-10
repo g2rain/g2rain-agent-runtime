@@ -69,7 +69,7 @@ public class DialogueSearch {
      * @return 本页命中与说明
      */
     public View search(String keywords, @Nullable String scope, @Nullable String since, @Nullable String until,
-                           @Nullable Integer page, String organId, String userId, String conversationId) {
+                           @Nullable Integer page, @Nullable Long organId, @Nullable Long userId, String conversationId) {
         List<String> words = wordsOf(keywords);
         DialogueScope parsed = DialogueScope.parse(scope);
         int pageNo = Objects.isNull(page) ? FIRST_PAGE : page;
@@ -79,17 +79,13 @@ public class DialogueSearch {
         boolean badUntil = Objects.isNull(untilMs) && Strings.isNotBlank(until);
         boolean reversed = Objects.nonNull(sinceMs) && Objects.nonNull(untilMs) && sinceMs > untilMs;
         boolean badDate = badSince || badUntil || reversed;
-        if (words.isEmpty() || Objects.isNull(parsed) || pageNo < FIRST_PAGE || badDate) {
-            throw rejected();
-        }
-        Long organ = number(organId);
-        Long user = number(userId);
-        if (Objects.isNull(organ) || Objects.isNull(user)) {
+        if (words.isEmpty() || Objects.isNull(parsed) || pageNo < FIRST_PAGE || badDate
+            || Objects.isNull(organId) || Objects.isNull(userId)) {
             throw rejected();
         }
         int pageSize = properties.getState().getDialogueSearchPageSize();
         boolean mine = parsed == DialogueScope.MINE;
-        List<DialogueHit> hits = chatMessageDao.searchDialogue(organ, mine ? null : conversationId, mine ? user : null,
+        List<DialogueHit> hits = chatMessageDao.searchDialogue(organId, mine ? null : conversationId, mine ? userId : null,
             booleanQuery(words), sinceMs, untilMs, (pageNo - FIRST_PAGE) * pageSize, pageSize + 1);
         boolean more = hits.size() > pageSize;
         int shown = more ? pageSize : hits.size();
@@ -142,14 +138,6 @@ public class DialogueSearch {
             }
             return date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
         } catch (DateTimeParseException _) {
-            return null;
-        }
-    }
-
-    private static @Nullable Long number(String raw) {
-        try {
-            return Long.valueOf(raw);
-        } catch (NumberFormatException _) {
             return null;
         }
     }

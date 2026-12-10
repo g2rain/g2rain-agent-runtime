@@ -68,9 +68,9 @@ public class TaskInstanceVo extends BaseVo {
     private String sourceMessageId;
 
     /**
-     * 任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELED]
+     * 任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELLED]
      */
-    @Schema(description = "任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELED]")
+    @Schema(description = "任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELLED]")
     private String status;
 
     /**

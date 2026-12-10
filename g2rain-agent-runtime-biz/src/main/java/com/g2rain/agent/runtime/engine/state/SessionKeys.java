@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.support.RedisKeys;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 会话范围的 Redis key 集合。
@@ -30,7 +31,8 @@ public record SessionKeys(String organId, String conversationId) {
      * @return 与本轮会话绑定的 key 集合
      */
     public static SessionKeys of(TurnScope turn) {
-        return new SessionKeys(turn.organId(), turn.conversation().conversationId());
+        Long organId = turn.organId();
+        return new SessionKeys(Long.toString(organId), turn.conversation().conversationId());
     }
 
     /**

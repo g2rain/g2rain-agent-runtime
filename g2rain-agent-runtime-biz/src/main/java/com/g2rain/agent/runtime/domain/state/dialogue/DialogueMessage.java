@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.domain.state.dialogue;
 
 
 import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.support.RuntimeUtils;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -96,5 +97,35 @@ public class DialogueMessage {
         this.role = role;
         this.text = text;
         this.createdAt = System.currentTimeMillis();
+    }
+
+    /**
+     * 组装一条智能体回复：角色 AGENT、类型 AGENT_REPLY，并生成 messageId。
+     *
+     * @param content 回复正文
+     * @param traceId 本轮链路追踪标识
+     * @return 新消息
+     */
+    public static DialogueMessage agentReply(String content, String traceId) {
+        DialogueMessage message = new DialogueMessage(DialogueRole.AGENT, content);
+        message.setType(MessageType.AGENT_REPLY);
+        message.setMessageId(RuntimeUtils.uuid());
+        message.setTraceId(traceId);
+        return message;
+    }
+
+    /**
+     * 组装一条用户原文：角色 USER、类型 USER_TEXT，并生成 messageId。
+     *
+     * @param content 用户正文
+     * @param traceId 本轮链路追踪标识
+     * @return 新消息
+     */
+    public static DialogueMessage userText(String content, String traceId) {
+        DialogueMessage message = new DialogueMessage(DialogueRole.USER, content);
+        message.setType(MessageType.USER_TEXT);
+        message.setMessageId(RuntimeUtils.uuid());
+        message.setTraceId(traceId);
+        return message;
     }
 }

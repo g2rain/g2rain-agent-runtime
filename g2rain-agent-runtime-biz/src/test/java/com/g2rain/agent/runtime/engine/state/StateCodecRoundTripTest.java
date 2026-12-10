@@ -69,7 +69,7 @@ class StateCodecRoundTripTest {
 
         TaskCheckpoint checkpoint = new TaskCheckpoint();
         checkpoint.setCheckpointId("cp-1");
-        Prior prior = new Prior(List.of(), Map.of(), List.of());
+        Prior prior = new Prior(List.of(), Map.of());
         assertThat(StateCodec.checkpoint(StateCodec.checkpointValue(checkpoint)).getCheckpointId())
             .isEqualTo("cp-1");
         assertThat(StateCodec.prior(StateCodec.priorValue(prior))).isEqualTo(prior);

@@ -37,9 +37,9 @@ final class TaskRecords {
      * @return 任务记录
      */
     static TaskRecord of(TaskMetadata task, DefaultTurnScope scope) {
-        return new TaskRecord(task.getTaskId(), Objects.toString(task.getAgentId(), ""), task.getGoalSummary(),
+        return new TaskRecord(task.getTaskId(), task.getAgentId(), task.getGoalSummary(),
             task.getStatus(), task.getFinalMessage(), RuntimeUtils.clip(task.getRequest(), REQUEST_MAX_CHARS),
-            task.getRejected(), task.getGoalMet(), entityKeys(task.getTaskId(), scope), List.of(),
+            task.getRejected(), task.getGoalMet(), entityKeys(task.getTaskId(), scope),
             System.currentTimeMillis());
     }
 

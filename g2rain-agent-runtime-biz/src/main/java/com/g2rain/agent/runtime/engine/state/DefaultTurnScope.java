@@ -24,7 +24,6 @@ import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.spi.Attachment;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
@@ -54,17 +53,22 @@ public final class DefaultTurnScope implements TurnScope {
     /**
      * 机构 id。
      */
-    private final String organId;
+    private final Long organId;
 
     /**
      * 当前用户 id。
      */
-    private final String userId;
+    private final Long userId;
 
     /**
      * 当前请求的链路追踪标识，用于关联消息、事件和状态变更。
      */
     private final String traceId;
+
+    /**
+     * 本轮用户消息 id；begin 追加用户原文时记下。
+     */
+    private @Nullable String userMessageId;
 
     /**
      * 会话栅栏。
@@ -224,7 +228,7 @@ public final class DefaultTurnScope implements TurnScope {
      * @param attachmentMaxPerTurn 本轮附件条数上限
      * @param attachmentMaxChars   单个附件 content 字符上限
      */
-    public DefaultTurnScope(String organId, String userId, String traceId, ConversationFence fence,
+    public DefaultTurnScope(Long organId, Long userId, String traceId, ConversationFence fence,
                             List<DialogueMessage> dialogue, List<TaskRecord> records,
                             Map<String, EntityEntry> entities, @Nullable TaskMetadata task, TaskGraph graph,
                             @Nullable TaskCheckpoint checkpoint, Map<String, Sourced<?>> shared, @Nullable Prior prior,
@@ -276,7 +280,7 @@ public final class DefaultTurnScope implements TurnScope {
      * @return 机构 id
      */
     @Override
-    public String organId() {
+    public Long organId() {
         return organId;
     }
 
@@ -284,7 +288,7 @@ public final class DefaultTurnScope implements TurnScope {
      * @return 用户 id
      */
     @Override
-    public String userId() {
+    public Long userId() {
         return userId;
     }
 
@@ -294,6 +298,14 @@ public final class DefaultTurnScope implements TurnScope {
     @Override
     public String traceId() {
         return traceId;
+    }
+
+    /**
+     * @return 本轮用户消息 id；没有为 {@code null}
+     */
+    @Override
+    public @Nullable String userMessageId() {
+        return userMessageId;
     }
 
     /**
@@ -465,6 +477,10 @@ public final class DefaultTurnScope implements TurnScope {
      */
     @Override
     public void append(DialogueMessage message) {
+        // begin 写入的本轮用户原文：记下 id，供开任务与清挂起使用
+        if (message.getRole() == DialogueRole.USER && Objects.equals(message.getTraceId(), traceId)) {
+            userMessageId = message.getMessageId();
+        }
         if (message.getRole() == DialogueRole.AGENT
             && message.getType() == MessageType.AGENT_REPLY
             && Strings.isBlank(message.getNodeId())) {
@@ -563,8 +579,7 @@ public final class DefaultTurnScope implements TurnScope {
         payloads.clear();
         flushedPayloadIds.clear();
         // 开新任务：栅栏记下 activeTaskId
-        fence = new ConversationFence(fence.conversationId(), fence.userId(), metadata.getTaskId(),
-            fence.version(), fence.lastTraceId(), System.currentTimeMillis());
+        fence = fence.withActiveTask(metadata.getTaskId());
         return metadata;
     }
 
@@ -748,10 +763,7 @@ public final class DefaultTurnScope implements TurnScope {
         if (Strings.isBlank(text)) {
             return;
         }
-        DialogueMessage agent = new DialogueMessage(DialogueRole.AGENT, text);
-        agent.setMessageId(RuntimeUtils.uuid());
-        agent.setTraceId(traceId);
-        agent.setType(MessageType.AGENT_REPLY);
+        DialogueMessage agent = DialogueMessage.agentReply(text, traceId);
         agent.setTaskId(Objects.nonNull(task) ? task.getTaskId() : null);
         append(agent);
     }
@@ -760,8 +772,7 @@ public final class DefaultTurnScope implements TurnScope {
      * persist 成功后清空 activeTaskId。
      */
     public void clearActiveTask() {
-        fence = new ConversationFence(fence.conversationId(), fence.userId(), null,
-            fence.version(), fence.lastTraceId(), System.currentTimeMillis());
+        fence = fence.withActiveTask(null);
         this.task = null;
     }
 
@@ -778,8 +789,7 @@ public final class DefaultTurnScope implements TurnScope {
      * 正常收尾：清空 lastTraceId。
      */
     public void clearLastTrace() {
-        fence = new ConversationFence(fence.conversationId(), fence.userId(), fence.activeTaskId(),
-            fence.version(), null, System.currentTimeMillis());
+        fence = fence.withoutLastTrace();
     }
 
     /**

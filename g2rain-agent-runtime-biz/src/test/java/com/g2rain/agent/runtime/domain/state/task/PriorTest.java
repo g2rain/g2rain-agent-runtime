@@ -26,7 +26,7 @@ class PriorTest {
         entities.put("article:1", entry("文1", 100L));
         entities.put("space:9", entry("空间", 300L));
         entities.put("article:2", entry("文2", 200L));
-        Prior prior = new Prior(List.of(), entities, List.of());
+        Prior prior = new Prior(List.of(), entities);
 
         assertThat(prior.latest("article")).get().extracting(Map.Entry::getKey).isEqualTo("article:2");
         assertThat(prior.latest("space")).get().extracting(Map.Entry::getKey).isEqualTo("space:9");
@@ -41,7 +41,7 @@ class PriorTest {
         LinkedHashMap<String, EntityEntry> entities = new LinkedHashMap<>();
         entities.put("article:2", entry("新", 200L));
         entities.put("article:1", entry("旧", 100L));
-        Prior prior = new Prior(List.of(), entities, List.of());
+        Prior prior = new Prior(List.of(), entities);
 
         assertThat(prior.latest("article")).get()
             .satisfies(e -> {
@@ -58,7 +58,7 @@ class PriorTest {
         LinkedHashMap<String, EntityEntry> entities = new LinkedHashMap<>();
         entities.put("article:a", entry("A", 100L));
         entities.put("article:b", entry("B", 100L));
-        Prior prior = new Prior(List.of(), entities, List.of());
+        Prior prior = new Prior(List.of(), entities);
 
         assertThat(prior.latest("article")).get().extracting(Map.Entry::getKey).isEqualTo("article:b");
     }

@@ -57,7 +57,7 @@ public class TaskInstancePo extends BasePo {
     private String sourceMessageId;
 
     /**
-     * 任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELED]
+     * 任务状态[RUNNING, SUSPENDED, SUCCEEDED, FAILED, CANCELLED]
      */
     private String status;
 

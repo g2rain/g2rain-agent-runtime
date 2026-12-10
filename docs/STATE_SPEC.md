@@ -315,7 +315,7 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 | `SUSPENDED` | 挂起，等用户 | 否 |
 | `SUCCEEDED` | 成功结束 | 是 |
 | `FAILED` | 失败结束 | 是 |
-| `CANCELED` | 已取消 | 是 |
+| `CANCELLED` | 已取消 | 是 |
 
 #### TaskGraph / TaskNode / TaskEdge
 
@@ -508,7 +508,7 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 | `DONE` | 本轮完成 | 任务 `SUCCEEDED`，或本轮只回复、未开任务 |
 | `WAITING` | 等用户操作 | 任务 `SUSPENDED` |
 | `FAILED` | 本轮失败 | 任务 `FAILED`；或收口时任务仍为 `RUNNING`；或状态缺失 |
-| `CANCELLED` | 已取消 | 任务 `CANCELED` |
+| `CANCELLED` | 已取消 | 任务 `CANCELLED` |
 
 ---
 
@@ -547,7 +547,7 @@ begin 完成后发送第一条过程提示（`PROGRESS`），客户端从这一�
 |---|---|---|
 | 入口闸门 | `DefaultTurnEntryGuard` | 校验恢复动作；不合法时直接给出回复，不进入后续阶段 |
 | 意图决策 | `DefaultTurnDispatcher` | 判定本轮意图（见下表） |
-| 任务生命周期 | `DefaultTaskLifecycle` | 放弃旧任务（记恢复动作 `CANCEL`、任务置 `CANCELED`）；开新任务（生成前情） |
+| 任务生命周期 | `DefaultTaskLifecycle` | 放弃旧任务（记恢复动作 `CANCEL`、任务置 `CANCELLED`）；开新任务（生成前情） |
 | 技能装载 | `DefaultHydrator` | 加载数字员工的技能与契约 |
 | 规划 | `DefaultPlanner` | 生成任务图，设置焦点节点；续跑时沿用已有图 |
 | 图执行 | `DefaultTaskGraphExecutor` | 逐节点执行：打开节点空间 → 绑定输入 → ReAct 循环 → 产生副作用（挂起、清除挂起、停图） |
@@ -644,10 +644,10 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 |---|---|---|
 | FOLLOW_UP | REPLY | 唤醒节点；用户回答作为该节点的历史消息交给模型 |
 | APPROVAL | CONFIRM | 校验参数摘要后执行待批写操作，再继续该节点 |
-| APPROVAL | REJECT | 不执行待批写操作；节点 `CANCELLED`，任务 `CANCELED`，回复"已取消，未执行：{工具展示名}。如需换个做法，直接告诉我。"；之前已完成写步骤时先列"已完成：{步骤}。" |
+| APPROVAL | REJECT | 不执行待批写操作；节点 `CANCELLED`，任务 `CANCELLED`，回复"已取消，未执行：{工具展示名}。如需换个做法，直接告诉我。"；之前已完成写步骤时先列"已完成：{步骤}。" |
 | VERIFY | CONFIRM | 不确定的证据改为 `SUCCESS`，不重复执行 |
 | VERIFY | REJECT | 不确定的证据改为 `FAILED`，模型可以重新发起 |
-| 任意 | CANCEL | 节点 `CANCELLED`，任务 `CANCELED` |
+| 任意 | CANCEL | 节点 `CANCELLED`，任务 `CANCELLED` |
 
 **消费**：节点被唤醒（或用户拒绝、取消而关闭挂起）时，断点即被消费：`turn.checkpoint()` 置空、任务回到 `RUNNING`，同时记下恢复动作（含被恢复任务的 id）。消费后的断点经 `turn.resumed()` 读取，确认续跑据此派发待批写操作，核实续跑据此改证据状态，追问回答据此认定参数。续跑中给模型的投影不再展示该断点。节点续跑后再次挂起时，新断点照常写入。persist 时按**被恢复的任务**写一条 `task_resume_record` 并把该任务的旧 `task_checkpoint` 逻辑删除，再写入当前任务的新断点（如有）；换任务（`REPLACE_TASK` / `SWITCH_AGENT`）时也会按旧任务写入恢复记录，避免 Redis 失效后被重新读回，也保证每次恢复都有记录。
 

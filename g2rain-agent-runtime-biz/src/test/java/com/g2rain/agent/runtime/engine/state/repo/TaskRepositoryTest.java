@@ -243,8 +243,8 @@ class TaskRepositoryTest {
     }
 
     private static TaskInstanceVo row(String taskId) {
-        TaskRecord record = new TaskRecord(taskId, "1", null, TaskStatus.SUCCEEDED, null, null, null, null,
-            List.of(), List.of(), 0L);
+        TaskRecord record = new TaskRecord(taskId, 1L, null, TaskStatus.SUCCEEDED, null, null, null, null,
+            List.of(), 0L);
         TaskInstanceVo vo = new TaskInstanceVo();
         vo.setTaskRecord(JsonCodecFactory.instance().obj2str(record));
         return vo;

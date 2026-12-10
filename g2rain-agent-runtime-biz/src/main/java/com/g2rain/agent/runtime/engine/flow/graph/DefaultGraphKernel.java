@@ -58,7 +58,7 @@ public class DefaultGraphKernel implements GraphKernel {
                 .orElse(false);
 
             // 用户拒绝或取消：不进节点，直接关挂起（VERIFY 的 REJECT 只改证据，不关任务）
-            if (GraphResumeActions.closesSuspend(action) && !verifyCheckpoint) {
+            if (ResumeAction.closesSuspend(action) && !verifyCheckpoint) {
                 return new GraphStep.CloseByAction();
             }
 
@@ -68,7 +68,7 @@ public class DefaultGraphKernel implements GraphKernel {
             if (Objects.nonNull(suspended)) {
                 // 确认审批，或本轮带了文字：先唤醒挂起焦点
                 String userInput = frame.userInput();
-                if (GraphResumeActions.wakesFocus(action)
+                if (ResumeAction.wakesFocus(action)
                     || (verifyCheckpoint && action == ResumeAction.REJECT)
                     || Strings.isNotBlank(userInput)) {
                     return new GraphStep.WakeFocus();

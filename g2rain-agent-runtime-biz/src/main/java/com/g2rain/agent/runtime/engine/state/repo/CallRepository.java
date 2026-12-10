@@ -306,9 +306,9 @@ public class CallRepository {
         FailureKind kind = Strings.isBlank(vo.getFailureKind())
             ? FailureKind.NONE : FailureKind.valueOf(vo.getFailureKind());
         int round = Objects.isNull(vo.getRound()) ? 0 : vo.getRound();
-        return new EvidenceHead(vo.getCallId(), vo.getToolName(), sideEffect, status, flag(vo.getBusinessOk()),
-            flag(vo.getEmptyResult()), null, kind, vo.getIdempotencyKey(), vo.getArgsHash(), null,
-            vo.getResultSummary(), vo.getErrorCode(), vo.getEntities(), vo.getPayloadId(), round,
+        return EvidenceHead.fromRecord(vo.getCallId(), vo.getToolName(), sideEffect, status, flag(vo.getBusinessOk()),
+            flag(vo.getEmptyResult()), kind, vo.getIdempotencyKey(), vo.getArgsHash(), vo.getResultSummary(),
+            vo.getErrorCode(), vo.getEntities(), vo.getPayloadId(), round,
             Objects.toString(vo.getTraceId(), ""), vo.getErrorMessage());
     }
 

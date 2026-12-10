@@ -191,8 +191,7 @@ public class EvidenceFlow {
         }
         WriteIndexEntry entry = JSON.str2obj(raw, WriteIndexEntry.class);
         if (Objects.nonNull(entry) && entry.live() && Strings.isNotBlank(entry.evidenceId())) {
-            return Optional.of(new EvidenceHead(entry.evidenceId(), toolName, SideEffect.WRITE, entry.status(),
-                entry.businessOk(), null, null, FailureKind.NONE, key, null, null, null, null, null, null, 0, "", null));
+            return Optional.of(EvidenceHead.indexed(entry.evidenceId(), toolName, entry.status(), entry.businessOk(), key));
         }
         return calls.findLiveWrite(taskId, toolName, key);
     }
@@ -354,9 +353,8 @@ public class EvidenceFlow {
      */
     private EvidenceHead startedOf(DefaultNodeScope node, ToolCall call) {
         String argsBrief = ArgsBrief.of(call.args(), call.contract(), properties.getReact().getBriefMaxChars());
-        return new EvidenceHead(call.callId(), call.toolName(), call.sideEffect(), EvidenceStatus.STARTED,
-            null, null, null, FailureKind.NONE, liveKey(call), RuntimeUtils.argsHash(call.args()), argsBrief,
-            null, null, null, null, node.rounds(), node.turn().traceId(), null);
+        return EvidenceHead.started(call.callId(), call.toolName(), call.sideEffect(), liveKey(call),
+            RuntimeUtils.argsHash(call.args()), argsBrief, node.rounds(), node.turn().traceId());
     }
 
     /**

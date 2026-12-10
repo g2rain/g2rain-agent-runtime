@@ -138,13 +138,13 @@ class DefaultRuntimeStateFacadeHistoryTest {
 
     private static DefaultNodeScope nodeWith(List<EvidenceHead> evidence) {
         ConversationFence fence = new ConversationFence("c1", "u1", TASK, 0L, "trace", System.currentTimeMillis());
-        DefaultTurnScope turn = TurnScopes.create("1", "u1", "trace", fence, List.of(), List.of(), new HashMap<>(),
+        DefaultTurnScope turn = TurnScopes.create(1L, 1L, "trace", fence, List.of(), List.of(), new HashMap<>(),
             null, new TaskGraph(), null, new HashMap<>(), null, new HashMap<>(), 60);
         TaskMetadata meta = new TaskMetadata();
         meta.setTaskId(TASK);
         meta.setConversationId("c1");
         meta.setStatus(TaskStatus.RUNNING);
-        turn.start(meta, new Prior(List.of(), Map.of(), List.of()));
+        turn.start(meta, new Prior(List.of(), Map.of()));
         DefaultNodeScope node = new DefaultNodeScope(turn, "n1", Map.of(), Map.of(), Map.of(), new ArrayList<>(evidence),
             new ArrayList<>(), 1, 0L);
         return node;
