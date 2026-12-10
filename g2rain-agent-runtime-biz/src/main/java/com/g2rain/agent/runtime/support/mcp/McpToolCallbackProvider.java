@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.support.mcp;
 
 
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
@@ -16,15 +17,11 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 
 import java.lang.reflect.UndeclaredThrowableException;
-import java.net.ConnectException;
-import java.net.SocketTimeoutException;
-import java.net.http.HttpTimeoutException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.TimeoutException;
 
 /**
  * 按本轮允许的工具名，从 MCP 同步客户端拉清单并建成 ToolCallback。
@@ -121,7 +118,7 @@ public final class McpToolCallbackProvider implements ToolCallbackProvider {
                 throw ex;
             } catch (Exception ex) {
                 // 非超时/断连立即失败；只有建连类错误才计入重试
-                if (!isConnectFailure(ex)) {
+                if (!ToolCallbacks.isConnectFailure(ex)) {
                     throw unwrap(ex);
                 }
                 lastAccessError = ex;
@@ -157,25 +154,5 @@ public final class McpToolCallbackProvider implements ToolCallbackProvider {
         }
 
         return new UndeclaredThrowableException(ex);
-    }
-
-    /**
-     * 沿 cause 链判断是否为超时 / 连接失败。
-     *
-     * @param ex 异常
-     * @return 是否连接类失败
-     */
-    private static boolean isConnectFailure(Throwable ex) {
-        Throwable t = ex;
-        while (Objects.nonNull(t)) {
-            if (t instanceof HttpTimeoutException
-                || t instanceof TimeoutException
-                || t instanceof SocketTimeoutException
-                || t instanceof ConnectException) {
-                return true;
-            }
-            t = t.getCause();
-        }
-        return false;
     }
 }

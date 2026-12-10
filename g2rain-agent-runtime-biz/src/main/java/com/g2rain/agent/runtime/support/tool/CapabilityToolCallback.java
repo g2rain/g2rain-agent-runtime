@@ -118,10 +118,6 @@ public final class CapabilityToolCallback implements ToolCallback {
         int chars = 0;
         try {
             JsonNode arguments = parseArguments(toolInput);
-            if (Objects.isNull(toolContext)) {
-                throw new IllegalStateException("Missing ToolContext");
-            }
-
             ToolExecutionContext execution = ToolExecutionContexts.requireSpring(toolContext);
             CapabilityCall call = new CapabilityCall(arguments,
                 new ToolCapabilityContext(execution, evidenceReader, stateFacade));

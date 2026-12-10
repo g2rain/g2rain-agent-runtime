@@ -148,6 +148,16 @@ public enum RuntimeErrorCode implements ErrorCode {
     DIALOGUE_SEARCH_INVALID("agent_runtime.40037", ErrorKind.INVALID_ARGUMENT, "历史对话检索参数不合法：关键词至少两个字且以空格分隔，范围、日期或页码不正确"),
 
     /**
+     * 本轮附件条数已达上限。
+     */
+    ATTACHMENT_MAX_PER_TURN("agent_runtime.40038", ErrorKind.INVALID_ARGUMENT, "本轮附件条数已达上限：{0:limit}"),
+
+    /**
+     * 单个附件内容超过字符上限。
+     */
+    ATTACHMENT_MAX_CHARS("agent_runtime.40039", ErrorKind.INVALID_ARGUMENT, "单个附件内容超过字符上限：{0:limit}"),
+
+    /**
      * 模型限流（上游 429）。
      */
     MODEL_RATE_LIMIT("agent_runtime.42901", ErrorKind.RATE_LIMITED, "{0:message}"),

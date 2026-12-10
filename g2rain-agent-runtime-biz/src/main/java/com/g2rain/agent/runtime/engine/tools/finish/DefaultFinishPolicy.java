@@ -111,10 +111,6 @@ public class DefaultFinishPolicy implements FinishPolicy {
         }
 
         NodeScope node = context.node();
-        if (Objects.isNull(node)) {
-            return FinishDecision.reject(ModelHint.FINISH_NO_NODE.text());
-        }
-
         ToolExecutionContext execution = context.execution();
         // 只查必填产出：依次要求有值、来源类型合规、常量一致、来源可溯
         for (Map.Entry<String, OutputSpec> entry : outputs.entrySet()) {
@@ -140,7 +136,7 @@ public class DefaultFinishPolicy implements FinishPolicy {
                 }
             }
 
-            if (Objects.nonNull(execution) && !sourceVerifier.verify(sourced, execution, WorkingTree.of(execution))) {
+            if (!sourceVerifier.verify(sourced, execution, WorkingTree.of(execution))) {
                 return FinishDecision.reject(ModelHint.FINISH_OUTPUT_SOURCE.text("key", key));
             }
         }
@@ -174,7 +170,7 @@ public class DefaultFinishPolicy implements FinishPolicy {
 
         ToolExecutionContext execution = context.execution();
         String nodeId = context.nodeId();
-        if (Objects.isNull(execution) || Strings.isBlank(nodeId)) {
+        if (Strings.isBlank(nodeId)) {
             return false;
         }
 
@@ -193,19 +189,18 @@ public class DefaultFinishPolicy implements FinishPolicy {
      * @return 存在完成证据
      */
     private static boolean anyBusinessDone(FinishContext context) {
-        NodeScope node = context.node();
-        return Objects.nonNull(node) && node.evidence().stream().anyMatch(EvidenceHead::done);
+        return context.node().evidence().stream().anyMatch(EvidenceHead::done);
     }
 
     /**
      * 本节点某工具最近一条证据。
      *
-     * @param node     节点视图；可空
+     * @param node     节点视图
      * @param toolName 工具名；可空
-     * @return 最近证据；节点或工具名为空时为 {@code null}
+     * @return 最近证据；工具名为空或没有该工具的证据时为 {@code null}
      */
-    private static @Nullable EvidenceHead latest(@Nullable NodeScope node, @Nullable String toolName) {
-        if (Objects.isNull(node) || Strings.isBlank(toolName)) {
+    private static @Nullable EvidenceHead latest(NodeScope node, @Nullable String toolName) {
+        if (Strings.isBlank(toolName)) {
             return null;
         }
 
@@ -222,14 +217,10 @@ public class DefaultFinishPolicy implements FinishPolicy {
     /**
      * 节点是否仍有未收口证据。
      *
-     * @param node 节点视图；可空
+     * @param node 节点视图
      * @return 存在 STARTED / UNKNOWN 类状态
      */
-    private static boolean hasOpenEvidence(@Nullable NodeScope node) {
-        if (Objects.isNull(node)) {
-            return false;
-        }
-
+    private static boolean hasOpenEvidence(NodeScope node) {
         return node.evidence().stream().anyMatch(head ->
             head.status() == EvidenceStatus.STARTED
                 || head.status() == EvidenceStatus.UNKNOWN

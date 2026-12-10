@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.domain.tool;
 
 
+import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
@@ -33,19 +34,9 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
                           @Nullable RuntimeErrorCode errorCode, @Nullable String reasonCode, @Nullable String recap) {
 
     /**
-     * 原因与下一步之间的连接语。
-     */
-    private static final String NEXT = "。下一步：";
-
-    /**
      * 追加警告时的换行。
      */
     private static final String LINE = "\n";
-
-    /**
-     * 原因末尾需去掉的标点。
-     */
-    private static final String TRAILING = "。.；;，,";
 
     /**
      * 非成功观测必须带错误码与下一步。
@@ -190,15 +181,17 @@ public record Observation(Outcome outcome, String text, @Nullable String next, @
      * @return 说明文案
      */
     public String message() {
-        if (Strings.isBlank(next)) {
+        String step = next;
+        if (Strings.isBlank(step)) {
             return text;
         }
 
         String head = Strings.defaultIfBlank(text, "").strip();
-        while (!head.isEmpty() && TRAILING.indexOf(head.charAt(head.length() - 1)) >= 0) {
+        String trailing = ModelHint.OBSERVATION_TRAILING.text();
+        while (!head.isEmpty() && trailing.indexOf(head.charAt(head.length() - 1)) >= 0) {
             head = head.substring(0, head.length() - 1);
         }
 
-        return head + NEXT + next.strip();
+        return ModelHint.OBSERVATION_WITH_NEXT.text("reason", head, "next", step.strip());
     }
 }

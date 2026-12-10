@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.support;
 
 
+import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
@@ -9,7 +10,12 @@ import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
 
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 工具回调助手：判别内置工具，并按名在可见表中查找回调。
@@ -124,5 +130,41 @@ public final class ToolCallbacks {
      */
     public static List<ToolCallback> without(List<ToolCallback> tools, BuiltinToolAction action) {
         return tools.stream().filter(tool -> !is(tool, action)).toList();
+    }
+
+    /**
+     * 沿异常链归类传输失败。
+     *
+     * <p>超时（{@link HttpTimeoutException}、{@link TimeoutException}、{@link SocketTimeoutException}）返回
+     * {@link RuntimeErrorCode#TOOL_TIMEOUT}；连接失败（{@link ConnectException}）返回
+     * {@link RuntimeErrorCode#TOOL_UNREACHABLE}；都不是则返回 {@code null}。</p>
+     *
+     * @param ex 待归类的异常
+     * @return 超时或连接失败对应的错误码；无法归类为 {@code null}
+     */
+    public static @Nullable RuntimeErrorCode transportError(Throwable ex) {
+        Throwable current = ex;
+        while (Objects.nonNull(current)) {
+            if (current instanceof HttpTimeoutException
+                || current instanceof TimeoutException
+                || current instanceof SocketTimeoutException) {
+                return RuntimeErrorCode.TOOL_TIMEOUT;
+            }
+            if (current instanceof ConnectException) {
+                return RuntimeErrorCode.TOOL_UNREACHABLE;
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    /**
+     * 异常链上是否有超时或连接失败。
+     *
+     * @param ex 待判断的异常
+     * @return {@link #transportError(Throwable)} 非空时为 {@code true}
+     */
+    public static boolean isConnectFailure(Throwable ex) {
+        return Objects.nonNull(transportError(ex));
     }
 }

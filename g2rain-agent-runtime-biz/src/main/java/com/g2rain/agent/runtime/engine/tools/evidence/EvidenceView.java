@@ -3,6 +3,7 @@ package com.g2rain.agent.runtime.engine.tools.evidence;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.support.JsonClip;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import org.jspecify.annotations.Nullable;
@@ -124,11 +125,6 @@ public final class EvidenceView {
     static final String ELLIPSIS = "…";
 
     /**
-     * 省略字段的说明，{@code %d} 为未列出的字段数。
-     */
-    private static final String MORE_TEXT = "另有 %d 个字段";
-
-    /**
      * 空数组的摘要。
      */
     private static final String ARRAY_EMPTY = "array(0)";
@@ -144,10 +140,55 @@ public final class EvidenceView {
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
     /**
+     * 响应信封中对模型无意义的字段。
+     */
+    private static final List<String> ENVELOPE_NOISE = List.of("requestId", "requestTime");
+
+    /**
      * 静态构建工具，禁止实例化。
      */
     private EvidenceView() {
 
+    }
+
+    /**
+     * 给模型看的结果：去掉响应信封噪声，超出 token 上限时改为证据视图；未改动时沿用原文。
+     *
+     * @param text       工具返回原文
+     * @param data       解析后的 JSON；非 JSON 返回为文本节点
+     * @param evidenceId 这条结果的证据 id
+     * @param cfg        回读与 token 上限配置
+     * @param tokenMeter 判断报文是否超限
+     * @return 给模型的文本
+     */
+    public static String visible(String text, JsonNode data, String evidenceId, RuntimeProperties.React cfg,
+                                 TokenMeter tokenMeter) {
+        int cap = cfg.getObservationMaxTokens();
+        if (data.isString()) {
+            return tokenMeter.count(data) <= cap ? text : JSON.obj2str(EvidenceView.of(evidenceId, data, cfg));
+        }
+
+        JsonNode shown = withoutEnvelope(data);
+        if (tokenMeter.count(shown) <= cap) {
+            return shown == data ? text : JSON.obj2str(shown);
+        }
+        return JSON.obj2str(EvidenceView.of(evidenceId, shown, cfg));
+    }
+
+    /**
+     * 去掉响应信封中对模型无意义的字段；不是对象或没有噪声字段时原样返回。
+     *
+     * @param data 解析后的 JSON
+     * @return 去噪后的副本，或原节点
+     */
+    private static JsonNode withoutEnvelope(JsonNode data) {
+        if (!(data instanceof ObjectNode object) || ENVELOPE_NOISE.stream().noneMatch(object::has)) {
+            return data;
+        }
+
+        ObjectNode trimmed = object.deepCopy();
+        ENVELOPE_NOISE.forEach(trimmed::remove);
+        return trimmed;
     }
 
     /**
@@ -269,7 +310,7 @@ public final class EvidenceView {
             }
 
             if (frame.more > 0 && Objects.nonNull(frame.building)) {
-                frame.building.put(ELLIPSIS, MORE_TEXT.formatted(frame.more));
+                frame.building.put(ELLIPSIS, ModelHint.SHAPE_MORE_FIELDS.text("count", Integer.toString(frame.more)));
             }
             frame.result = frame.building;
             stack.pop();

@@ -21,6 +21,7 @@ import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,8 @@ class WriteGateInterceptorTest {
 
     private final RuntimeStateFacade stateFacade = mock(RuntimeStateFacade.class);
 
-    private final WriteGateInterceptor interceptor = new WriteGateInterceptor(stateFacade, new RuntimeProperties());
+    private final WriteGateInterceptor interceptor = new WriteGateInterceptor(stateFacade, new RuntimeProperties(),
+        new TokenMeter(new RuntimeProperties()));
 
     @Test
     void builtin_shouldPass() {

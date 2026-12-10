@@ -16,6 +16,7 @@ import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.state.TurnScopes;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
+import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.common.json.JsonCodecFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -96,8 +97,11 @@ class NodeFinisherTablesTest {
 
         assertThatThrownBy(() -> finisher.finish(ctx, "太多", tables))
             .isInstanceOf(ToolRejectedException.class)
-            .extracting(ex -> ((ToolRejectedException) ex).getErrorCode())
-            .isEqualTo(RuntimeErrorCode.FINISH_TABLE_INVALID.code());
+            .satisfies(error -> {
+                ToolRejectedException ex = (ToolRejectedException) error;
+                assertThat(ex.getErrorCode()).isEqualTo(RuntimeErrorCode.FINISH_TABLE_INVALID.code());
+                assertThat(ex.next()).isEqualTo(ModelHint.NEXT_FINISH_TABLE_COUNT.text());
+            });
         assertThat(ctx.getNodeStatus()).isEqualTo(NodeStatus.RUNNING);
         assertThat(ctx.getNode().getResultTables()).isEmpty();
     }
@@ -109,7 +113,9 @@ class NodeFinisherTablesTest {
         when(evidenceReader.reachable(ctx, "e-miss")).thenReturn(false);
 
         assertThatThrownBy(() -> finisher.finish(ctx, "没有", List.of(new TableRef("e-miss", "data", null))))
-            .isInstanceOf(ToolRejectedException.class);
+            .isInstanceOf(ToolRejectedException.class)
+            .extracting(ex -> ((ToolRejectedException) ex).next())
+            .isEqualTo(ModelHint.NEXT_FINISH_TABLE_REACHABLE.text());
         assertThat(ctx.getNodeStatus()).isEqualTo(NodeStatus.RUNNING);
     }
 
@@ -122,7 +128,9 @@ class NodeFinisherTablesTest {
             .thenReturn(JsonCodecFactory.instance().str2node("{\"n\":1}"));
 
         assertThatThrownBy(() -> finisher.finish(ctx, "不是表", List.of(new TableRef("e1", "n", null))))
-            .isInstanceOf(ToolRejectedException.class);
+            .isInstanceOf(ToolRejectedException.class)
+            .extracting(ex -> ((ToolRejectedException) ex).next())
+            .isEqualTo(ModelHint.NEXT_FINISH_TABLE_PATH.text());
         assertThat(ctx.getNodeStatus()).isEqualTo(NodeStatus.RUNNING);
     }
 
@@ -134,7 +142,21 @@ class NodeFinisherTablesTest {
         when(stateFacade.payload(any(), eq("t1"), eq("e1"))).thenReturn(NullNode.getInstance());
 
         assertThatThrownBy(() -> finisher.finish(ctx, "空", List.of(new TableRef("e1", "", null))))
-            .isInstanceOf(ToolRejectedException.class);
+            .isInstanceOf(ToolRejectedException.class)
+            .extracting(ex -> ((ToolRejectedException) ex).next())
+            .isEqualTo(ModelHint.NEXT_FINISH_TABLE_PATH.text());
+    }
+
+    /** evidenceId 空白：拒绝。 */
+    @Test
+    void blankEvidence_rejects() {
+        ToolExecutionContext ctx = context();
+
+        assertThatThrownBy(() -> finisher.finish(ctx, "空id", List.of(new TableRef(" ", "data", null))))
+            .isInstanceOf(ToolRejectedException.class)
+            .extracting(ex -> ((ToolRejectedException) ex).next())
+            .isEqualTo(ModelHint.NEXT_FINISH_TABLE_EVIDENCE.text());
+        assertThat(ctx.getNodeStatus()).isEqualTo(NodeStatus.RUNNING);
     }
 
     private static ToolExecutionContext context() {

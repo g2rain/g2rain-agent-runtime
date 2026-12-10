@@ -16,10 +16,12 @@ import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.state.PrewriteResult;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
@@ -58,14 +60,21 @@ public class WriteGateInterceptor implements ToolInterceptor {
     private final RuntimeProperties runtimeProperties;
 
     /**
+     * 判断复用报文是否超限。
+     */
+    private final TokenMeter tokenMeter;
+
+    /**
      * 创建写工具前门。
      *
      * @param stateFacade       任务记忆读写门面，用于预写登记
      * @param runtimeProperties 运行时配置，含写确认旁路工具名单
+     * @param tokenMeter        判断复用报文是否超出给模型的 token 上限
      */
-    public WriteGateInterceptor(RuntimeStateFacade stateFacade, RuntimeProperties runtimeProperties) {
+    public WriteGateInterceptor(RuntimeStateFacade stateFacade, RuntimeProperties runtimeProperties, TokenMeter tokenMeter) {
         this.stateFacade = stateFacade;
         this.runtimeProperties = runtimeProperties;
+        this.tokenMeter = tokenMeter;
     }
 
     /**
@@ -214,7 +223,10 @@ public class WriteGateInterceptor implements ToolInterceptor {
             .findFirst()
             .orElse(null);
         if (Strings.isBlank(brief)) {
-            brief = JSON.obj2str(payload);
+            String text = JSON.obj2str(payload);
+            if (Strings.isNotBlank(text)) {
+                brief = EvidenceView.visible(text, payload, evidenceId, runtimeProperties.getReact(), tokenMeter);
+            }
         }
         if (Strings.isBlank(brief)) {
             brief = ModelHint.WRITE_REUSED.text();

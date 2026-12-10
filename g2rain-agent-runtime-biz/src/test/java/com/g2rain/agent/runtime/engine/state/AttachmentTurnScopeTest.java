@@ -5,7 +5,9 @@ import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
+import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.common.exception.BusinessException;
 import com.g2rain.agent.runtime.spi.AttachmentType;
 import org.junit.jupiter.api.Test;
 
@@ -43,10 +45,10 @@ class AttachmentTurnScopeTest {
         DefaultTurnScope turn = turn(1, 500000);
         turn.attach(report("a", "one"));
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
+        BusinessException error = assertThrows(BusinessException.class,
             () -> turn.attach(report("b", "two")));
 
-        assertTrue(error.getMessage().contains("max-per-turn"));
+        assertEquals(RuntimeErrorCode.ATTACHMENT_MAX_PER_TURN.code(), error.getErrorCode());
         assertTrue(error.getMessage().contains("1"));
         assertFalse(error.getMessage().contains("two"));
     }
@@ -56,10 +58,10 @@ class AttachmentTurnScopeTest {
         DefaultTurnScope turn = turn(5, 8);
         String body = MARKER + "0123456789";
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
+        BusinessException error = assertThrows(BusinessException.class,
             () -> turn.attach(report("long", body)));
 
-        assertTrue(error.getMessage().contains("max-chars"));
+        assertEquals(RuntimeErrorCode.ATTACHMENT_MAX_CHARS.code(), error.getErrorCode());
         assertTrue(error.getMessage().contains("8"));
         assertFalse(error.getMessage().contains(MARKER));
         assertFalse(error.getMessage().contains(body));

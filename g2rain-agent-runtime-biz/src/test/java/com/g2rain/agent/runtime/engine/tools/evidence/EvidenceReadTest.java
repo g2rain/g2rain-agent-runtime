@@ -9,7 +9,7 @@ import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
-import com.g2rain.agent.runtime.engine.state.OutputContractValidator;
+import com.g2rain.agent.runtime.engine.tools.OutputContractValidator;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
@@ -139,8 +139,11 @@ class EvidenceReadTest {
 
         assertThatThrownBy(() -> tools.evidenceRead("e1", null, 6, 2, toolContext))
             .isInstanceOf(ToolRejectedException.class)
-            .extracting(ex -> ((ToolRejectedException) ex).next())
-            .isEqualTo(ModelHint.NEXT_EVIDENCE_PATH.text());
+            .satisfies(error -> {
+                ToolRejectedException ex = (ToolRejectedException) error;
+                assertThat(ex.next()).isEqualTo(ModelHint.NEXT_EVIDENCE_PATH.text());
+                assertThat(ex.getIndexArgs()[0]).isEqualTo(ModelHint.ARG_OFFSET_OUT_OF_RANGE.text());
+            });
     }
 
     @Test
@@ -194,9 +197,23 @@ class EvidenceReadTest {
 
         assertThatThrownBy(() -> tools.evidenceRead("e-other", null, null, null, toolContext))
             .isInstanceOf(ToolRejectedException.class)
-            .extracting(ex -> ((ToolRejectedException) ex).next())
-            .isEqualTo(ModelHint.NEXT_EVIDENCE_ID.text());
+            .satisfies(error -> {
+                ToolRejectedException ex = (ToolRejectedException) error;
+                assertThat(ex.next()).isEqualTo(ModelHint.NEXT_EVIDENCE_ID.text());
+                assertThat(ex.getIndexArgs()[0]).isEqualTo(ModelHint.ARG_EVIDENCE_ID_UNREACHABLE.text());
+            });
         verify(stateFacade, never()).payload(any(), any(), any());
+    }
+
+    @Test
+    void blankEvidenceIdRejected() {
+        assertThatThrownBy(() -> tools.evidenceRead(" ", null, null, null, toolContext))
+            .isInstanceOf(ToolRejectedException.class)
+            .satisfies(error -> {
+                ToolRejectedException ex = (ToolRejectedException) error;
+                assertThat(ex.next()).isEqualTo(ModelHint.NEXT_EVIDENCE_ID.text());
+                assertThat(ex.getIndexArgs()[0]).isEqualTo(ModelHint.ARG_EVIDENCE_ID_BLANK.text());
+            });
     }
 
     @Test
@@ -205,8 +222,11 @@ class EvidenceReadTest {
 
         assertThatThrownBy(() -> tools.evidenceRead("e1", "missing", null, null, toolContext))
             .isInstanceOf(ToolRejectedException.class)
-            .extracting(ex -> ((ToolRejectedException) ex).next())
-            .isEqualTo(ModelHint.NEXT_EVIDENCE_PATH.text());
+            .satisfies(error -> {
+                ToolRejectedException ex = (ToolRejectedException) error;
+                assertThat(ex.next()).isEqualTo(ModelHint.NEXT_EVIDENCE_PATH.text());
+                assertThat(ex.getIndexArgs()[0]).isEqualTo(ModelHint.ARG_PATH_MISSING.text());
+            });
     }
 
     /**

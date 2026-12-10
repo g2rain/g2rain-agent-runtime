@@ -11,7 +11,7 @@ import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
-import com.g2rain.agent.runtime.engine.state.OutputContractValidator;
+import com.g2rain.agent.runtime.engine.tools.OutputContractValidator;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
@@ -134,7 +134,7 @@ public class NodeBuiltinTools implements BuiltinTools {
         SkillContract contract = ctx.contract();
         if (Strings.isBlank(key)) {
             throw new ToolRejectedException(RuntimeErrorCode.OUTPUT_PATH_INVALID,
-                outputContractValidator.keysHint(contract), "key 为空");
+                outputContractValidator.keysHint(contract), ModelHint.ARG_KEY_BLANK.text());
         }
 
         String trimmedKey = key.trim();
@@ -148,13 +148,13 @@ public class NodeBuiltinTools implements BuiltinTools {
         if (type == SourceType.MODEL) {
             throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
                 outputContractValidator.withOptional(contract, trimmedKey, TYPES_HINT),
-                "outputs." + trimmedKey + " 不能以 MODEL 作为来源");
+                ModelHint.OUTPUT_MODEL_SOURCE_FORBIDDEN.text("key", trimmedKey));
         }
 
         if (Strings.isBlank(sourceRef)) {
             throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
                 outputContractValidator.withOptional(contract, trimmedKey, ModelHint.NEXT_OUTPUT_SOURCE_REF.text()),
-                "outputs." + trimmedKey + " 缺少 sourceRef");
+                ModelHint.OUTPUT_SOURCE_REF_MISSING.text("key", trimmedKey));
         }
 
         String sp = Objects.toString(sourcePath, "");
@@ -163,13 +163,14 @@ public class NodeBuiltinTools implements BuiltinTools {
         if (Objects.isNull(plain)) {
             throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
                 outputContractValidator.withOptional(contract, trimmedKey, ModelHint.NEXT_OUTPUT_VALUE.text()),
-                "outputs." + trimmedKey + " 缺少值");
+                ModelHint.OUTPUT_VALUE_MISSING.text("key", trimmedKey));
         }
         outputContractValidator.requireAcceptedSource(contract, trimmedKey, source, plain);
         if (!sourceVerifier.verify(source, plain, ctx, WorkingTree.of(ctx))) {
             throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
                 outputContractValidator.withOptional(contract, trimmedKey, ModelHint.NEXT_OUTPUT_VALUE.text()),
-                "outputs." + trimmedKey + " 的值与来源 " + type + " [" + source.ref() + "] " + sp + " 处的内容不一致");
+                ModelHint.OUTPUT_VALUE_MISMATCH.text("key", trimmedKey, "type", type.name(),
+                    "ref", source.ref(), "path", sp));
         }
 
         OutputSpec spec = Objects.isNull(contract) ? null : contract.getOutputs().get(trimmedKey);
@@ -198,7 +199,7 @@ public class NodeBuiltinTools implements BuiltinTools {
                               ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         if (Strings.isBlank(key)) {
-            throw new ToolRejectedException(RuntimeErrorCode.OUTPUT_PATH_INVALID, ModelHint.NEXT_STATE_KEY.text(), "key 为空");
+            throw new ToolRejectedException(RuntimeErrorCode.OUTPUT_PATH_INVALID, ModelHint.NEXT_STATE_KEY.text(), ModelHint.ARG_KEY_BLANK.text());
         }
 
         String trimmed = key.trim();
@@ -236,12 +237,12 @@ public class NodeBuiltinTools implements BuiltinTools {
                                  ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         if (Strings.isBlank(evidenceId)) {
-            throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_ID.text(), "evidenceId 为空");
+            throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_ID.text(), ModelHint.ARG_EVIDENCE_ID_BLANK.text());
         }
         String id = evidenceId.trim();
         if (!evidenceReader.reachable(ctx, id)) {
             throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_ID.text(),
-                "evidenceId 不可达");
+                ModelHint.ARG_EVIDENCE_ID_UNREACHABLE.text());
         }
 
         // 先拿完整报文（外部内容已包裹），再按路径取子树
@@ -249,7 +250,7 @@ public class NodeBuiltinTools implements BuiltinTools {
         String storedPath = Strings.isBlank(path) ? "" : path.trim();
         JsonNode node = Strings.isBlank(storedPath) ? body : JSON.lookupNode(body, storedPath);
         if (!JSON.hasValue(node)) {
-            throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_PATH.text(), "path 不存在");
+            throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_PATH.text(), ModelHint.ARG_PATH_MISSING.text());
         }
         if (node.isArray()) {
             return pageOf(ctx, id, storedPath, node, offset, limit);
@@ -274,7 +275,7 @@ public class NodeBuiltinTools implements BuiltinTools {
         int total = array.size();
         int start = Objects.isNull(offset) ? 0 : offset;
         if (start < 0 || start > total) {
-            throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_PATH.text(), "offset 越界");
+            throw new ToolRejectedException(RuntimeErrorCode.EVIDENCE_PATH_INVALID, ModelHint.NEXT_EVIDENCE_PATH.text(), ModelHint.ARG_OFFSET_OUT_OF_RANGE.text());
         }
 
         int rows = Objects.isNull(limit) ? cfg.getEvidenceReadPageSize() : limit;
@@ -351,14 +352,14 @@ public class NodeBuiltinTools implements BuiltinTools {
      */
     private static SourceType parseSourceType(@Nullable String raw, String next) {
         if (Strings.isBlank(raw)) {
-            throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT, next, "sourceType 为空");
+            throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT, next, ModelHint.ARG_SOURCE_TYPE_BLANK.text());
         }
 
         try {
             return SourceType.valueOf(raw.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException ex) {
-            log.error("failed to parseSourceType", ex);
-            throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT, next, "来源类型 [" + raw + "] 不存在");
+        } catch (IllegalArgumentException _) {
+            log.debug("failed to parseSourceType raw={}", raw);
+            throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT, next, ModelHint.ARG_SOURCE_TYPE_UNKNOWN.text("type", raw));
         }
     }
 

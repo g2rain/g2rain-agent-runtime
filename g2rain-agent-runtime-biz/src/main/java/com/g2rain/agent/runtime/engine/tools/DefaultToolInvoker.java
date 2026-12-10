@@ -46,13 +46,10 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
-import java.net.ConnectException;
-import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.TimeoutException;
 
 /**
  * 工具调用编排器。
@@ -80,11 +77,6 @@ public class DefaultToolInvoker implements ToolInvoker {
      * 轨迹中工具入参摘要的字符数上限。
      */
     private static final int ARGS_BRIEF_MAX_CHARS = 200;
-
-    /**
-     * 响应信封中对模型无意义的字段。
-     */
-    private static final List<String> ENVELOPE_NOISE = List.of("requestId", "requestTime");
 
     /**
      * 按执行顺序排列的调用前后拦截器；构造时完成排序，调用期间只读。
@@ -376,71 +368,14 @@ public class DefaultToolInvoker implements ToolInvoker {
             return;
         }
 
-        if (Objects.nonNull(business) && !transportFailure(ex)) {
+        RuntimeErrorCode transport = ToolCallbacks.transportError(ex);
+        if (Objects.nonNull(business) && Objects.isNull(transport)) {
             log.warn("tool business failure tool={} errorCode={} message={}",
                 request.toolName(), business.getErrorCode(), business.getMessage());
             return;
         }
 
         log.error("failed to doInvoke tool={}", request.toolName(), ex);
-    }
-
-    /**
-     * 异常链上是否有超时或连接失败。
-     *
-     * @param ex 工具调用抛出的异常
-     * @return 超时或连接失败时为 {@code true}
-     */
-    private static boolean transportFailure(Throwable ex) {
-        Throwable cause = ex;
-        while (Objects.nonNull(cause)) {
-            if (cause instanceof TimeoutException || cause instanceof SocketTimeoutException
-                || cause instanceof ConnectException) {
-                return true;
-            }
-
-            cause = cause.getCause();
-        }
-
-        return false;
-    }
-
-    /**
-     * 给模型看的结果：去掉响应信封噪声，超出 token 上限时改为证据视图；未改动时沿用工具原文。
-     *
-     * @param text       工具返回原文
-     * @param data       解析后的 JSON；非 JSON 返回为文本节点
-     * @param evidenceId 这条结果的证据 id
-     * @return 给模型的文本
-     */
-    private String visibleText(String text, JsonNode data, String evidenceId) {
-        RuntimeProperties.React cfg = runtimeProperties.getReact();
-        int cap = cfg.getObservationMaxTokens();
-        if (data.isString()) {
-            return tokenMeter.count(data) <= cap ? text : JSON.obj2str(EvidenceView.of(evidenceId, data, cfg));
-        }
-
-        JsonNode visible = withoutEnvelope(data);
-        if (tokenMeter.count(visible) <= cap) {
-            return visible == data ? text : JSON.obj2str(visible);
-        }
-        return JSON.obj2str(EvidenceView.of(evidenceId, visible, cfg));
-    }
-
-    /**
-     * 去掉响应信封中对模型无意义的字段；不是对象或没有噪声字段时原样返回。
-     *
-     * @param data 解析后的 JSON
-     * @return 去噪后的副本，或原节点
-     */
-    private static JsonNode withoutEnvelope(JsonNode data) {
-        if (!(data instanceof ObjectNode object) || ENVELOPE_NOISE.stream().noneMatch(object::has)) {
-            return data;
-        }
-
-        ObjectNode trimmed = object.deepCopy();
-        ENVELOPE_NOISE.forEach(trimmed::remove);
-        return trimmed;
     }
 
     /**
@@ -478,7 +413,7 @@ public class DefaultToolInvoker implements ToolInvoker {
 
         // 写工具预写时已有证据 id，其余调用用本次 callId
         String evidenceId = Strings.isNotBlank(request.evidenceId()) ? request.evidenceId() : request.callId();
-        String visible = visibleText(text, data, evidenceId);
+        String visible = EvidenceView.visible(text, data, evidenceId, runtimeProperties.getReact(), tokenMeter);
         return Observation.success(Objects.isNull(externalTool) ? visible : ExternalContent.wrap(externalTool, visible), data);
     }
 
@@ -499,7 +434,7 @@ public class DefaultToolInvoker implements ToolInvoker {
     /**
      * 将工具异常按原因转换为观测。
      *
-     * <p>先沿异常链识别超时、连接失败和 MCP RPC 错误（执行失败）；再看业务异常：内置工具抛出的
+     * <p>先用 {@link ToolCallbacks#transportError} 归类超时与连接失败；再沿异常链识别 MCP RPC 错误；再看业务异常：内置工具抛出的
      * {@link ToolRejectedException} 视为调用不合规（拒绝，带其下一步），MCP 工具业务错误与其它业务异常视为执行失败；
      * 最后是 IO 错误和兜底工具错误。执行失败的下一步取自 {@link ToolErrors}。分类只影响观测结果，不在此处重试工具调用。</p>
      *
@@ -515,16 +450,14 @@ public class DefaultToolInvoker implements ToolInvoker {
                 : Observation.failed(RuntimeErrorCode.TOOL_ERROR, failure.reason(), failure.next());
         }
 
+        RuntimeErrorCode transport = ToolCallbacks.transportError(ex);
+        ToolErrors mapped = ToolErrors.of(transport);
+        if (Objects.nonNull(mapped)) {
+            return mapped.observe();
+        }
+
         Throwable cause = ex;
         while (Objects.nonNull(cause)) {
-            if (cause instanceof TimeoutException || cause instanceof SocketTimeoutException) {
-                return ToolErrors.TOOL_TIMEOUT.observe();
-            }
-
-            if (cause instanceof ConnectException) {
-                return ToolErrors.TOOL_UNREACHABLE.observe();
-            }
-
             if (cause instanceof McpError mcpError) {
                 return mcpFailure(mcpError, ex);
             }

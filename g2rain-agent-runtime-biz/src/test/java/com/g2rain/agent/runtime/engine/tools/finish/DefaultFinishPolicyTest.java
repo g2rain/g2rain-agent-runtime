@@ -39,7 +39,7 @@ class DefaultFinishPolicyTest {
 
     @Test
     void nullOutput_shouldRejectMissingOutput() {
-        FinishDecision decision = policy.evaluate(new FinishContext(null, null));
+        FinishDecision decision = policy.evaluate(new FinishContext(null, mock(ToolExecutionContext.class)));
 
         assertFalse(decision.allowed());
         assertEquals(ModelHint.FINISH_MISSING_OUTPUT.text(), decision.reason());
@@ -47,7 +47,7 @@ class DefaultFinishPolicyTest {
 
     @Test
     void blankOutput_shouldRejectMissingOutput() {
-        FinishDecision decision = policy.evaluate(new FinishContext("   ", null));
+        FinishDecision decision = policy.evaluate(new FinishContext("   ", mock(ToolExecutionContext.class)));
 
         assertFalse(decision.allowed());
         assertEquals(ModelHint.FINISH_MISSING_OUTPUT.text(), decision.reason());

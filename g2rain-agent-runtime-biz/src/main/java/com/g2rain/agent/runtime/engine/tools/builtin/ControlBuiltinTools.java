@@ -271,7 +271,7 @@ public class ControlBuiltinTools implements BuiltinTools {
         List<String> catalog = ctx.getDelegatableSkillKeys();
         String catalogHint = ModelHint.NEXT_DELEGATE.text("skills", String.join("、", catalog));
         if (Strings.isBlank(skillKey)) {
-            throw new ToolRejectedException(RuntimeErrorCode.SKILL_NOT_FOUND, catalogHint, "skillKey 为空");
+            throw new ToolRejectedException(RuntimeErrorCode.SKILL_NOT_FOUND, catalogHint, ModelHint.ARG_SKILL_KEY_BLANK.text());
         }
 
         if (!catalog.contains(skillKey.trim())) {
@@ -285,7 +285,7 @@ public class ControlBuiltinTools implements BuiltinTools {
         }
 
         if (parent.getDelegateDepth() + 1 > runtimeProperties.getState().getDelegateMaxDepth()) {
-            throw new ToolRejectedException(RuntimeErrorCode.DELEGATE_FORBIDDEN, ModelHint.NEXT_NO_DELEGATE.text(), "委派层级已达上限");
+            throw new ToolRejectedException(RuntimeErrorCode.DELEGATE_FORBIDDEN, ModelHint.NEXT_NO_DELEGATE.text(), ModelHint.DELEGATE_DEPTH_EXCEEDED.text());
         }
 
         // 同一目标已失败、取消或跳过时不再委派

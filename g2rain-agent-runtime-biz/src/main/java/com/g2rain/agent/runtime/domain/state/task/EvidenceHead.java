@@ -43,7 +43,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
                            @Nullable String payloadId, int round, String traceId, @Nullable String detail) {
 
     /**
-     * 实体候选复制为不可变列表。
+     * 实体候选复制为不可变列表；传入为空时记成空列表。
      */
     public EvidenceHead {
         entities = List.copyOf(entities);

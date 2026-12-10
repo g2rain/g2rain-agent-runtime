@@ -58,6 +58,21 @@ public class ToolEvents {
     private static final String NOTICE_DELIMITER = "；";
 
     /**
+     * 排查信息里的参数摘要键。
+     */
+    private static final String EXTRA_ARGS = "args";
+
+    /**
+     * 排查信息里的失败说明键。
+     */
+    private static final String EXTRA_ERROR = "error";
+
+    /**
+     * 排查信息里的警告列表键。
+     */
+    private static final String EXTRA_NOTICES = "notices";
+
+    /**
      * 执行步骤的记录与推送。
      */
     private final StepEvents stepEvents;
@@ -95,7 +110,7 @@ public class ToolEvents {
 
         Map<String, Object> extra = new LinkedHashMap<>();
         if (Strings.isNotBlank(args)) {
-            extra.put("args", argsValue(args));
+            extra.put(EXTRA_ARGS, argsValue(args));
         }
 
         // 能力工具：按观测结论标成功或失败，不走内置「只记完成」
@@ -104,15 +119,8 @@ public class ToolEvents {
                 stepEvents.done(stepId, RuntimeMessage.STEP_TOOL_OK.text(), extra);
                 return;
             }
-
-            extra.put("error", observation.message());
-            String errorCode = errorCodeOf(observation);
-            stepEvents.fail(stepId, observation.text(), errorCode, extra);
-            return;
-        }
-
-        // 内置工具：完成被门槛拒绝记为失败并带原因，其余只记完成，不加"成功"说明
-        if (ToolCallbacks.isBuiltin(request.toolCallback())) {
+        } else if (ToolCallbacks.isBuiltin(request.toolCallback())) {
+            // 内置工具：完成被门槛拒绝记为失败并带原因，其余只记完成，不加"成功"说明
             String rejected = request.context().getFinishRejectedReason();
             if (Strings.isNotBlank(rejected)) {
                 stepEvents.fail(stepId, rejected, null, extra);
@@ -120,8 +128,7 @@ public class ToolEvents {
             }
             stepEvents.done(stepId, null, extra);
             return;
-        }
-        if (observation.outcome() == Outcome.SUCCESS) {
+        } else if (observation.outcome() == Outcome.SUCCESS) {
             List<Notice> notices = request.notices();
             if (notices.isEmpty()) {
                 stepEvents.done(stepId, RuntimeMessage.STEP_TOOL_OK.text(), extra);
@@ -129,14 +136,13 @@ public class ToolEvents {
             }
 
             // 放行但有警告：标为警告状态，说明逐条列出
-            extra.put("notices", notices);
+            extra.put(EXTRA_NOTICES, notices);
             stepEvents.warn(stepId, String.join(NOTICE_DELIMITER, notices.stream().map(Notice::message).toList()), extra);
             return;
         }
 
-        extra.put("error", observation.message());
-        String errorCode = errorCodeOf(observation);
-        stepEvents.fail(stepId, observation.text(), errorCode, extra);
+        extra.put(EXTRA_ERROR, observation.message());
+        stepEvents.fail(stepId, observation.text(), errorCodeOf(observation), extra);
     }
 
     /**

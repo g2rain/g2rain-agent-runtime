@@ -166,8 +166,8 @@ public final class EvidenceSemantics {
             ? withoutSensitive(obj, contract) : JsonNodeFactory.instance.objectNode();
         List<EntitySeed> seeds = new ArrayList<>();
         for (ExtractSpec extract : contract.getExtracts()) {
-            if (Objects.isNull(extract.getEntity()) || Strings.isBlank(extract.getEntity().getType())
-                || Strings.isBlank(extract.getPath())) {
+            EntitySpec entity = extract.getEntity();
+            if (Objects.isNull(entity) || Strings.isBlank(entity.getType()) || Strings.isBlank(extract.getPath())) {
                 continue;
             }
 
@@ -177,15 +177,9 @@ public final class EvidenceSemantics {
             }
 
             if (at.isArray()) {
-                EntitySpec entity = extract.getEntity();
-                if (Objects.isNull(entity) || Strings.isBlank(entity.getType())
-                    || Strings.isBlank(extract.getPath())) {
-                    continue;
-                }
-
                 at.forEach(item -> addSeed(seeds, EntitySeeds.of(entity, base, item)));
             } else {
-                addSeed(seeds, EntitySeeds.of(extract.getEntity(), base, at));
+                addSeed(seeds, EntitySeeds.of(entity, base, at));
             }
         }
 

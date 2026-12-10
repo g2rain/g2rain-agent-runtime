@@ -113,15 +113,19 @@ public class NodeFinisher {
             return;
         }
         if (refs.size() > properties.getReact().getFinishTablesMax()) {
-            throw rejected();
+            throw rejected(ModelHint.NEXT_FINISH_TABLE_COUNT);
         }
         for (TableRef ref : refs) {
-            if (Strings.isBlank(ref.evidenceId()) || !evidenceReader.reachable(ctx, ref.evidenceId())) {
-                throw rejected();
+            String evidenceId = ref.evidenceId();
+            if (Strings.isBlank(evidenceId)) {
+                throw rejected(ModelHint.NEXT_FINISH_TABLE_EVIDENCE);
             }
-            JsonNode payload = stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), ref.evidenceId());
+            if (!evidenceReader.reachable(ctx, evidenceId)) {
+                throw rejected(ModelHint.NEXT_FINISH_TABLE_REACHABLE);
+            }
+            JsonNode payload = stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), evidenceId);
             if (TableMaterial.notTabular(TableMaterial.locate(payload, ref.path()))) {
-                throw rejected();
+                throw rejected(ModelHint.NEXT_FINISH_TABLE_PATH);
             }
         }
     }
@@ -129,9 +133,10 @@ public class NodeFinisher {
     /**
      * tables 不合法。
      *
+     * @param next 给模型的下一步
      * @return 拒绝异常
      */
-    private static ToolRejectedException rejected() {
-        return new ToolRejectedException(RuntimeErrorCode.FINISH_TABLE_INVALID, ModelHint.NEXT_FINISH_TABLE.text());
+    private static ToolRejectedException rejected(ModelHint next) {
+        return new ToolRejectedException(RuntimeErrorCode.FINISH_TABLE_INVALID, next.text());
     }
 }

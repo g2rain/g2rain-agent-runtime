@@ -1,11 +1,10 @@
-package com.g2rain.agent.runtime.engine.state;
+package com.g2rain.agent.runtime.engine.tools;
 
 
 import com.g2rain.agent.runtime.domain.hydrate.OutputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.spec.SourceType;
-import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.common.json.JsonCodec;
@@ -88,7 +87,7 @@ public class OutputContractValidator {
         if (!spec.allows(type)) {
             throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
                 withOptional(contract, key, ModelHint.NEXT_OUTPUT_SOURCE_TYPE.text("types", allowedTypes(spec))),
-                "outputs." + key + " 不接受 " + type + " 来源"
+                ModelHint.OUTPUT_SOURCE_TYPE_REJECTED.text("key", key, "type", type.name())
             );
         }
         if (type == SourceType.CONTRACT) {
@@ -96,7 +95,7 @@ public class OutputContractValidator {
             if (Objects.isNull(constant) || !JSON.nodesEqual(constant, JSON.obj2node(value))) {
                 throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
                     withOptional(contract, key, ModelHint.NEXT_OUTPUT_CONST.text()),
-                    "outputs." + key + " 与契约常量不一致"
+                    ModelHint.OUTPUT_CONST_MISMATCH.text("key", key)
                 );
             }
         }
@@ -116,7 +115,7 @@ public class OutputContractValidator {
 
         throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
             ModelHint.NEXT_OUTPUT_SOURCE_TYPE.text("types", UNDECLARED_SOURCE_TYPES),
-            "outputs." + key + " 未在契约中声明，不能以 CONTRACT 作为来源"
+            ModelHint.OUTPUT_CONTRACT_UNDECLARED.text("key", key)
         );
     }
 
@@ -141,7 +140,7 @@ public class OutputContractValidator {
             return next;
         }
 
-        return next + "；" + ModelHint.NEXT_OUTPUT_OPTIONAL.text();
+        return ModelHint.NEXT_WITH_OPTIONAL.text("next", next, "optional", ModelHint.NEXT_OUTPUT_OPTIONAL.text());
     }
 
     /**

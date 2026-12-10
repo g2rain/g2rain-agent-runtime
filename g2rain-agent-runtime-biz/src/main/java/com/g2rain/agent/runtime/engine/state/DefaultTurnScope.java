@@ -23,7 +23,9 @@ import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
+import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
@@ -517,13 +519,11 @@ public final class DefaultTurnScope implements TurnScope {
     public void attach(Attachment attachment) {
         Objects.requireNonNull(attachment);
         if (attachments.size() >= attachmentMaxPerTurn) {
-            throw new IllegalStateException(
-                "attachment max-per-turn exceeded: limit=" + attachmentMaxPerTurn);
+            throw new BusinessException(RuntimeErrorCode.ATTACHMENT_MAX_PER_TURN, attachmentMaxPerTurn);
         }
         String content = attachment.content();
         if (content.length() > attachmentMaxChars) {
-            throw new IllegalStateException(
-                "attachment max-chars exceeded: limit=" + attachmentMaxChars);
+            throw new BusinessException(RuntimeErrorCode.ATTACHMENT_MAX_CHARS, attachmentMaxChars);
         }
         attachments.add(attachment);
     }

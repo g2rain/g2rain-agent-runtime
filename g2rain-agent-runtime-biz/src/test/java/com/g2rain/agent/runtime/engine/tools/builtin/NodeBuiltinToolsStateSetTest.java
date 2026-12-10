@@ -4,11 +4,12 @@ import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
-import com.g2rain.agent.runtime.engine.state.OutputContractValidator;
+import com.g2rain.agent.runtime.engine.tools.OutputContractValidator;
 import com.g2rain.agent.runtime.engine.tools.ToolExecutionContexts;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
+import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
@@ -58,6 +59,17 @@ class NodeBuiltinToolsStateSetTest {
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).getErrorCode())
             .isEqualTo(RuntimeErrorCode.STATE_KEY_RESERVED.code());
+    }
+
+    /**
+     * 便签键为空被拒。
+     */
+    @Test
+    void stateSet_blankKey_rejected() {
+        assertThatThrownBy(() -> tools.stateSet(" ", JsonNodeFactory.instance.stringNode("v"), toolContext))
+            .isInstanceOf(ToolRejectedException.class)
+            .extracting(ex -> ((ToolRejectedException) ex).getIndexArgs()[0])
+            .isEqualTo(ModelHint.ARG_KEY_BLANK.text());
     }
 
     /**

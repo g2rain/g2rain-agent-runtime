@@ -2,9 +2,13 @@ package com.g2rain.agent.runtime.engine.tools;
 
 
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
+import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.common.exception.BusinessException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.model.ToolContext;
 
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 运行时工具上下文与 Spring AI {@link ToolContext} 之间的桥接工具。
@@ -40,18 +44,25 @@ public class ToolExecutionContexts {
     }
 
     /**
-     * 从 Spring ToolContext 取出本仓执行上下文；缺失则抛错。
+     * 从 Spring ToolContext 取出本仓执行上下文。
      *
-     * @param context Spring ToolContext
+     * <p>上下文缺失、未桥接或类型不对时抛 {@link BusinessException}，错误码为
+     * {@link RuntimeErrorCode#TOOL_EXECUTION_CONTEXT_REQUIRED}。</p>
+     *
+     * @param context Spring ToolContext；可空
      * @return 已桥接的运行时工具执行上下文
      */
-    public static ToolExecutionContext requireSpring(ToolContext context) {
+    public static ToolExecutionContext requireSpring(@Nullable ToolContext context) {
+        if (Objects.isNull(context)) {
+            throw new BusinessException(RuntimeErrorCode.TOOL_EXECUTION_CONTEXT_REQUIRED, "");
+        }
+
         Object ctx = context.getContext().get(SPRING_ATTR);
         // 键存在且类型正确才算装过桥
         if (ctx instanceof ToolExecutionContext runtime) {
             return runtime;
         }
 
-        throw new IllegalStateException("Missing ToolContext");
+        throw new BusinessException(RuntimeErrorCode.TOOL_EXECUTION_CONTEXT_REQUIRED, "");
     }
 }

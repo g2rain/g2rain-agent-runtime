@@ -3,7 +3,6 @@ package com.g2rain.agent.runtime.engine.tools.guard;
 
 import com.g2rain.agent.runtime.spec.ArgSpec;
 import com.g2rain.agent.runtime.spec.MissingActionType;
-import com.g2rain.agent.runtime.spec.MissingSpec;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.spec.SourceType;
@@ -224,8 +223,8 @@ public class ParamContractInterceptor implements ToolInterceptor {
             return pathReject;
         }
 
-        if (Objects.isNull(acc.callTool) && arrayContract && missingAction(contract) == MissingActionType.CALL_TOOL) {
-            acc.callTool = missingTool(contract);
+        if (Objects.isNull(acc.callTool) && arrayContract && contract.missingAction() == MissingActionType.CALL_TOOL) {
+            acc.callTool = contract.missingTool();
         }
 
         return Optional.empty();
@@ -386,10 +385,10 @@ public class ParamContractInterceptor implements ToolInterceptor {
      */
     private Optional<Observation> handleMissing(String path, ArgSpec contract, String askLeaf, GateAccumulator acc) {
 
-        MissingActionType action = missingAction(contract);
+        MissingActionType action = contract.missingAction();
         return switch (action) {
             case FAIL -> {
-                acc.failReason = Optional.ofNullable(missingMessage(contract))
+                acc.failReason = Optional.ofNullable(contract.missingMessage())
                     .map(String::trim)
                     .filter(Strings::isNotBlank)
                     .orElse(ModelHint.PARAM_MISSING_TRUSTED.text("key", JsonCodec.leaf(path)));
@@ -397,7 +396,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
             }
 
             case CALL_TOOL -> {
-                String code = missingTool(contract);
+                String code = contract.missingTool();
                 if (Strings.isBlank(code)) {
                     yield Optional.empty();
                 }
@@ -432,8 +431,8 @@ public class ParamContractInterceptor implements ToolInterceptor {
      */
     private static Observation syntheticRejection(String paramPath, ArgSpec contract) {
         RuntimeErrorCode code = RuntimeErrorCode.PARAM_PROVENANCE_REJECTED;
-        if (contract.allows(SourceType.EVIDENCE) && missingAction(contract) == MissingActionType.CALL_TOOL) {
-            String tool = missingTool(contract);
+        if (contract.allows(SourceType.EVIDENCE) && contract.missingAction() == MissingActionType.CALL_TOOL) {
+            String tool = contract.missingTool();
             if (Strings.isNotBlank(tool)) {
                 return Observation.rejected(code,
                     ModelHint.PARAM_NEED_EVIDENCE.text("path", paramPath, "tool", tool),
@@ -447,39 +446,6 @@ public class ParamContractInterceptor implements ToolInterceptor {
         }
 
         return Observation.rejected(code, ModelHint.PARAM_NO_SYNTHETIC.text("path", paramPath), ModelHint.NEXT_ASK_OR_FAIL.text());
-    }
-
-    /**
-     * 缺参动作，默认追问。
-     *
-     * @param spec 参数契约
-     * @return 缺参动作
-     */
-    private static MissingActionType missingAction(ArgSpec spec) {
-        MissingSpec missing = spec.getMissing();
-        return Objects.isNull(missing) ? MissingActionType.ASK_USER : missing.actionOrDefault();
-    }
-
-    /**
-     * 缺参时要先调用的工具名。
-     *
-     * @param spec 参数契约
-     * @return 工具名；未配置为 {@code null}
-     */
-    private static @Nullable String missingTool(ArgSpec spec) {
-        MissingSpec missing = spec.getMissing();
-        return Objects.isNull(missing) ? null : missing.getTool();
-    }
-
-    /**
-     * 缺参失败文案。
-     *
-     * @param spec 参数契约
-     * @return 文案；未配置为 {@code null}
-     */
-    private static @Nullable String missingMessage(ArgSpec spec) {
-        MissingSpec missing = spec.getMissing();
-        return Objects.isNull(missing) ? null : missing.getMessage();
     }
 
     /**

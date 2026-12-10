@@ -116,7 +116,7 @@ public class ArgPolicyInterceptor implements ToolInterceptor {
                 args = JsonNodeFactory.instance.objectNode();
             }
         } catch (RuntimeException ex) {
-            log.error("failed to prepareArguments", ex);
+            log.debug("failed to prepareArguments");
             String message = Objects.requireNonNullElse(ex.getMessage(), ex.getClass().getSimpleName());
             return Optional.of(Observation.rejected(
                 RuntimeErrorCode.ARG_JSON_INVALID,

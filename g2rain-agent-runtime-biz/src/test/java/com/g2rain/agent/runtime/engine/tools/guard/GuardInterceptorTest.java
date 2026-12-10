@@ -22,6 +22,7 @@ import com.g2rain.agent.runtime.spi.GuardVerdict;
 import com.g2rain.agent.runtime.spi.Notice;
 import com.g2rain.agent.runtime.spi.ToolGuard;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
@@ -271,7 +272,7 @@ class GuardInterceptorTest {
             new ParamContractInterceptor(sourceResolver),
             new GuardInterceptor(List.of(), evidenceReader),
             new FingerprintInterceptor(properties),
-            new WriteGateInterceptor(stateFacade, properties),
+            new WriteGateInterceptor(stateFacade, properties, mock(TokenMeter.class)),
             new EvidenceInterceptor(stateFacade),
             new ResponseContractInterceptor(properties)
         ));

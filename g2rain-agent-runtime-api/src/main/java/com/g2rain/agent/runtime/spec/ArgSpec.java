@@ -148,4 +148,34 @@ public class ArgSpec {
         ValueRef ref = valueRef;
         return Objects.nonNull(ref) && ref.bag() == ValueRef.Bag.PLATFORM ? ref.path() : null;
     }
+
+    /**
+     * 缺参动作；未配置时默认追问用户。
+     *
+     * @return 缺参动作
+     */
+    public MissingActionType missingAction() {
+        MissingSpec spec = missing;
+        return Objects.isNull(spec) ? MissingActionType.ASK_USER : spec.actionOrDefault();
+    }
+
+    /**
+     * 缺参时要先调用的工具名。
+     *
+     * @return 工具名；未配置为 {@code null}
+     */
+    public @Nullable String missingTool() {
+        MissingSpec spec = missing;
+        return Objects.isNull(spec) ? null : spec.getTool();
+    }
+
+    /**
+     * 缺参失败文案。
+     *
+     * @return 文案；未配置为 {@code null}
+     */
+    public @Nullable String missingMessage() {
+        MissingSpec spec = missing;
+        return Objects.isNull(spec) ? null : spec.getMessage();
+    }
 }
