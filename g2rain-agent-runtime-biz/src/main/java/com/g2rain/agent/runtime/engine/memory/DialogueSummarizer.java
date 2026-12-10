@@ -234,9 +234,8 @@ public class DialogueSummarizer {
             return false;
         }
         String key = new SessionKeys(job.organId(), job.conversationId()).state();
-        store.hSet(key, DialogueSummary.FIELD_TEXT, summary);
-        store.hSet(key, DialogueSummary.FIELD_UNTIL_MS, Long.toString(boundary.getCreatedAt()));
-        store.hSet(key, DialogueSummary.FIELD_UNTIL_MESSAGE_ID, messageId);
+        // 三字段一次写入，值按 JSON 编码，与 HashCodec / fence 口径一致
+        store.hSet(key, new DialogueSummary(summary, boundary.getCreatedAt(), messageId).toHash());
         return true;
     }
 

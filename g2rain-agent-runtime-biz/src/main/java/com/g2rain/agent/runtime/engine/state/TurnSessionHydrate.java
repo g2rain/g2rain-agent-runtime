@@ -289,9 +289,8 @@ public class TurnSessionHydrate {
         if (Objects.isNull(summary)) {
             return null;
         }
-        store.hSet(keys.state(), DialogueSummary.FIELD_TEXT, summary.text());
-        store.hSet(keys.state(), DialogueSummary.FIELD_UNTIL_MS, Long.toString(summary.untilMs()));
-        store.hSet(keys.state(), DialogueSummary.FIELD_UNTIL_MESSAGE_ID, summary.untilMessageId());
+        // 三字段一次写入，值已按 JSON 编码
+        store.hSet(keys.state(), summary.toHash());
         return summary;
     }
 

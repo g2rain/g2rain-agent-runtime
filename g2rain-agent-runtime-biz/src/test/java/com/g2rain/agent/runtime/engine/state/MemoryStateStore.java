@@ -233,6 +233,21 @@ public final class MemoryStateStore implements StateStore {
     }
 
     /**
+     * 一次写入 Hash 多个 field。
+     *
+     * @param key    Redis key
+     * @param fields field → value；空 Map 不写
+     */
+    @Override
+    public void hSet(String key, Map<String, String> fields) {
+        if (fields.isEmpty()) {
+            return;
+        }
+        Map<String, String> hash = hashEntry(key).hash;
+        hash.putAll(fields);
+    }
+
+    /**
      * 直接写入 String（测试装载热组用）。
      *
      * @param key   key

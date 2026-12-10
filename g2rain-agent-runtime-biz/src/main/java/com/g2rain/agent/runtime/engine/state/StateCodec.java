@@ -5,6 +5,7 @@ import com.g2rain.agent.runtime.domain.graph.TaskEdge;
 import com.g2rain.agent.runtime.domain.task.TableRef;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
@@ -23,12 +24,15 @@ import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.type.TypeReference;
 
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Redis 结构与领域对象成对编解码。
@@ -98,9 +102,31 @@ public final class StateCodec {
     };
 
     /**
+     * 会话栅栏在 state Hash 中的字段名：取自 {@link ConversationFence} record 分量，排除 {@code @JsonIgnore} 的 conversationId。
+     */
+    private static final Set<String> FENCE_FIELDS = fenceFields();
+
+    /**
      * 静态编解码工具，禁止实例化。
      */
     private StateCodec() {
+    }
+
+    /**
+     * 从 {@link ConversationFence} 算出栅栏自身字段名，排除带 {@link JsonIgnore} 的分量。
+     *
+     * @return 不可变字段名集合
+     */
+    private static Set<String> fenceFields() {
+        Set<String> fields = new LinkedHashSet<>();
+        for (RecordComponent component : ConversationFence.class.getRecordComponents()) {
+            // conversationId 在 key 上，不进 Hash
+            if (component.isAnnotationPresent(JsonIgnore.class)) {
+                continue;
+            }
+            fields.add(component.getName());
+        }
+        return Set.copyOf(fields);
     }
 
     /**
@@ -128,7 +154,7 @@ public final class StateCodec {
         }
 
         List<Attachment> list = JSON.str2obj(raw, ATTACHMENTS);
-        if (list.isEmpty()) {
+        if (Objects.isNull(list) || list.isEmpty()) {
             return null;
         }
 
@@ -160,7 +186,7 @@ public final class StateCodec {
         }
 
         List<TableRef> list = JSON.str2obj(raw, RESULT_TABLES);
-        if (list.isEmpty()) {
+        if (Objects.isNull(list) || list.isEmpty()) {
             return null;
         }
 
@@ -169,13 +195,23 @@ public final class StateCodec {
 
     /**
      * Redis {@code state} Hash → 会话栅栏；{@code conversationId} 在 key 上。
+     * 只取栅栏自身字段，摘要等其它 field 不参与解析。
      *
      * @param conversationId 会话 id
      * @param hash           hGetAll 结果
      * @return 栅栏；Hash 空或缺字段时补默认值
      */
     public static ConversationFence fence(String conversationId, Map<String, String> hash) {
-        ConversationFence parsed = HashCodec.toObject(hash, ConversationFence.class);
+        Map<String, String> fenceHash = new LinkedHashMap<>();
+        for (String field : FENCE_FIELDS) {
+            String value = hash.get(field);
+            // 缺失字段跳过，由 HashCodec / 下方默认值补齐
+            if (Objects.isNull(value)) {
+                continue;
+            }
+            fenceHash.put(field, value);
+        }
+        ConversationFence parsed = HashCodec.toObject(fenceHash, ConversationFence.class);
         if (Objects.isNull(parsed)) {
             return new ConversationFence(conversationId, null, null, 0L, null, System.currentTimeMillis());
         }
@@ -222,7 +258,12 @@ public final class StateCodec {
      */
     public static Map<String, EntityEntry> entities(Map<String, String> hash) {
         Map<String, EntityEntry> entities = new LinkedHashMap<>();
-        hash.forEach((field, raw) -> entities.put(field, JSON.str2obj(raw, ENTITY)));
+        hash.forEach((field, raw) -> {
+            EntityEntry entry = JSON.str2obj(raw, ENTITY);
+            if (Objects.nonNull(entry)) {
+                entities.put(field, entry);
+            }
+        });
         return entities;
     }
 
@@ -250,7 +291,10 @@ public final class StateCodec {
             if (Objects.equals(field, HashCodec.MARK)) {
                 return;
             }
-            shared.put(field, JSON.str2obj(raw, SOURCED));
+            Sourced<?> value = JSON.str2obj(raw, SOURCED);
+            if (Objects.nonNull(value)) {
+                shared.put(field, value);
+            }
         });
         return shared;
     }
@@ -339,8 +383,7 @@ public final class StateCodec {
         if (Strings.isBlank(edges)) {
             return graph;
         }
-        List<TaskEdge> parsed = JSON.str2obj(edges, EDGES);
-        graph.setEdges(parsed);
+        graph.setEdges(Objects.requireNonNullElse(JSON.str2obj(edges, EDGES), List.of()));
         return graph;
     }
 

@@ -74,6 +74,14 @@ public interface StateStore {
     void hSet(String key, String field, String value);
 
     /**
+     * 一次写入 Hash 多个 field。已有字段会被覆盖。
+     *
+     * @param key    Redis key
+     * @param fields field → value；空 Map 不写
+     */
+    void hSet(String key, Map<String, String> fields);
+
+    /**
      * 读 List 区间。
      *
      * @param key   Redis key

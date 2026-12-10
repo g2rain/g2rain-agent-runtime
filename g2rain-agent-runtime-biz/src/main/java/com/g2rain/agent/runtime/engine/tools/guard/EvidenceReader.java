@@ -484,8 +484,7 @@ public class EvidenceReader {
             return payload;
         }
 
-        String text = Objects.requireNonNullElse(
-            payload.isString() ? payload.asString() : JSON.obj2str(payload), "");
+        String text = payload.isString() ? payload.asString() : JSON.obj2str(payload);
         return JsonNodeFactory.instance.stringNode(ExternalContent.wrap(toolName, text));
     }
 

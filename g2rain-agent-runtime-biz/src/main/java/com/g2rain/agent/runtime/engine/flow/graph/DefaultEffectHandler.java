@@ -249,7 +249,7 @@ public class DefaultEffectHandler implements EffectHandler {
             return referenceText(names, entityType(arg), value);
         }
 
-        return value.isValueNode() ? value.asString() : Objects.requireNonNullElse(JSON.obj2str(value), "");
+        return value.isValueNode() ? value.asString() : JSON.obj2str(value);
     }
 
     /**

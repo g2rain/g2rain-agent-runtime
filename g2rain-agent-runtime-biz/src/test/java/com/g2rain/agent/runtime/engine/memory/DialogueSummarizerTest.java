@@ -22,7 +22,9 @@ import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -97,9 +99,10 @@ class DialogueSummarizerTest {
         assertFalse(prompt.contains("用户四"));
         assertFalse(prompt.contains("用户五"));
         assertFalse(prompt.contains("中间"));
-        verify(store).hSet(any(), eq(DialogueSummary.FIELD_TEXT), eq("摘要正文"));
-        verify(store).hSet(any(), eq(DialogueSummary.FIELD_UNTIL_MS), eq("21"));
-        verify(store).hSet(any(), eq(DialogueSummary.FIELD_UNTIL_MESSAGE_ID), eq("a2"));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> fields = ArgumentCaptor.forClass(Map.class);
+        verify(store).hSet(any(), fields.capture());
+        assertThat(fields.getValue()).isEqualTo(new DialogueSummary("摘要正文", 21L, "a2").toHash());
     }
 
     @Test
@@ -110,7 +113,7 @@ class DialogueSummarizerTest {
         summarizer.summarize(job(turns(4), prior()));
 
         verify(conversations, never()).updateSummary(any(), any(int.class), any(), any(long.class), any());
-        verify(store, never()).hSet(any(), any(), any());
+        verify(store, never()).hSet(any(), any(Map.class));
     }
 
     @Test
@@ -134,7 +137,7 @@ class DialogueSummarizerTest {
 
         summarizer.summarize(job(turns(4), prior()));
 
-        verify(store, never()).hSet(any(), any(), any());
+        verify(store, never()).hSet(any(), any(Map.class));
     }
 
     @Test
@@ -146,7 +149,7 @@ class DialogueSummarizerTest {
         summarizer.summarize(job(turns(4), prior()));
 
         verify(conversations, never()).updateSummary(any(), any(int.class), any(), any(long.class), any());
-        verify(store, never()).hSet(any(), any(), any());
+        verify(store, never()).hSet(any(), any(Map.class));
     }
 
     private static DialogueSummarizer.SummaryJob job(List<DialogueMessage> messages, DialogueSummary prior) {

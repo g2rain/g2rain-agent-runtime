@@ -10,7 +10,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * 保结构裁剪 JSON：超出上限时先截短最长的字符串叶子，仍超长再折叠最大的对象或数组，输出始终是合法 JSON。
@@ -62,7 +61,7 @@ public final class JsonClip {
      */
     public static String of(JsonNode node, int maxChars) {
         int max = Math.max(1, maxChars);
-        String json = Objects.requireNonNullElse(JSON.obj2str(node), "");
+        String json = JSON.obj2str(node);
         if (json.length() <= max) {
             return json;
         }
@@ -70,10 +69,10 @@ public final class JsonClip {
         ObjectNode holder = JsonNodeFactory.instance.objectNode();
         holder.set(HOLDER, node.deepCopy());
         // 包装对象比原值多出 {"v":} 这几个字符，上限同步放宽
-        int budget = max + Objects.requireNonNullElse(JSON.obj2str(holder), "").length() - json.length();
+        int budget = max + JSON.obj2str(holder).length() - json.length();
         shrinkStringLeaves(holder, budget);
         collapseToFit(holder, budget);
-        String clipped = Objects.requireNonNullElse(JSON.obj2str(holder.get(HOLDER)), "");
+        String clipped = JSON.obj2str(holder.get(HOLDER));
         if (clipped.length() <= max) {
             return clipped;
         }

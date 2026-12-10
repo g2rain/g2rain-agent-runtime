@@ -1,7 +1,11 @@
 package com.g2rain.agent.runtime.domain.state.dialogue;
 
+import com.g2rain.common.json.JsonCodec;
+import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.util.Map;
 import java.util.Objects;
@@ -33,6 +37,11 @@ public record DialogueSummary(String text, long untilMs, String untilMessageId) 
     public static final String FIELD_UNTIL_MESSAGE_ID = "summaryUntilMessageId";
 
     /**
+     * 与 {@link com.g2rain.agent.runtime.engine.state.HashCodec} 相同的 JSON 编解码。
+     */
+    private static final JsonCodec JSON = JsonCodecFactory.instance();
+
+    /**
      * 从库表三列组装；任一缺失则视为没有摘要。
      *
      * @param text           摘要正文
@@ -49,21 +58,42 @@ public record DialogueSummary(String text, long untilMs, String untilMessageId) 
     }
 
     /**
-     * 从 Redis 会话 state 哈希读取；字段缺失或时间不是整数时视为没有摘要。
+     * 摘要三字段 → state Hash：值按 JSON 编码（字符串带引号、数字为数字文本）。
+     *
+     * @return field → JSON 文本
+     */
+    public Map<String, String> toHash() {
+        // 字符串必须经 JsonNode 再 obj2str，否则 JsonCodec 对 String 原样返回、不带引号
+        return Map.of(
+            FIELD_TEXT, JSON.obj2str(JsonNodeFactory.instance.stringNode(text)),
+            FIELD_UNTIL_MS, JSON.obj2str(untilMs),
+            FIELD_UNTIL_MESSAGE_ID, JSON.obj2str(JsonNodeFactory.instance.stringNode(untilMessageId)));
+    }
+
+    /**
+     * 从 Redis 会话 state 哈希读取；字段缺失或无法按 JSON 解码时视为没有摘要。
      *
      * @param hash 会话 state 哈希
      * @return 摘要；没有时为 {@code null}
      */
     public static @Nullable DialogueSummary read(Map<String, String> hash) {
-        String text = hash.get(FIELD_TEXT);
-        String until = hash.get(FIELD_UNTIL_MS);
-        String messageId = hash.get(FIELD_UNTIL_MESSAGE_ID);
-        if (Strings.isBlank(text) || Strings.isBlank(until) || Strings.isBlank(messageId)) {
+        String textRaw = hash.get(FIELD_TEXT);
+        String untilRaw = hash.get(FIELD_UNTIL_MS);
+        String messageIdRaw = hash.get(FIELD_UNTIL_MESSAGE_ID);
+        if (Strings.isBlank(textRaw) || Strings.isBlank(untilRaw) || Strings.isBlank(messageIdRaw)) {
             return null;
         }
         try {
-            return new DialogueSummary(text, Long.parseLong(until), messageId);
-        } catch (NumberFormatException _) {
+            String text = JSON.str2obj(textRaw, String.class);
+            Long until = JSON.str2obj(untilRaw, Long.class);
+            String messageId = JSON.str2obj(messageIdRaw, String.class);
+            // 解码后仍缺正文、边界时间或消息 id：当作没有摘要
+            if (Strings.isBlank(text) || Objects.isNull(until) || Strings.isBlank(messageId)) {
+                return null;
+            }
+            return new DialogueSummary(text, until, messageId);
+        } catch (JacksonException _) {
+            // JSON 非法或类型对不上：当作没有摘要
             return null;
         }
     }

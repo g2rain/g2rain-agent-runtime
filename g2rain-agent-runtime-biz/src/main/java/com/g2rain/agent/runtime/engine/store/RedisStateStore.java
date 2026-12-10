@@ -165,6 +165,20 @@ public class RedisStateStore implements StateStore {
     }
 
     /**
+     * 一次 HSET 写入多个 field。
+     *
+     * @param key    Redis key
+     * @param fields field → value；空 Map 不写
+     */
+    @Override
+    public void hSet(String key, Map<String, String> fields) {
+        if (fields.isEmpty()) {
+            return;
+        }
+        redis.stringRedisTemplate().opsForHash().putAll(key, fields);
+    }
+
+    /**
      * 读 List 区间。
      *
      * @param key   Redis key
