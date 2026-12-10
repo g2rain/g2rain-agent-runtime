@@ -28,8 +28,8 @@ import java.util.stream.IntStream;
 /**
  * Runtime 共用的无状态小工具。
  *
- * <p>覆盖无连字符 UUID、traceId、路径叶子键、文本截断、时间戳转换、从自由文本抠 JSON、SHA-256、工具入参摘要，
- * 以及参数路径上的数组通配符 {@link #WILDCARD_ARRAY_INDEX}。本类不访问 Redis 或会话状态。</p>
+ * <p>覆盖无连字符 UUID、traceId、文本截断、时间戳转换、从自由文本抠 JSON、SHA-256、工具入参摘要。
+ * 本类不访问 Redis 或会话状态。</p>
  *
  * <pre>{@code
  * String id = RuntimeUtils.uuid();
@@ -41,20 +41,6 @@ import java.util.stream.IntStream;
  * @since 2026/8/21
  */
 public final class RuntimeUtils {
-
-    /**
-     * 参数路径中的「数组任意下标」通配符，字面量为 {@code []}。
-     * <p>
-     * 例：任务记忆路径 {@code items[].name} 表示 items 数组每一项的 name 字段。
-     */
-    public static final String WILDCARD_ARRAY_INDEX = "[]";
-
-    /**
-     * 末级叶子键：最后一个点分段，剥掉尾部的 {@code []} 或 {@code [n]}。
-     */
-    private static final Pattern LEAF_KEY = Pattern.compile(
-        "(?:.*\\.)?([^.\\[\\]]+)(?:" + Pattern.quote(WILDCARD_ARRAY_INDEX) + "|\\[\\d+])*$"
-    );
 
     /**
      * 截断后缀。
@@ -158,28 +144,6 @@ public final class RuntimeUtils {
         String hash = argsHash(args);
         String material = Strings.isBlank(tool) ? hash : tool + "|" + hash;
         return sha256Hex(material.getBytes(StandardCharsets.UTF_8));
-    }
-
-    /**
-     * 取路径末级叶子键，剥掉数组下标。
-     *
-     * <pre>{@code
-     * RuntimeUtils.leafKey("buyer.name");    // "name"
-     * RuntimeUtils.leafKey("items[].sku");   // "sku"
-     * RuntimeUtils.leafKey("a.tags[0]");     // "tags"
-     * RuntimeUtils.leafKey(null);            // ""
-     * }</pre>
-     *
-     * @param path 参数或事实路径；可空
-     * @return 叶子键；空路径或无法解析为空串
-     */
-    public static String leafKey(@Nullable String path) {
-        if (Strings.isBlank(path)) {
-            return "";
-        }
-
-        Matcher matcher = LEAF_KEY.matcher(path.trim());
-        return matcher.matches() ? matcher.group(1) : "";
     }
 
     /**
@@ -312,7 +276,11 @@ public final class RuntimeUtils {
         }
 
         try {
-            JsonNode properties = JSON.str2node(inputSchema).path(SCHEMA_PROPERTIES);
+            JsonNode schema = JSON.str2node(inputSchema);
+            if (Objects.isNull(schema)) {
+                return toolInput;
+            }
+            JsonNode properties = schema.path(SCHEMA_PROPERTIES);
             if (!(JSON.str2node(toolInput) instanceof ObjectNode args) || !properties.isObject()) {
                 return toolInput;
             }

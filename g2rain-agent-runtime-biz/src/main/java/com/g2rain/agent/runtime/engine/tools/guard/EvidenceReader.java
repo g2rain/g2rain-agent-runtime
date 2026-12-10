@@ -32,13 +32,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 按 extract 的 key 与 path 精确取证。
@@ -239,32 +238,15 @@ public class EvidenceReader {
      * @return 相对路径；没有相等节点为空
      */
     private static Optional<String> findEqualPathIterative(JsonNode root, JsonNode target) {
-        Deque<PathFrame> stack = new ArrayDeque<>();
-        stack.push(new PathFrame(root, ""));
-        while (!stack.isEmpty()) {
-            PathFrame frame = stack.pop();
-            if (JSON.nodesEqual(frame.node(), target)) {
-                return Optional.of(frame.path());
+        AtomicReference<@Nullable String> hit = new AtomicReference<>();
+        JSON.walk(root, JsonCodec.Order.DEPTH_FIRST, (path, node, _) -> {
+            if (JSON.nodesEqual(node, target)) {
+                hit.set(path);
+                return JsonCodec.Visit.STOP;
             }
-            JsonNode node = frame.node();
-            if (node.isObject()) {
-                for (var field : node.properties()) {
-                    String childPath = Strings.isBlank(frame.path())
-                        ? field.getKey()
-                        : frame.path() + "." + field.getKey();
-                    stack.push(new PathFrame(field.getValue(), childPath));
-                }
-            } else if (node.isArray()) {
-                for (int i = node.size() - 1; i >= 0; i--) {
-                    String childPath = Strings.isBlank(frame.path())
-                        ? "[" + i + "]"
-                        : frame.path() + "[" + i + "]";
-                    stack.push(new PathFrame(node.get(i), childPath));
-                }
-            }
-        }
-
-        return Optional.empty();
+            return JsonCodec.Visit.CONTINUE;
+        });
+        return Optional.ofNullable(hit.get());
     }
 
     /**
@@ -278,18 +260,7 @@ public class EvidenceReader {
         if (Strings.isBlank(rel)) {
             return base;
         }
-
-        return rel.charAt(0) == '[' ? base + rel : base + "." + rel;
-    }
-
-    /**
-     * 迭代搜索栈帧。
-     *
-     * @param node 当前节点
-     * @param path 相对路径
-     */
-    private record PathFrame(JsonNode node, String path) {
-
+        return rel.charAt(0) == '[' ? base + rel : JsonCodec.child(base, rel);
     }
 
     /**
@@ -513,7 +484,8 @@ public class EvidenceReader {
             return payload;
         }
 
-        String text = payload.isString() ? payload.asString() : JSON.obj2str(payload);
+        String text = Objects.requireNonNullElse(
+            payload.isString() ? payload.asString() : JSON.obj2str(payload), "");
         return JsonNodeFactory.instance.stringNode(ExternalContent.wrap(toolName, text));
     }
 

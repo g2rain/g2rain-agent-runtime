@@ -200,7 +200,7 @@ public final class EvidenceSemantics {
     /**
      * 写工具以调用参数为实体底稿时，去掉契约标为敏感的参数，避免进入实体索引、任务记录与提示词。
      *
-     * <p>实体属性只取顶层标量字段，按顶层参数名去除即可。</p>
+     * <p>按契约路径删除敏感字段，支持嵌套路径。</p>
      *
      * @param args     调用参数
      * @param contract 工具契约
@@ -210,7 +210,8 @@ public final class EvidenceSemantics {
         ObjectNode base = args.deepCopy();
         contract.getArgs().forEach((path, spec) -> {
             if (spec.isSensitive() && Strings.isNotBlank(path)) {
-                base.remove(path.trim());
+                // 嵌套敏感路径也删，避免只清顶层键名
+                JSON.removeNode(base, path.trim());
             }
         });
         return base;

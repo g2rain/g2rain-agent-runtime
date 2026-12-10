@@ -13,7 +13,6 @@ import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -192,7 +191,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
     private Optional<Observation> applyContract(String paramPath, ArgSpec contract, ObjectNode args, JsonNode working,
                                                 ToolInvokeRequest request, ToolExecutionContext ctx, GateAccumulator acc) {
 
-        if (Objects.nonNull(contract.getConstant()) && !Strings.contains(paramPath, RuntimeUtils.WILDCARD_ARRAY_INDEX)) {
+        if (Objects.nonNull(contract.getConstant()) && !Strings.contains(paramPath, JsonCodec.WILDCARD)) {
             if (JSON.upsertNode(args, paramPath, contract.getConstant(), true)) {
                 acc.changed = true;
             }
@@ -200,7 +199,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
             return Optional.empty();
         }
 
-        if (Strings.contains(paramPath, RuntimeUtils.WILDCARD_ARRAY_INDEX)) {
+        if (Strings.contains(paramPath, JsonCodec.WILDCARD)) {
             Optional<Observation> lengthReject = checkArrayLength(paramPath, contract, args, working);
             if (lengthReject.isPresent()) {
                 return lengthReject;
@@ -211,13 +210,13 @@ public class ParamContractInterceptor implements ToolInterceptor {
         if (paths.isEmpty()) {
             // 数组双方皆空：仅必填走缺参动作
             if (contract.isRequired()) {
-                return handleMissing(paramPath, contract, RuntimeUtils.leafKey(paramPath), ctx, acc);
+                return handleMissing(paramPath, contract, JsonCodec.leaf(paramPath), ctx, acc);
             }
             return Optional.empty();
         }
 
-        boolean arrayContract = Strings.contains(paramPath, RuntimeUtils.WILDCARD_ARRAY_INDEX);
-        String rowField = arrayContract ? RuntimeUtils.leafKey(paramPath) : null;
+        boolean arrayContract = Strings.contains(paramPath, JsonCodec.WILDCARD);
+        String rowField = arrayContract ? JsonCodec.leaf(paramPath) : null;
         JsonNode workingRows = arrayContract ? readWorkingCollection(contract, working, paramPath) : null;
         Optional<Observation> pathReject = IntStream.range(0, paths.size())
             .mapToObj(i -> validatePath(paths.get(i), contract, args, working, workingRows, rowField, i, request, ctx, acc))
@@ -245,7 +244,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
      * @return 展开后的具体路径；无法展开为空列表
      */
     private static List<String> listPaths(String paramPath, ArgSpec contract, ObjectNode args, JsonNode working) {
-        if (!Strings.contains(paramPath, RuntimeUtils.WILDCARD_ARRAY_INDEX)) {
+        if (!Strings.contains(paramPath, JsonCodec.WILDCARD)) {
             return List.of(paramPath);
         }
 
@@ -258,7 +257,8 @@ public class ParamContractInterceptor implements ToolInterceptor {
         int argSize = JSON.lookupNode(args, container) instanceof ArrayNode a ? a.size() : 0;
         int workingSize = readWorkingCollection(contract, working, paramPath) instanceof ArrayNode w ? w.size() : 0;
         int len = Math.max(argSize, workingSize);
-        return IntStream.range(0, len).mapToObj(i -> paramPath.replace(RuntimeUtils.WILDCARD_ARRAY_INDEX, "[" + i + "]")).toList();
+        // 入参与 Material 取较长一侧展开；select 只认单根，无法表达双侧取长
+        return IntStream.range(0, len).mapToObj(i -> paramPath.replace(JsonCodec.WILDCARD, JsonCodec.index("", i))).toList();
     }
 
     /**
@@ -325,7 +325,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
         }
 
         final JsonNode resolved = argVal;
-        String askLeaf = Objects.nonNull(rowField) ? rowField : RuntimeUtils.leafKey(path);
+        String askLeaf = Objects.nonNull(rowField) ? rowField : JsonCodec.leaf(path);
         if (!JSON.hasValue(resolved)) {
             // 选填缺失：直接跳过，missing 只对必填参数生效
             if (!contract.isRequired()) {
@@ -369,7 +369,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
             return null;
         }
         ValueRef container = valueRef;
-        if (Strings.contains(valueRef.path(), RuntimeUtils.WILDCARD_ARRAY_INDEX)) {
+        if (Strings.contains(valueRef.path(), JsonCodec.WILDCARD)) {
             String containerPath = arrayContainerPath(valueRef.path());
             if (Strings.isNotBlank(containerPath)) {
                 container = new ValueRef(valueRef.bag(), containerPath);
@@ -398,7 +398,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
                 acc.failReason = Optional.ofNullable(missingMessage(contract))
                     .map(String::trim)
                     .filter(Strings::isNotBlank)
-                    .orElse(ModelHint.PARAM_MISSING_TRUSTED.text("key", RuntimeUtils.leafKey(path)));
+                    .orElse(ModelHint.PARAM_MISSING_TRUSTED.text("key", JsonCodec.leaf(path)));
                 yield Optional.empty();
             }
 
@@ -495,10 +495,10 @@ public class ParamContractInterceptor implements ToolInterceptor {
      * @return 容器路径；无通配为 {@code null}
      */
     private static @Nullable String arrayContainerPath(@Nullable String path) {
-        if (!Strings.contains(path, RuntimeUtils.WILDCARD_ARRAY_INDEX)) {
+        if (!Strings.contains(path, JsonCodec.WILDCARD)) {
             return null;
         }
 
-        return path.substring(0, path.indexOf(RuntimeUtils.WILDCARD_ARRAY_INDEX));
+        return path.substring(0, path.indexOf(JsonCodec.WILDCARD));
     }
 }

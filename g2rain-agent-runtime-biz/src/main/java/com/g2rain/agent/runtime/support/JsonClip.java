@@ -8,10 +8,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 保结构裁剪 JSON：超出上限时先截短最长的字符串叶子，仍超长再折叠最大的对象或数组，输出始终是合法 JSON。
@@ -63,7 +62,7 @@ public final class JsonClip {
      */
     public static String of(JsonNode node, int maxChars) {
         int max = Math.max(1, maxChars);
-        String json = JSON.obj2str(node);
+        String json = Objects.requireNonNullElse(JSON.obj2str(node), "");
         if (json.length() <= max) {
             return json;
         }
@@ -71,10 +70,10 @@ public final class JsonClip {
         ObjectNode holder = JsonNodeFactory.instance.objectNode();
         holder.set(HOLDER, node.deepCopy());
         // 包装对象比原值多出 {"v":} 这几个字符，上限同步放宽
-        int budget = max + JSON.obj2str(holder).length() - json.length();
+        int budget = max + Objects.requireNonNullElse(JSON.obj2str(holder), "").length() - json.length();
         shrinkStringLeaves(holder, budget);
         collapseToFit(holder, budget);
-        String clipped = JSON.obj2str(holder.get(HOLDER));
+        String clipped = Objects.requireNonNullElse(JSON.obj2str(holder.get(HOLDER)), "");
         if (clipped.length() <= max) {
             return clipped;
         }
@@ -146,29 +145,12 @@ public final class JsonClip {
      */
     private static List<StringLeaf> collectStringLeaves(JsonNode root) {
         List<StringLeaf> leaves = new ArrayList<>();
-        Deque<Frame> stack = new ArrayDeque<>();
-        stack.push(new Frame(root, ""));
-        while (!stack.isEmpty()) {
-            Frame frame = stack.pop();
-            JsonNode node = frame.node();
+        JSON.walk(root, JsonCodec.Order.DEPTH_FIRST, (path, node, _) -> {
             if (node.isString()) {
-                leaves.add(new StringLeaf(frame.path(), node.asString()));
-                continue;
+                leaves.add(new StringLeaf(path, node.asString()));
             }
-
-            if (node.isObject()) {
-                for (var field : node.properties()) {
-                    String child = Strings.isBlank(frame.path()) ? field.getKey() : frame.path() + "." + field.getKey();
-                    stack.push(new Frame(field.getValue(), child));
-                }
-            } else if (node.isArray()) {
-                for (int i = 0, n = node.size(); i < n; i++) {
-                    String child = frame.path() + "[" + i + "]";
-                    stack.push(new Frame(node.get(i), child));
-                }
-            }
-        }
-
+            return JsonCodec.Visit.CONTINUE;
+        });
         return leaves;
     }
 
@@ -180,31 +162,12 @@ public final class JsonClip {
      */
     private static List<ContainerLeaf> collectContainers(JsonNode root) {
         List<ContainerLeaf> containers = new ArrayList<>();
-        Deque<Frame> stack = new ArrayDeque<>();
-        stack.push(new Frame(root, ""));
-        while (!stack.isEmpty()) {
-            Frame frame = stack.pop();
-            JsonNode node = frame.node();
-            if (node.isObject()) {
-                if (Strings.isNotBlank(frame.path()) && !node.isEmpty()) {
-                    containers.add(new ContainerLeaf(frame.path(), node.size(), false));
-                }
-
-                for (var field : node.properties()) {
-                    String child = Strings.isBlank(frame.path()) ? field.getKey() : frame.path() + "." + field.getKey();
-                    stack.push(new Frame(field.getValue(), child));
-                }
-            } else if (node.isArray()) {
-                if (Strings.isNotBlank(frame.path()) && !node.isEmpty()) {
-                    containers.add(new ContainerLeaf(frame.path(), node.size(), true));
-                }
-
-                for (int i = 0, n = node.size(); i < n; i++) {
-                    stack.push(new Frame(node.get(i), frame.path() + "[" + i + "]"));
-                }
+        JSON.walk(root, JsonCodec.Order.DEPTH_FIRST, (path, node, _) -> {
+            if (Strings.isNotBlank(path) && node.isContainer() && !node.isEmpty()) {
+                containers.add(new ContainerLeaf(path, node.size(), node.isArray()));
             }
-        }
-
+            return JsonCodec.Visit.CONTINUE;
+        });
         return containers;
     }
 
@@ -222,13 +185,6 @@ public final class JsonClip {
         }
 
         JSON.upsertNode(root, path, value, true);
-    }
-
-    /**
-     * 遍历帧：当前节点及其路径。
-     */
-    private record Frame(JsonNode node, String path) {
-
     }
 
     /**

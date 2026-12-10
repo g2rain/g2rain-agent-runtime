@@ -11,7 +11,7 @@ import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SourceType;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.common.json.JsonCodec;
 
 import java.util.List;
 import java.util.Map;
@@ -119,10 +119,10 @@ final class HaltResolver {
      * @return 可以追问
      */
     private static boolean askable(SkillContract contract, String field, boolean hasCandidates) {
-        String leaf = RuntimeUtils.leafKey(field);
+        String leaf = JsonCodec.leaf(field);
         return contract.getTools().values().stream()
             .flatMap(tool -> tool.getArgs().entrySet().stream())
-            .filter(arg -> arg.getKey().equals(field) || RuntimeUtils.leafKey(arg.getKey()).equals(leaf))
+            .filter(arg -> arg.getKey().equals(field) || JsonCodec.leaf(arg.getKey()).equals(leaf))
             .map(Map.Entry::getValue)
             .anyMatch(arg -> arg.allows(SourceType.USER) || (hasCandidates && arg.allows(SourceType.EVIDENCE)));
     }

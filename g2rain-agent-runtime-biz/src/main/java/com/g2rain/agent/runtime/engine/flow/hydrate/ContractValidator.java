@@ -13,7 +13,7 @@ import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.spec.VerifySpec;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
@@ -139,7 +139,7 @@ public class ContractValidator {
             return;
         }
 
-        String leaf = RuntimeUtils.leafKey(argPath);
+        String leaf = JsonCodec.leaf(argPath);
         if (platformCatalog.supports(leaf)) {
             log.warn("[ContractValidator] arg {} on tool {} shares platform key {} but has no from: platform.*",
                 argPath, toolName, leaf);

@@ -9,13 +9,13 @@ import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.text.Normalizer;
 import java.util.BitSet;
@@ -83,7 +83,8 @@ public class SourceVerifier {
      * @return 来源能支撑该值为 {@code true}
      */
     public boolean verify(Source source, @Nullable Object value, ToolExecutionContext ctx) {
-        JsonNode node = JSON.obj2node(value);
+        // value 可空时 obj2node 为 null，用 JSON null 占位，后续 hasValue/nodesEqual 仍按无值处理
+        JsonNode node = Objects.requireNonNullElse(JSON.obj2node(value), JsonNodeFactory.instance.nullNode());
         return switch (source.type()) {
             case EVIDENCE -> evidenceReader.matches(ctx, source.ref(), source.path(), node);
             case USER -> matchesUser(source, node, ctx);
@@ -165,7 +166,7 @@ public class SourceVerifier {
             return false;
         }
 
-        String leaf = RuntimeUtils.leafKey(paramPath);
+        String leaf = JsonCodec.leaf(paramPath);
         return fields.contains(paramPath) || fields.contains(leaf);
     }
 
@@ -275,7 +276,7 @@ public class SourceVerifier {
             return false;
         }
 
-        return ctx.getFrame().turn().platform().matches(RuntimeUtils.leafKey(key), expected);
+        return ctx.getFrame().turn().platform().matches(JsonCodec.leaf(key), expected);
     }
 
     /**

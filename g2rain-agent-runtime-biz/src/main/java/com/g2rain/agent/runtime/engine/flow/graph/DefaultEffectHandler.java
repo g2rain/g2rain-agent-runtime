@@ -20,7 +20,6 @@ import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.engine.state.DefaultTurnScope;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.support.ArgsBrief;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
@@ -219,7 +218,7 @@ public class DefaultEffectHandler implements EffectHandler {
      */
     private static List<String> rowLines(Map<String, String> names, @Nullable ToolSpec spec, String param, JsonNode items) {
         List<String> lines = new ArrayList<>();
-        String prefix = param + RuntimeUtils.WILDCARD_ARRAY_INDEX + PATH_SEPARATOR;
+        String prefix = param + JsonCodec.WILDCARD + PATH_SEPARATOR;
         for (int i = 0, j = items.size(); i < j; i++) {
             List<String> cells = new ArrayList<>();
             for (Map.Entry<String, JsonNode> cell : items.get(i).properties()) {
@@ -250,7 +249,7 @@ public class DefaultEffectHandler implements EffectHandler {
             return referenceText(names, entityType(arg), value);
         }
 
-        return value.isValueNode() ? value.asString() : JSON.obj2str(value);
+        return value.isValueNode() ? value.asString() : Objects.requireNonNullElse(JSON.obj2str(value), "");
     }
 
     /**
@@ -297,7 +296,7 @@ public class DefaultEffectHandler implements EffectHandler {
         }
 
         ArgSpec arg = spec.getArgs().get(name);
-        return Objects.nonNull(arg) ? arg : spec.getArgs().get(name + RuntimeUtils.WILDCARD_ARRAY_INDEX);
+        return Objects.nonNull(arg) ? arg : spec.getArgs().get(name + JsonCodec.WILDCARD);
     }
 
     /**
@@ -343,7 +342,7 @@ public class DefaultEffectHandler implements EffectHandler {
             return null;
         }
 
-        String head = ref.path().split("\\.", 2)[0];
+        String head = JsonCodec.head(ref.path());
         return head.split(KEY_SEPARATOR, 2)[0];
     }
 

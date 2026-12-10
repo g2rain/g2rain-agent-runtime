@@ -11,7 +11,6 @@ import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
-import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -60,16 +59,6 @@ public class ArgBindingInterceptor implements ToolInterceptor {
      * JSON 编解码。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
-
-    /**
-     * 路径分段符。
-     */
-    private static final char PATH_SEPARATOR = '.';
-
-    /**
-     * 数组下标起始符。
-     */
-    private static final char INDEX_OPEN = '[';
 
     /**
      * 调用前按契约 {@code from / const} 覆盖入参，并把来源写入请求。
@@ -199,7 +188,7 @@ public class ArgBindingInterceptor implements ToolInterceptor {
                     yield null;
                 }
                 SourceType type = sourceTypeOf(ref.bag());
-                yield new BoundValue(value, new Source(type, refLeaf(ref.path()), ref.path()));
+                yield new BoundValue(value, new Source(type, JsonCodec.leaf(ref.path()), ref.path()));
             }
         };
     }
@@ -255,7 +244,7 @@ public class ArgBindingInterceptor implements ToolInterceptor {
      * @return 取值根与来源；取不到证据为 {@code null}
      */
     private @Nullable TemplateSource evidenceTemplate(ToolExecutionContext ctx, String path) {
-        String key = extractKeyOf(path);
+        String key = JsonCodec.head(path);
         if (Strings.isBlank(key)) {
             return null;
         }
@@ -286,28 +275,7 @@ public class ArgBindingInterceptor implements ToolInterceptor {
         }
 
         SourceType type = sourceTypeOf(bag);
-        return new TemplateSource(root, itemPath -> new Source(type, refLeaf(itemPath), itemPath));
-    }
-
-    /**
-     * 证据路径的抽取键：第一个 {@code .} 或 {@code [} 之前的部分。
-     *
-     * @param path 来源路径
-     * @return 抽取键
-     */
-    private static String extractKeyOf(String path) {
-        int end = path.length();
-        int dot = path.indexOf(PATH_SEPARATOR);
-        if (dot >= 0) {
-            end = dot;
-        }
-
-        int bracket = path.indexOf(INDEX_OPEN);
-        if (bracket >= 0 && bracket < end) {
-            end = bracket;
-        }
-
-        return path.substring(0, end);
+        return new TemplateSource(root, itemPath -> new Source(type, JsonCodec.leaf(itemPath), itemPath));
     }
 
     /**
@@ -328,9 +296,9 @@ public class ArgBindingInterceptor implements ToolInterceptor {
         pending.add(new PathPair(fromPath, toPath));
         while (!pending.isEmpty()) {
             PathPair pair = pending.poll();
-            int wild = pair.from().indexOf(RuntimeUtils.WILDCARD_ARRAY_INDEX);
+            int wild = pair.from().indexOf(JsonCodec.WILDCARD);
             if (wild < 0) {
-                if (!pair.to().contains(RuntimeUtils.WILDCARD_ARRAY_INDEX)) {
+                if (!pair.to().contains(JsonCodec.WILDCARD)) {
                     pairs.add(pair);
                 }
                 continue;
@@ -342,7 +310,7 @@ public class ArgBindingInterceptor implements ToolInterceptor {
             }
 
             for (int i = 0, j = items.size(); i < j; i++) {
-                String index = "[" + i + "]";
+                String index = JsonCodec.index("", i);
                 pending.add(new PathPair(firstWildcardAs(pair.from(), index), firstWildcardAs(pair.to(), index)));
             }
         }
@@ -358,8 +326,8 @@ public class ArgBindingInterceptor implements ToolInterceptor {
      * @return 替换后的路径
      */
     private static String firstWildcardAs(String path, String index) {
-        int at = path.indexOf(RuntimeUtils.WILDCARD_ARRAY_INDEX);
-        return at < 0 ? path : path.substring(0, at) + index + path.substring(at + RuntimeUtils.WILDCARD_ARRAY_INDEX.length());
+        int at = path.indexOf(JsonCodec.WILDCARD);
+        return at < 0 ? path : path.substring(0, at) + index + path.substring(at + JsonCodec.WILDCARD.length());
     }
 
     /**
@@ -370,7 +338,7 @@ public class ArgBindingInterceptor implements ToolInterceptor {
      * @return 两侧都含 {@code []}
      */
     private static boolean isArrayTemplate(String fromPath, String toPath) {
-        return Strings.contains(fromPath, RuntimeUtils.WILDCARD_ARRAY_INDEX) && Strings.contains(toPath, RuntimeUtils.WILDCARD_ARRAY_INDEX);
+        return Strings.contains(fromPath, JsonCodec.WILDCARD) && Strings.contains(toPath, JsonCodec.WILDCARD);
     }
 
     /**
@@ -416,27 +384,6 @@ public class ArgBindingInterceptor implements ToolInterceptor {
             case PLATFORM -> SourceType.PLATFORM;
             case EVIDENCE -> SourceType.EVIDENCE;
         };
-    }
-
-    /**
-     * 取路径第一段叶子，去掉点号与下标。
-     *
-     * @param path 引用路径
-     * @return 叶子键；空白路径为空串
-     */
-    private static String refLeaf(String path) {
-        if (Strings.isBlank(path)) {
-            return "";
-        }
-
-        int dot = path.indexOf('.');
-        int bracket = path.indexOf('[');
-        int cut = dot < 0 ? path.length() : dot;
-        if (bracket >= 0 && bracket < cut) {
-            cut = bracket;
-        }
-
-        return path.substring(0, cut);
     }
 
     /**

@@ -9,13 +9,9 @@ import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -142,7 +138,7 @@ public final class ArgsBrief {
     }
 
     /**
-     * 把契约路径中的 {@link RuntimeUtils#WILDCARD_ARRAY_INDEX} 按实际数组长度展开。
+     * 把契约路径中的 {@link JsonCodec#WILDCARD} 按实际数组长度展开。
      *
      * <p>例：{@code items[].name} 且 items 有两项 → {@code items[0].name}、{@code items[1].name}。</p>
      *
@@ -151,31 +147,9 @@ public final class ArgsBrief {
      * @return 可直接 lookup 的具体路径；对应数组为空时该项被跳过
      */
     private static List<String> expandWildcardPaths(JsonNode root, String template) {
-        List<String> paths = new ArrayList<>();
-        Deque<String> pending = new ArrayDeque<>();
-        pending.add(template);
-        while (!pending.isEmpty()) {
-            String current = pending.removeFirst();
-            int wild = current.indexOf(RuntimeUtils.WILDCARD_ARRAY_INDEX);
-            if (wild < 0) {
-                // 已无 [] 通配，当前片段就是可 lookup 的具体路径
-                paths.add(current);
-                continue;
-            }
-
-            String prefix = current.substring(0, wild);
-            String suffix = current.substring(wild + RuntimeUtils.WILDCARD_ARRAY_INDEX.length());
-            JsonNode array = Strings.isBlank(prefix) ? root : JSON.lookupNode(root, prefix);
-            if (!(array instanceof ArrayNode arr) || arr.isEmpty()) {
-                // 通配对不上实际数组时跳过，避免凭空生成路径
-                continue;
-            }
-
-            for (int i = 0, n = arr.size(); i < n; i++) {
-                pending.addLast(prefix + "[" + i + "]" + suffix);
-            }
+        if (!Strings.contains(template, JsonCodec.WILDCARD)) {
+            return List.of(template);
         }
-
-        return paths;
+        return JSON.select(root, template).stream().map(JsonCodec.Match::path).toList();
     }
 }

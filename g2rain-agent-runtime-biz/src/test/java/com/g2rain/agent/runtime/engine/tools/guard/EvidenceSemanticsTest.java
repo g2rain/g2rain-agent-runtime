@@ -37,7 +37,7 @@ class EvidenceSemanticsTest {
         JsonNode args = JSON.str2node("{\"title\":\"G2rain 2.0\",\"token\":\"secret\"}");
         JsonNode payload = JSON.str2node("{\"data\":{\"id\":\"42\"}}");
 
-        String json = EvidenceSemantics.entitiesJson(writeTool(), payload, args, true);
+        String json = EvidenceSemantics.entitiesJson(writeTool(TOKEN), payload, args, true);
 
         JsonNode attrs = JSON.str2node(Objects.requireNonNull(json)).get(0).get("attrs");
         assertEquals("G2rain 2.0", attrs.get(TITLE).asString());
@@ -45,7 +45,19 @@ class EvidenceSemanticsTest {
         assertTrue(args.has(TOKEN));
     }
 
-    private static ToolSpec writeTool() {
+    @Test
+    void entitiesJson_shouldDropNestedSensitiveArgsFromWriteEntity() {
+        JsonNode args = JSON.str2node("{\"title\":\"G2rain 2.0\",\"auth\":{\"token\":\"secret\"}}");
+        JsonNode payload = JSON.str2node("{\"data\":{\"id\":\"42\"}}");
+
+        String json = EvidenceSemantics.entitiesJson(writeTool("auth.token"), payload, args, true);
+
+        assertFalse(Objects.requireNonNull(json).contains("secret"));
+        assertEquals("G2rain 2.0", JSON.str2node(json).get(0).get("attrs").get(TITLE).asString());
+        assertTrue(args.get("auth").has(TOKEN));
+    }
+
+    private static ToolSpec writeTool(String sensitivePath) {
         EntitySpec entity = new EntitySpec();
         entity.setType("article");
         ExtractSpec extract = new ExtractSpec();
@@ -57,7 +69,7 @@ class EvidenceSemanticsTest {
         ToolSpec tool = new ToolSpec();
         tool.setSideEffect(SideEffect.WRITE);
         tool.setExtracts(List.of(extract));
-        tool.setArgs(Map.of(TITLE, new ArgSpec(), TOKEN, token));
+        tool.setArgs(Map.of(TITLE, new ArgSpec(), sensitivePath, token));
         return tool;
     }
 }

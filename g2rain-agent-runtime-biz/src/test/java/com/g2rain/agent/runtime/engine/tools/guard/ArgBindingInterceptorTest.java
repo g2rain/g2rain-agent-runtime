@@ -53,4 +53,17 @@ class ArgBindingInterceptorTest {
             new ArgBindingInterceptor.PathPair("order_lines[1].goodsName", "invoiceDetailList[1].goodsName")
         ), pairs);
     }
+
+    @Test
+    void concretePaths_shouldExpandWildcardAfterConcreteIndex() {
+        JsonNode root = JsonCodecFactory.instance()
+            .str2node("{\"a\":[{\"items\":[{\"id\":\"x\"},{\"id\":\"y\"}]}]}");
+        List<ArgBindingInterceptor.PathPair> pairs = ArgBindingInterceptor.concretePaths(
+            "a[0].items[].id", "rows[].id", root);
+
+        assertEquals(List.of(
+            new ArgBindingInterceptor.PathPair("a[0].items[0].id", "rows[0].id"),
+            new ArgBindingInterceptor.PathPair("a[0].items[1].id", "rows[1].id")
+        ), pairs);
+    }
 }
