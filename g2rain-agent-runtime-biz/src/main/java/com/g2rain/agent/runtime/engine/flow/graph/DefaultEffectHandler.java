@@ -101,7 +101,7 @@ public class DefaultEffectHandler implements EffectHandler {
         effects.forEach(effect -> {
             switch (effect) {
                 case GraphEffect.SaveSuspend s -> saveSuspend(frame, s);
-                case GraphEffect.ClearSuspend c -> clearSuspend(frame, c);
+                case GraphEffect.ClearSuspend _ -> clearSuspend(frame);
                 case GraphEffect.Halt h -> halt(frame, h);
             }
         });
@@ -473,9 +473,8 @@ public class DefaultEffectHandler implements EffectHandler {
      * 消息 id 取本轮最后一条 USER 交互历史，便于把恢复和那条输入对齐。</p>
      *
      * @param frame 当前图执行帧
-     * @param clear 清挂起副作用；本方法不读其字段，只作为分发入口
      */
-    private void clearSuspend(GraphFrame frame, GraphEffect.ClearSuspend clear) {
+    private void clearSuspend(GraphFrame frame) {
         ResumeAction action = Objects.requireNonNullElse(frame.action(), ResumeAction.REPLY);
         String messageId = frame.turn().allDialogue().stream()
             .filter(message -> message.getRole() == DialogueRole.USER
