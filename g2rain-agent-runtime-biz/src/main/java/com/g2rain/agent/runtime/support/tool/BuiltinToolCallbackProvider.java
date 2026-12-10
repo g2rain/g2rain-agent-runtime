@@ -39,6 +39,7 @@ public class BuiltinToolCallbackProvider implements ToolCallbackProvider {
         ToolCallback[] callbacks = ToolCallbacks.from(tools.toArray());
 
         Map<String, BuiltinToolKind> kinds = new HashMap<>();
+        Map<String, Method> methods = new HashMap<>();
         for (BuiltinTools bean : tools) {
             Class<?> type = ClassUtils.getUserClass(bean);
             for (Method method : type.getMethods()) {
@@ -46,6 +47,11 @@ public class BuiltinToolCallbackProvider implements ToolCallbackProvider {
                 if (Objects.isNull(tool)) {
                     continue;
                 }
+
+                String name = tool.name();
+                // @Tool.name 空白时退回方法名，与 Spring AI 注册键对齐
+                name = name.isBlank() ? method.getName() : name;
+                methods.put(name, method);
 
                 var kind = method.getAnnotation(
                     BuiltinToolKind.class
@@ -56,16 +62,12 @@ public class BuiltinToolCallbackProvider implements ToolCallbackProvider {
                     continue;
                 }
 
-                String name = tool.name();
-                // @Tool.name 空白时退回方法名，与 Spring AI 注册键对齐
-                name = name.isBlank() ? method.getName() : name;
-
                 kinds.put(name, kind);
             }
         }
 
         this.toolCallbacks = Arrays.stream(callbacks)
-            .map(callback -> decorate(callback, kinds))
+            .map(callback -> decorate(callback, kinds, methods))
             .toArray(ToolCallback[]::new);
     }
 
@@ -74,10 +76,13 @@ public class BuiltinToolCallbackProvider implements ToolCallbackProvider {
      *
      * @param callback 原始 ToolCallback
      * @param kinds    工具名 → 种类表
-     * @return 带 category/action 的 BuiltinToolCallback
+     * @param methods  工具名 → 声明方法，用于解析 {@link BuiltinArg}
+     * @return 带 category/action 与参数角色的 BuiltinToolCallback
      */
-    private BuiltinToolCallback decorate(ToolCallback callback, Map<String, BuiltinToolKind> kinds) {
-        return new BuiltinToolCallback(callback, kinds.get(callback.getToolDefinition().name()));
+    private BuiltinToolCallback decorate(ToolCallback callback, Map<String, BuiltinToolKind> kinds,
+                                         Map<String, Method> methods) {
+        String name = callback.getToolDefinition().name();
+        return new BuiltinToolCallback(callback, kinds.get(name), methods.get(name));
     }
 
     /**

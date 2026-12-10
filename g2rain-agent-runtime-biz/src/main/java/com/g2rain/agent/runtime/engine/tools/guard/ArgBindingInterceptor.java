@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -19,7 +20,6 @@ import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -45,7 +45,6 @@ import java.util.function.Function;
  * @since 2026/8/21
  */
 @Slf4j
-@Order(2000)
 @Component
 @RequiredArgsConstructor
 public class ArgBindingInterceptor implements ToolInterceptor {
@@ -59,6 +58,16 @@ public class ArgBindingInterceptor implements ToolInterceptor {
      * JSON 编解码。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
+
+    /**
+     * 本拦截器所在环节：入参绑定，按契约来源与常量填写入参。
+     *
+     * @return {@link ToolStage#ARG_BINDING}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.ARG_BINDING;
+    }
 
     /**
      * 调用前按契约 {@code from / const} 覆盖入参，并把来源写入请求。
@@ -90,7 +99,7 @@ public class ArgBindingInterceptor implements ToolInterceptor {
         ObjectNode args = request.args();
 
         // 逐参按契约注入：常量 → 数组模板 → from 取值，命中即改写并记来源
-        JsonNode working = WorkingTree.of(ctx);
+        JsonNode working = WorkingTree.of(request);
         boolean changed = false;
         for (Map.Entry<String, ArgSpec> entry : spec.getArgs().entrySet()) {
             String param = Strings.trim(entry.getKey());
@@ -99,11 +108,10 @@ public class ArgBindingInterceptor implements ToolInterceptor {
                 continue;
             }
 
-            // 契约常量直接覆盖模型值
+            // 契约常量直接覆盖模型值；通配路径展开成已有元素的具体路径
             if (Objects.nonNull(binding.getConstant())) {
-                if (JSON.upsertNode(args, param, binding.getConstant(), true)) {
+                if (bindConstant(param, binding, args, request)) {
                     changed = true;
-                    request.argSource(param, new Source(SourceType.CONTRACT, "const", param));
                 }
 
                 continue;
@@ -139,6 +147,42 @@ public class ArgBindingInterceptor implements ToolInterceptor {
         }
 
         return Optional.empty();
+    }
+
+    /**
+     * 把契约常量写入入参并记来源。
+     *
+     * <p>路径含通配时，用 {@link JsonCodec#select} 按最后一个 {@code []} 展开已有数组元素，
+     * 再把常量写到每个具体路径；不在入参里建 {@code items[]} 这种键。</p>
+     *
+     * @param param   参数路径
+     * @param binding 参数契约
+     * @param args    当前入参
+     * @param request 调用请求（写来源）
+     * @return 是否改写了入参
+     */
+    private static boolean bindConstant(String param, ArgSpec binding, ObjectNode args, ToolInvokeRequest request) {
+        if (!Strings.contains(param, JsonCodec.WILDCARD)) {
+            if (JSON.upsertNode(args, param, binding.getConstant(), true)) {
+                request.argSource(param, new Source(SourceType.CONTRACT, "const", param));
+                return true;
+            }
+            return false;
+        }
+
+        int wild = param.lastIndexOf(JsonCodec.WILDCARD);
+        String prefix = param.substring(0, wild + JsonCodec.WILDCARD.length());
+        String suffix = param.substring(wild + JsonCodec.WILDCARD.length());
+        boolean changed = false;
+        // 先展开已有元素，再写叶子：叶子尚不存在时 select 整段路径会落空
+        for (JsonCodec.Match match : JSON.select(args, prefix)) {
+            String concrete = match.path() + suffix;
+            if (JSON.upsertNode(args, concrete, binding.getConstant(), true)) {
+                changed = true;
+                request.argSource(concrete, new Source(SourceType.CONTRACT, "const", concrete));
+            }
+        }
+        return changed;
     }
 
     /**

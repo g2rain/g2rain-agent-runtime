@@ -9,13 +9,13 @@ import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -32,7 +32,6 @@ import java.util.Objects;
  * @author alpha
  * @since 2026/8/21
  */
-@Order(8000)
 @Component
 public class ResponseContractInterceptor implements ToolInterceptor {
 
@@ -54,6 +53,16 @@ public class ResponseContractInterceptor implements ToolInterceptor {
      */
     public ResponseContractInterceptor(RuntimeProperties runtimeProperties) {
         this.runtimeProperties = runtimeProperties;
+    }
+
+    /**
+     * 本拦截器所在环节：响应契约，调用后嗅探业务成败。
+     *
+     * @return {@link ToolStage#RESPONSE_CONTRACT}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.RESPONSE_CONTRACT;
     }
 
     /**

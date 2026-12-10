@@ -13,6 +13,7 @@ import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -21,7 +22,6 @@ import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -36,16 +36,15 @@ import java.util.stream.IntStream;
 
 
 /**
- * 参数契约门：按契约注入来源、校验溯源；缺失或来源不可信时拒调，并在观测中给出下一步。
+ * 参数契约门：按契约校验溯源；缺失或来源不可信时拒调，并在观测中给出下一步。
  *
- * <p>可从 PLATFORM / NODE_OUTPUT / CONTRACT 注入；forbidSynthetic 时拒绝模型编造。
+ * <p>常量由参数绑定写入，本门只跳过校验。forbidSynthetic 时拒绝模型编造。
  * 缺失按 missing 配置 ASK_USER / CALL_TOOL / FAIL。</p>
  *
  * @author alpha
  * @since 2026/8/21
  */
 @Slf4j
-@Order(3000)
 @Component
 @RequiredArgsConstructor
 public class ParamContractInterceptor implements ToolInterceptor {
@@ -84,15 +83,20 @@ public class ParamContractInterceptor implements ToolInterceptor {
          * 须先调工具补齐的参数路径
          */
         @Nullable String callToolPath;
-
-        /**
-         * 入参是否被注入改写
-         */
-        boolean changed;
     }
 
     /**
-     * 套用参数契约：注入、校验或拒调。
+     * 本拦截器所在环节：参数契约，校验溯源，缺失或来源不可信时拒调。
+     *
+     * @return {@link ToolStage#PARAM_CONTRACT}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.PARAM_CONTRACT;
+    }
+
+    /**
+     * 套用参数契约：校验或拒调。
      *
      * @param request 本次工具调用请求
      * @return 空=放行；有值=拒调观察
@@ -119,7 +123,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
         // 在请求持有的参数树上原地改写，不再解析与回写字符串
         ObjectNode args = request.args();
 
-        JsonNode working = WorkingTree.of(ctx);
+        JsonNode working = WorkingTree.of(request);
         GateAccumulator acc = new GateAccumulator();
         log.debug("[ParamContract] begin tool={} contractKeys={}", request.toolName(), contracts.keySet());
 
@@ -133,10 +137,6 @@ public class ParamContractInterceptor implements ToolInterceptor {
                 request.toolName(), blocked.errorCode(), blocked.message()
             );
             return reject;
-        }
-
-        if (acc.changed) {
-            log.debug("[ParamContract] rewritten arguments tool={}", request.toolName());
         }
 
         if (Objects.nonNull(acc.failReason)) {
@@ -177,7 +177,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
     }
 
     /**
-     * 套用单条参数契约（常量注入 / 数组展开 / 逐路径校验）。
+     * 套用单条参数契约（常量跳过 / 数组展开 / 逐路径校验）。
      *
      * @param paramPath 参数路径（可含 []）
      * @param contract  契约
@@ -191,11 +191,8 @@ public class ParamContractInterceptor implements ToolInterceptor {
     private Optional<Observation> applyContract(String paramPath, ArgSpec contract, ObjectNode args, JsonNode working,
                                                 ToolInvokeRequest request, ToolExecutionContext ctx, GateAccumulator acc) {
 
-        if (Objects.nonNull(contract.getConstant()) && !Strings.contains(paramPath, JsonCodec.WILDCARD)) {
-            if (JSON.upsertNode(args, paramPath, contract.getConstant(), true)) {
-                acc.changed = true;
-            }
-
+        // 常量已由参数绑定写入，这里只跳过校验
+        if (Objects.nonNull(contract.getConstant())) {
             return Optional.empty();
         }
 
@@ -210,14 +207,14 @@ public class ParamContractInterceptor implements ToolInterceptor {
         if (paths.isEmpty()) {
             // 数组双方皆空：仅必填走缺参动作
             if (contract.isRequired()) {
-                return handleMissing(paramPath, contract, JsonCodec.leaf(paramPath), ctx, acc);
+                return handleMissing(paramPath, contract, JsonCodec.leaf(paramPath), acc);
             }
             return Optional.empty();
         }
 
         boolean arrayContract = Strings.contains(paramPath, JsonCodec.WILDCARD);
         String rowField = arrayContract ? JsonCodec.leaf(paramPath) : null;
-        JsonNode workingRows = arrayContract ? readWorkingCollection(contract, working, paramPath) : null;
+        JsonNode workingRows = arrayContract ? readWorkingCollection(contract, working) : null;
         Optional<Observation> pathReject = IntStream.range(0, paths.size())
             .mapToObj(i -> validatePath(paths.get(i), contract, args, working, workingRows, rowField, i, request, ctx, acc))
             .flatMap(Optional::stream)
@@ -255,7 +252,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
 
         // 入参与 Material 两侧数组取较大长度，逐下标展开 [] 通配
         int argSize = JSON.lookupNode(args, container) instanceof ArrayNode a ? a.size() : 0;
-        int workingSize = readWorkingCollection(contract, working, paramPath) instanceof ArrayNode w ? w.size() : 0;
+        int workingSize = readWorkingCollection(contract, working) instanceof ArrayNode w ? w.size() : 0;
         int len = Math.max(argSize, workingSize);
         // 入参与 Material 取较长一侧展开；select 只认单根，无法表达双侧取长
         return IntStream.range(0, len).mapToObj(i -> paramPath.replace(JsonCodec.WILDCARD, JsonCodec.index("", i))).toList();
@@ -277,7 +274,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
         }
 
         int argSize = JSON.lookupNode(args, container) instanceof ArrayNode a ? a.size() : 0;
-        int workingSize = readWorkingCollection(contract, working, wildcardPath) instanceof ArrayNode w ? w.size() : 0;
+        int workingSize = readWorkingCollection(contract, working) instanceof ArrayNode w ? w.size() : 0;
         // 两侧都有行时长度必须一致，否则拒调
         if (workingSize > 0 && argSize > 0 && workingSize != argSize) {
             return Optional.of(Observation.rejected(
@@ -331,7 +328,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
             if (!contract.isRequired()) {
                 return Optional.empty();
             }
-            return handleMissing(path, contract, askLeaf, ctx, acc);
+            return handleMissing(path, contract, askLeaf, acc);
         }
 
         SourceType trusted = sourceResolver.resolve(contract, path, resolved, working, request, ctx);
@@ -360,10 +357,9 @@ public class ParamContractInterceptor implements ToolInterceptor {
      *
      * @param contract  参数契约
      * @param working   当前节点取值树
-     * @param paramPath 参数路径
      * @return 数组节点；没有为 {@code null}
      */
-    private static @Nullable JsonNode readWorkingCollection(ArgSpec contract, JsonNode working, String paramPath) {
+    private static @Nullable JsonNode readWorkingCollection(ArgSpec contract, JsonNode working) {
         ValueRef valueRef = contract.getValueRef();
         if (Objects.isNull(valueRef) || valueRef.bag() == ValueRef.Bag.EVIDENCE) {
             return null;
@@ -385,12 +381,10 @@ public class ParamContractInterceptor implements ToolInterceptor {
      * @param path     参数路径
      * @param contract 参数契约
      * @param askLeaf  追问用叶子键
-     * @param ctx      执行上下文
      * @param acc      累计器
      * @return 即时拒调观察；多数情况只累计后为空
      */
-    private Optional<Observation> handleMissing(String path, ArgSpec contract, String askLeaf,
-                                                ToolExecutionContext ctx, GateAccumulator acc) {
+    private Optional<Observation> handleMissing(String path, ArgSpec contract, String askLeaf, GateAccumulator acc) {
 
         MissingActionType action = missingAction(contract);
         return switch (action) {

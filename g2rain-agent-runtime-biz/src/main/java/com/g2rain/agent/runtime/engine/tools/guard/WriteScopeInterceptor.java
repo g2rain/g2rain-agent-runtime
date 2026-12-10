@@ -2,17 +2,15 @@ package com.g2rain.agent.runtime.engine.tools.guard;
 
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.NodeNote;
-import com.g2rain.agent.runtime.spec.ToolSpec;
-import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.utils.Strings;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
@@ -29,9 +27,18 @@ import java.util.Optional;
  * @author alpha
  * @since 2026/11/5
  */
-@Order(0)
 @Component
 public class WriteScopeInterceptor implements ToolInterceptor {
+
+    /**
+     * 本拦截器所在环节：写范围，禁止抢先执行其他节点的写操作。
+     *
+     * @return {@link ToolStage#WRITE_SCOPE}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.WRITE_SCOPE;
+    }
 
     /**
      * 抢先执行其他节点的完成目标时短路为拒绝观测；其余放行。
@@ -45,8 +52,7 @@ public class WriteScopeInterceptor implements ToolInterceptor {
             return Optional.empty();
         }
 
-        ToolSpec contract = request.contract();
-        if (Objects.isNull(contract) || contract.sideEffectOrDefault() != SideEffect.WRITE) {
+        if (!request.writes()) {
             return Optional.empty();
         }
 

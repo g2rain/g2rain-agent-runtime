@@ -18,11 +18,11 @@ import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -39,7 +39,6 @@ import java.util.Optional;
  * @author alpha
  * @since 2026/10/4
  */
-@Order(6000)
 @Component
 public class WriteGateInterceptor implements ToolInterceptor {
 
@@ -70,6 +69,16 @@ public class WriteGateInterceptor implements ToolInterceptor {
     }
 
     /**
+     * 本拦截器所在环节：写闸，确认与预写登记。
+     *
+     * @return {@link ToolStage#WRITE_GATE}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.WRITE_GATE;
+    }
+
+    /**
      * 先查同一写操作的已有结果，没有再按需申请确认，确认通过后预写；Proceed 把 evidenceId 写入请求供 after 结算。
      *
      * @param request 当前调用
@@ -81,8 +90,9 @@ public class WriteGateInterceptor implements ToolInterceptor {
             return Optional.empty();
         }
 
+        // 只拦有契约且声明为写的调用
         ToolSpec contract = request.contract();
-        if (Objects.isNull(contract) || contract.sideEffectOrDefault() != SideEffect.WRITE) {
+        if (Objects.isNull(contract) || !contract.writes()) {
             return Optional.empty();
         }
 

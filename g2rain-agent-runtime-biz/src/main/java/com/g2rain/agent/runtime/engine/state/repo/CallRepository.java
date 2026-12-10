@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.engine.state.repo;
 
 import com.g2rain.agent.runtime.converter.ToolCallRecordConverter;
+import com.g2rain.agent.runtime.domain.state.task.EntitySeed;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
@@ -10,12 +11,15 @@ import com.g2rain.agent.runtime.dto.ToolCallRecordSelectDto;
 import com.g2rain.agent.runtime.service.ToolCallRecordService;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.vo.ToolCallRecordVo;
+import com.g2rain.common.json.JsonCodec;
+import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.type.TypeReference;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -46,6 +50,18 @@ public class CallRepository {
      * 错误码列宽上限。
      */
     private static final int ERROR_CODE_MAX = 64;
+
+    /**
+     * 实体候选与库列文本互转。
+     */
+    private static final JsonCodec JSON = JsonCodecFactory.instance();
+
+    /**
+     * 实体候选列表的反序列化类型。
+     */
+    private static final TypeReference<List<EntitySeed>> ENTITY_SEEDS = new TypeReference<>() {
+
+    };
 
     /**
      * 工具调用记录表服务。
@@ -278,7 +294,7 @@ public class CallRepository {
         dto.setEmptyResult(Boolean.TRUE.equals(head.empty()) ? (byte) 1 : (byte) 0);
         FailureKind kind = head.failureKind();
         dto.setFailureKind(kind.name());
-        dto.setEntities(head.entities());
+        dto.setEntities(entitiesText(head.entities()));
         dto.setPayloadId(head.payloadId());
         if (Objects.nonNull(durationMs)) {
             dto.setDurationMs(durationMs);
@@ -308,8 +324,32 @@ public class CallRepository {
         int round = Objects.isNull(vo.getRound()) ? 0 : vo.getRound();
         return EvidenceHead.fromRecord(vo.getCallId(), vo.getToolName(), sideEffect, status, flag(vo.getBusinessOk()),
             flag(vo.getEmptyResult()), kind, vo.getIdempotencyKey(), vo.getArgsHash(), vo.getResultSummary(),
-            vo.getErrorCode(), vo.getEntities(), vo.getPayloadId(), round,
+            vo.getErrorCode(), entitySeeds(vo.getEntities()), vo.getPayloadId(), round,
             Objects.toString(vo.getTraceId(), ""), vo.getErrorMessage());
+    }
+
+    /**
+     * 实体候选写成库列文本。
+     *
+     * @param entities 实体候选
+     * @return JSON 文本；没有候选时为 {@code null}
+     */
+    private static @Nullable String entitiesText(List<EntitySeed> entities) {
+        return entities.isEmpty() ? null : JSON.obj2str(entities);
+    }
+
+    /**
+     * 库列文本转实体候选。
+     *
+     * @param json 实体 JSON；可空
+     * @return 实体候选；空白或解析不到时为空列表
+     */
+    private static List<EntitySeed> entitySeeds(@Nullable String json) {
+        if (Strings.isBlank(json)) {
+            return List.of();
+        }
+
+        return Objects.requireNonNullElse(JSON.str2obj(json, ENTITY_SEEDS), List.of());
     }
 
     /**

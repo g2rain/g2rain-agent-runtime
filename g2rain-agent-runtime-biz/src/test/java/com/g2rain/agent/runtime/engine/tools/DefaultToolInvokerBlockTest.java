@@ -10,6 +10,7 @@ import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.dto.ToolBlockRecordDto;
 import com.g2rain.agent.runtime.engine.state.repo.BlockRepository;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
@@ -58,7 +59,7 @@ class DefaultToolInvokerBlockTest {
         ToolBlockRecordDto dto = captor.getValue();
         assertEquals(request.callId(), dto.getCallId());
         assertEquals("save", dto.getToolName());
-        assertEquals("RejectingInterceptor", dto.getBlockedBy());
+        assertEquals(ToolStage.ARG_POLICY.name(), dto.getBlockedBy());
         assertEquals(RuntimeErrorCode.ARG_REJECTED.code(), dto.getErrorCode());
         assertEquals("R1", dto.getReasonCode());
         assertEquals("缺参", dto.getMessage());
@@ -111,6 +112,16 @@ class DefaultToolInvokerBlockTest {
 
         private RejectingInterceptor(Observation observation) {
             this.observation = observation;
+        }
+
+        /**
+         * 测试拦截环节。
+         *
+         * @return 入参策略环节
+         */
+        @Override
+        public ToolStage stage() {
+            return ToolStage.ARG_POLICY;
         }
 
         @Override

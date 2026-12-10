@@ -11,12 +11,12 @@ import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -30,7 +30,6 @@ import java.util.Optional;
  * @author alpha
  * @since 2026/8/21
  */
-@Order(5000)
 @Component
 public class FingerprintInterceptor implements ToolInterceptor {
 
@@ -44,6 +43,16 @@ public class FingerprintInterceptor implements ToolInterceptor {
      */
     public FingerprintInterceptor(RuntimeProperties runtimeProperties) {
         this.runtimeProperties = runtimeProperties;
+    }
+
+    /**
+     * 本拦截器所在环节：指纹，同一工具同入参连续成功时预警或熔断。
+     *
+     * @return {@link ToolStage#FINGERPRINT}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.FINGERPRINT;
     }
 
     /**

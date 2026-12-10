@@ -11,7 +11,6 @@ import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.spec.ToolSpec;
-import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
 import com.g2rain.agent.runtime.domain.state.task.RejectedAction;
@@ -130,7 +129,7 @@ public class DefaultGraphTransitionReducer implements GraphTransitionReducer {
         ObjectNode masked = ArgsBrief.masked(pending.args(), spec);
         if (Objects.nonNull(spec)) {
             spec.getArgs().forEach((name, arg) -> {
-                if (Objects.nonNull(arg.getValueRef()) && arg.getValueRef().bag() == ValueRef.Bag.PLATFORM) {
+                if (arg.fromPlatform()) {
                     masked.remove(name);
                 }
             });

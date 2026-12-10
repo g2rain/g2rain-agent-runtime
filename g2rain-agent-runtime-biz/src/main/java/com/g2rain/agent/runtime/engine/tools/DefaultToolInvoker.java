@@ -20,6 +20,7 @@ import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.mcp.McpToolCallback;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
+import com.g2rain.agent.runtime.support.tool.BuiltinArg;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.CapabilityFailure;
@@ -40,7 +41,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.stereotype.Component;
-import org.springframework.util.ClassUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -80,16 +80,6 @@ public class DefaultToolInvoker implements ToolInvoker {
      * 轨迹中工具入参摘要的字符数上限。
      */
     private static final int ARGS_BRIEF_MAX_CHARS = 200;
-
-    /**
-     * {@code builtin_output_set} 的产出键参数名。
-     */
-    private static final String OUTPUT_KEY_ARG = "key";
-
-    /**
-     * {@code builtin_output_set} 的产出值参数名。
-     */
-    private static final String OUTPUT_VALUE_ARG = "value";
 
     /**
      * 响应信封中对模型无意义的字段。
@@ -224,7 +214,7 @@ public class DefaultToolInvoker implements ToolInvoker {
             return;
         }
 
-        String blockedBy = ClassUtils.getUserClass(interceptor).getSimpleName();
+        String blockedBy = interceptor.stage().name();
         ToolExecutionContext context = request.context();
         String skillKey = context.getSkillKey();
         if (Strings.isBlank(skillKey)) {
@@ -276,7 +266,7 @@ public class DefaultToolInvoker implements ToolInvoker {
             .kv("tool", request.toolName())
             .kv("outcome", obs.outcome())
             .kv("errorCode", obs.errorCode())
-            .kv("blockedBy", Objects.isNull(blocker) ? null : ClassUtils.getUserClass(blocker).getSimpleName())
+            .kv("blockedBy", Objects.isNull(blocker) ? null : blocker.stage().name())
             .kv("durationMs", (System.nanoTime() - startNanos) / 1_000_000L)
             .kv("args", argsBrief(request));
         if (obs.outcome() == Outcome.FAILED || obs.outcome() == Outcome.UNAVAILABLE) {
@@ -294,9 +284,10 @@ public class DefaultToolInvoker implements ToolInvoker {
      * @return 脱敏摘要
      */
     private static String argsBrief(ToolInvokeRequest request) {
-        if (sensitiveOutput(request)) {
+        String valueArg = builtinArg(request, BuiltinArg.Role.OUTPUT_VALUE);
+        if (sensitiveOutput(request) && Strings.isNotBlank(valueArg)) {
             ObjectNode masked = request.args().deepCopy();
-            masked.put(OUTPUT_VALUE_ARG, ArgsBrief.MASK);
+            masked.put(valueArg, ArgsBrief.MASK);
             return ArgsBrief.of(masked, request.contract(), ARGS_BRIEF_MAX_CHARS);
         }
 
@@ -315,12 +306,27 @@ public class DefaultToolInvoker implements ToolInvoker {
         }
 
         SkillContract contract = request.context().contract();
-        if (Objects.isNull(contract)) {
+        String keyArg = builtinArg(request, BuiltinArg.Role.OUTPUT_KEY);
+        if (Objects.isNull(contract) || Strings.isBlank(keyArg)) {
             return false;
         }
 
-        OutputSpec spec = contract.getOutputs().get(request.args().path(OUTPUT_KEY_ARG).asString().trim());
+        OutputSpec spec = contract.getOutputs().get(request.args().path(keyArg).asString().trim());
         return Objects.nonNull(spec) && spec.isSensitive();
+    }
+
+    /**
+     * 按角色取内置工具参数名。
+     *
+     * @param request 工具调用请求
+     * @param role    参数角色
+     * @return 参数名；回调不是内置工具或没有该角色时为 {@code null}
+     */
+    private static @Nullable String builtinArg(ToolInvokeRequest request, BuiltinArg.Role role) {
+        if (request.toolCallback() instanceof BuiltinToolCallback builtin) {
+            return builtin.arg(role);
+        }
+        return null;
     }
 
     /**

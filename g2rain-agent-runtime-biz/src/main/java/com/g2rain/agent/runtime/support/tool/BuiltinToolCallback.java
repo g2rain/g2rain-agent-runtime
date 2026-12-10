@@ -10,6 +10,10 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.metadata.ToolMetadata;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -23,11 +27,26 @@ import java.util.Objects;
  * @param category 工具类别；来自 {@link BuiltinToolKind}，未标注时为空
  * @param action   工具动作；来自 {@link BuiltinToolKind}，未标注时为空
  * @param step     步骤标题文案；来自 {@link BuiltinToolKind#step()}，未标注时为缺省「调用工具」
+ * @param argNames 参数角色到参数名；没有标注时为空表
  * @author alpha
  * @since 2026/8/29
  */
 public record BuiltinToolCallback(ToolCallback delegate, @Nullable BuiltinToolCategory category,
-                                  @Nullable BuiltinToolAction action, RuntimeMessage step) implements ToolCallback {
+                                  @Nullable BuiltinToolAction action, RuntimeMessage step,
+                                  Map<BuiltinArg.Role, String> argNames) implements ToolCallback {
+
+    /**
+     * 不解析参数角色的构造：角色表为空。
+     *
+     * @param delegate 原始工具回调
+     * @param category 工具类别；可空
+     * @param action   工具动作；可空
+     * @param step     步骤标题
+     */
+    public BuiltinToolCallback(ToolCallback delegate, @Nullable BuiltinToolCategory category,
+                               @Nullable BuiltinToolAction action, RuntimeMessage step) {
+        this(delegate, category, action, step, Map.of());
+    }
 
     /**
      * 由 {@link BuiltinToolKind} 展开类别、动作与步骤标题的便捷构造。
@@ -38,12 +57,58 @@ public record BuiltinToolCallback(ToolCallback delegate, @Nullable BuiltinToolCa
      * @param kind     方法上的种类注解；可空
      */
     public BuiltinToolCallback(ToolCallback delegate, @Nullable BuiltinToolKind kind) {
+        this(delegate, kind, null);
+    }
+
+    /**
+     * 由种类注解与方法参数上的 {@link BuiltinArg} 展开元数据。
+     *
+     * @param delegate 原始工具回调
+     * @param kind     方法上的种类注解；可空
+     * @param method   声明 {@link BuiltinArg} 的方法；可空
+     */
+    public BuiltinToolCallback(ToolCallback delegate, @Nullable BuiltinToolKind kind, @Nullable Method method) {
         this(
             delegate,
             Objects.isNull(kind) ? null : kind.category(),
             Objects.isNull(kind) ? null : kind.action(),
-            Objects.isNull(kind) ? RuntimeMessage.STEP_TOOL_DEFAULT : kind.step()
+            Objects.isNull(kind) ? RuntimeMessage.STEP_TOOL_DEFAULT : kind.step(),
+            argNames(method)
         );
+    }
+
+    /**
+     * 从方法参数上的 {@link BuiltinArg} 收集角色到参数名。
+     *
+     * @param method 工具方法；可空
+     * @return 角色到参数名；没有标注时为空表
+     */
+    private static Map<BuiltinArg.Role, String> argNames(@Nullable Method method) {
+        if (Objects.isNull(method)) {
+            return Map.of();
+        }
+
+        Map<BuiltinArg.Role, String> names = new EnumMap<>(BuiltinArg.Role.class);
+        for (Parameter parameter : method.getParameters()) {
+            BuiltinArg mark = parameter.getAnnotation(BuiltinArg.class);
+            if (Objects.isNull(mark)) {
+                continue;
+            }
+
+            // 参数名即工具入参键（编译保留 -parameters）
+            names.put(mark.role(), parameter.getName());
+        }
+        return Map.copyOf(names);
+    }
+
+    /**
+     * 按角色取内置工具参数名。
+     *
+     * @param role 参数角色
+     * @return 参数名；该方法没有该角色时为 {@code null}
+     */
+    public @Nullable String arg(BuiltinArg.Role role) {
+        return argNames.get(role);
     }
 
     /**

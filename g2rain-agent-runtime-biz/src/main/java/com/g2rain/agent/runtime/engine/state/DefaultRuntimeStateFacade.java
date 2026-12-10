@@ -316,7 +316,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
         String taskId = node.turn().task().map(TaskMetadata::getTaskId).orElse(null);
         JsonNode body = Strings.isBlank(taskId) ? NullNode.getInstance() : payload(node.turn(), taskId, evidenceId);
         evidenceFlow.record(node, call, new ToolResult(EvidenceStatus.SUCCESS, body, null, null, Map.of(),
-            FailureKind.NONE, null, ModelHint.WRITE_REUSED.text(), null, 0L));
+            FailureKind.NONE, null, ModelHint.WRITE_REUSED.text(), List.of(), 0L));
         return result;
     }
 

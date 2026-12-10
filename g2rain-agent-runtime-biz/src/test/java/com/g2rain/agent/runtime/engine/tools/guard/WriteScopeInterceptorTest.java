@@ -69,6 +69,7 @@ class WriteScopeInterceptorTest {
         ToolInvokeRequest request = mock(ToolInvokeRequest.class);
         when(request.toolCallback()).thenReturn(mock(ToolCallback.class));
         when(request.contract()).thenReturn(spec);
+        when(request.writes()).thenReturn(spec.writes());
         when(request.context()).thenReturn(context);
         when(request.toolName()).thenReturn(toolName);
         return request;

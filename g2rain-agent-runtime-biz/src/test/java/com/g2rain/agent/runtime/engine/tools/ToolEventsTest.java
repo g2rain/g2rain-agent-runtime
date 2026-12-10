@@ -15,6 +15,7 @@ import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.spi.ToolKind;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
+import com.g2rain.agent.runtime.support.tool.BuiltinArg;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
@@ -31,6 +32,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -84,7 +86,7 @@ class ToolEventsTest {
     void delegateTitleIncludesSkill() {
         ToolCallback delegate = callback("builtin_node_delegate");
         BuiltinToolCallback builtin = new BuiltinToolCallback(delegate, BuiltinToolCategory.CONTROL,
-            BuiltinToolAction.DELEGATE, RuntimeMessage.STEP_DELEGATE);
+            BuiltinToolAction.DELEGATE, RuntimeMessage.STEP_DELEGATE, Map.of(BuiltinArg.Role.SUBJECT, "skillKey"));
         ToolExecutionContext context = mock(ToolExecutionContext.class);
         NodeScope scope = mock(NodeScope.class);
         when(context.getNodeId()).thenReturn("n1");

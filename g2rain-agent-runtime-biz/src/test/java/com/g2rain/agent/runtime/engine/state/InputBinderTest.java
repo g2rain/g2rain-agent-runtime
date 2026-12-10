@@ -39,7 +39,7 @@ class InputBinderTest {
         when(turn.sessionShared()).thenReturn(Map.of("a", session));
         when(turn.shared()).thenReturn(Map.of("a", shared));
         when(turn.prior()).thenReturn(Optional.of(new Prior(List.of(),
-            Map.of("article:1", new EntityEntry("文章A", JsonNodeFactory.instance.objectNode(), null, null, 1L, 1)))));
+            Map.of("article:1", new EntityEntry("article", "1", "文章A", JsonNodeFactory.instance.objectNode(), null, null, 1L, 1)))));
 
         SkillContract contract = new SkillContract();
         contract.setInputs(Map.of(
@@ -73,8 +73,8 @@ class InputBinderTest {
     void prior_sameType_picksMaxSeenAt() {
         LinkedHashMap<String, EntityEntry> entities = new LinkedHashMap<>();
         // 较新的先插入、较旧的后插入，与时间先后相反
-        entities.put("article:2", new EntityEntry("新文章", JsonNodeFactory.instance.objectNode(), null, null, 200L, 1));
-        entities.put("article:1", new EntityEntry("旧文章", JsonNodeFactory.instance.objectNode(), null, null, 100L, 1));
+        entities.put("article:2", new EntityEntry("article", "2", "新文章", JsonNodeFactory.instance.objectNode(), null, null, 200L, 1));
+        entities.put("article:1", new EntityEntry("article", "1", "旧文章", JsonNodeFactory.instance.objectNode(), null, null, 100L, 1));
 
         TurnScope turn = mock(TurnScope.class);
         when(turn.prior()).thenReturn(Optional.of(new Prior(List.of(), entities)));

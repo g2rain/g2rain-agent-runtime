@@ -145,7 +145,7 @@ final class InputBinder {
         String type = dot < 0 ? path : path.substring(0, dot);
         String attr = dot < 0 ? DISPLAY_NAME : path.substring(dot + 1);
         return turn.prior().flatMap(prior -> prior.latest(type)
-                .map(entry -> toSourced(type, entry.getKey(), entry.getValue(), attr)))
+                .map(entry -> toSourced(type, entry.getValue(), attr)))
             .orElse(null);
     }
 
@@ -153,15 +153,14 @@ final class InputBinder {
      * 把任务前情实体转成带源值。
      *
      * @param type  实体类型
-     * @param key   实体索引键，如 {@code type:id}
      * @param entry 任务前情实体
      * @param attr  属性名：{@code id}、{@code displayName} 或实体属性
      * @return 带源值；属性不存在时为 {@code null}
      */
-    private static @Nullable Sourced<?> toSourced(String type, String key, EntityEntry entry, String attr) {
+    private static @Nullable Sourced<?> toSourced(String type, EntityEntry entry, String attr) {
         Object value;
         if (ID.equals(attr)) {
-            value = key.substring(key.indexOf(':') + 1);
+            value = entry.id();
         } else if (DISPLAY_NAME.equals(attr)) {
             value = entry.displayName();
         } else {

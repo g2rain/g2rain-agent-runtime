@@ -1,18 +1,19 @@
 package com.g2rain.agent.runtime.engine.state;
 
+import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.react.ChatRole;
 import com.g2rain.agent.runtime.domain.react.ChatTurn;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
-import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
-import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
-import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
+import com.g2rain.agent.runtime.support.tool.BuiltinArg;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
+import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
@@ -39,16 +40,6 @@ final class NodeHistory {
      * 证据报文与追问参数的 JSON 编解码。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
-
-    /**
-     * 追问工具的问题参数名。
-     */
-    private static final String ASK_QUESTION = "question";
-
-    /**
-     * 追问工具的待补参数名。
-     */
-    private static final String ASK_FIELDS = "expectedFields";
 
     /**
      * 静态构建工具，禁止实例化。
@@ -131,7 +122,7 @@ final class NodeHistory {
         for (RoundSlice slice : rounds.values()) {
             if (Objects.nonNull(ask)) {
                 ChatTurn.ToolCallPart asked = ask;
-                slice.replies.replaceAll(reply -> answered(asked, reply));
+                slice.replies.replaceAll(reply -> answered(tools, asked, reply));
             }
             ask = slice.ask(tools);
         }
@@ -146,20 +137,23 @@ final class NodeHistory {
     /**
      * 把对追问的回复写成"回答了哪个问题、对应哪些参数"。
      *
+     * @param tools 本节点可见工具，用于按角色取追问参数名
      * @param ask   追问调用
      * @param reply 用户回复原文
      * @return 带上下文的回复
      */
-    private static String answered(ChatTurn.ToolCallPart ask, String reply) {
+    private static String answered(List<ToolCallback> tools, ChatTurn.ToolCallPart ask, String reply) {
         if (Strings.isBlank(reply)) {
             return reply;
         }
 
         JsonNode args = RuntimeUtils.argsNode(ask.arguments());
-        JsonNode questionNode = args.get(ASK_QUESTION);
+        String questionName = argName(tools, ask.name(), BuiltinArg.Role.QUESTION);
+        String fieldsName = argName(tools, ask.name(), BuiltinArg.Role.FIELDS);
+        JsonNode questionNode = Strings.isBlank(questionName) ? null : args.get(questionName);
         String question = JSON.hasValue(questionNode) ? questionNode.asString() : "";
         List<String> fields = new ArrayList<>();
-        JsonNode fieldsNode = args.get(ASK_FIELDS);
+        JsonNode fieldsNode = Strings.isBlank(fieldsName) ? null : args.get(fieldsName);
         if (Objects.nonNull(fieldsNode) && fieldsNode.isArray()) {
             fieldsNode.forEach(field -> {
                 if (JSON.hasValue(field)) {
@@ -172,6 +166,22 @@ final class NodeHistory {
             return ModelHint.USER_ANSWERED_PLAIN.text("question", question, "answer", reply);
         }
         return ModelHint.USER_ANSWERED.text("question", question, "fields", String.join(", ", fields), "answer", reply);
+    }
+
+    /**
+     * 按角色取某次内置调用的参数名。
+     *
+     * @param tools    本节点可见工具
+     * @param toolName 工具名
+     * @param role     参数角色
+     * @return 参数名；找不到该角色时为 {@code null}
+     */
+    private static @Nullable String argName(List<ToolCallback> tools, String toolName, BuiltinArg.Role role) {
+        ToolCallback found = ToolCallbacks.find(tools, toolName);
+        if (found instanceof BuiltinToolCallback builtin) {
+            return builtin.arg(role);
+        }
+        return null;
     }
 
     /**

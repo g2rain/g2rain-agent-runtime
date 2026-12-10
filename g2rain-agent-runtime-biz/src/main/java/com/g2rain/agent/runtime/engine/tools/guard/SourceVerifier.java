@@ -6,6 +6,7 @@ import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
+import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
@@ -77,12 +78,13 @@ public class SourceVerifier {
      * <p>按完整路径精确比对。USER 查交互历史；SESSION 查会话记忆；PRIOR_TASK 查任务前情；
      * EVIDENCE 查证据报文；CONTRACT 直接通过；MODEL 一律不通过。</p>
      *
-     * @param source 声明来源
-     * @param value  待核验值；可空
-     * @param ctx    当前工具执行上下文
+     * @param source  声明来源
+     * @param value   待核验值；可空
+     * @param ctx     当前工具执行上下文
+     * @param working 调用方传入的工作树
      * @return 来源能支撑该值为 {@code true}
      */
-    public boolean verify(Source source, @Nullable Object value, ToolExecutionContext ctx) {
+    public boolean verify(Source source, @Nullable Object value, ToolExecutionContext ctx, JsonNode working) {
         // value 可空时 obj2node 为 null，用 JSON null 占位，后续 hasValue/nodesEqual 仍按无值处理
         JsonNode node = Objects.requireNonNullElse(JSON.obj2node(value), JsonNodeFactory.instance.nullNode());
         return switch (source.type()) {
@@ -93,7 +95,6 @@ public class SourceVerifier {
             case SHARED -> matchesBagged(ctx.getFrame().turn().shared(), source, node);
             case SESSION -> matchesBagged(ctx.getFrame().turn().sessionShared(), source, node);
             case PRIOR_TASK -> {
-                JsonNode working = WorkingTree.of(ctx);
                 String key = Strings.defaultIfBlank(source.path(), source.ref());
                 JsonNode actual = WorkingTree.lookup(working, new ValueRef(ValueRef.Bag.PRIOR, key));
                 yield JSON.hasValue(actual) && JSON.nodesEqual(actual, node);
@@ -109,10 +110,11 @@ public class SourceVerifier {
      *
      * @param sourced 带源值
      * @param ctx     当前工具执行上下文
+     * @param working 调用方传入的工作树
      * @return 来源能支撑其值为 {@code true}
      */
-    public boolean verify(Sourced<?> sourced, ToolExecutionContext ctx) {
-        return verify(sourced.source(), sourced.value(), ctx);
+    public boolean verify(Sourced<?> sourced, ToolExecutionContext ctx, JsonNode working) {
+        return verify(sourced.source(), sourced.value(), ctx, working);
     }
 
     /**
@@ -186,9 +188,8 @@ public class SourceVerifier {
         String text = argVal.asString().trim();
         return ctx.getFrame().turn().prior()
             .map(prior -> Strings.isNotBlank(entity)
-                ? prior.entities().containsKey(entity.trim() + ":" + text)
-                : prior.entities().keySet().stream()
-                    .anyMatch(key -> key.indexOf(':') > 0 && text.equals(key.substring(key.indexOf(':') + 1))))
+                ? prior.entities().containsKey(EntityEntry.key(entity.trim(), text))
+                : prior.entities().values().stream().anyMatch(entry -> text.equals(entry.id())))
             .orElse(false);
     }
 

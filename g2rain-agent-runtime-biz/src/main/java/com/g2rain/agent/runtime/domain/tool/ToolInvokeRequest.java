@@ -12,6 +12,7 @@ import com.g2rain.common.utils.Strings;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * 一次待执行工具调用的可变入参包。
@@ -103,6 +105,11 @@ public final class ToolInvokeRequest {
      * 附加检查放行时给出的警告。
      */
     private final List<Notice> notices = new ArrayList<>();
+
+    /**
+     * 本次调用缓存的工作树；拦截期间节点状态不变，只构建一次。
+     */
+    private @Nullable JsonNode workingTree;
 
     /**
      * 组装调用请求并绑定工具回调。
@@ -297,6 +304,31 @@ public final class ToolInvokeRequest {
      */
     public @Nullable ToolSpec contract() {
         return this.contract;
+    }
+
+    /**
+     * 当前调用是否为写操作。
+     *
+     * @return 契约为空时为 {@code false}，否则取契约的写判定
+     */
+    public boolean writes() {
+        return Objects.nonNull(contract) && contract.writes();
+    }
+
+    /**
+     * 取本次调用的工作树；尚未构建时用 builder 构建并缓存。
+     *
+     * @param builder 工作树构建器，仅缓存为空时调用
+     * @return 缓存的工作树
+     */
+    public JsonNode working(Supplier<JsonNode> builder) {
+        if (Objects.nonNull(workingTree)) {
+            return workingTree;
+        }
+
+        // 拦截期间节点状态不变，同一请求复用同一棵树
+        this.workingTree = builder.get();
+        return this.workingTree;
     }
 
     /**

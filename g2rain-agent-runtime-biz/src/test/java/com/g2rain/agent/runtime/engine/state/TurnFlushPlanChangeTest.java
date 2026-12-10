@@ -113,7 +113,7 @@ class TurnFlushPlanChangeTest {
     @Test
     void l3_removeEntity_hdelsField() {
         DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
-        turn.entityIndex().put("order:1", new EntityEntry("A", JsonNodeFactory.instance.objectNode(), TASK, null, 1L, 1));
+        turn.entityIndex().put("order:1", new EntityEntry("order", "1", "A", JsonNodeFactory.instance.objectNode(), TASK, null, 1L, 1));
         seedAsHot(turn);
         turn.entityIndex().remove("order:1");
 

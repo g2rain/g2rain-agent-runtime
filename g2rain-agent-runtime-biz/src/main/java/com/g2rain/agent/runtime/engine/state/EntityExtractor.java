@@ -25,7 +25,6 @@ import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -62,13 +61,6 @@ public class EntityExtractor {
      * 实体索引条数上限。
      */
     private final RuntimeProperties runtimeProperties;
-
-    /**
-     * 实体候选列表的反序列化类型。
-     */
-    private static final TypeReference<List<EntitySeed>> SEEDS = new TypeReference<>() {
-
-    };
 
     /**
      * 仅记产出的实体使用的空属性对象。
@@ -143,7 +135,7 @@ public class EntityExtractor {
         scope.nodes().values().forEach(node -> {
             node.evidence().stream()
                 .filter(head -> head.status() == EvidenceStatus.SUCCESS && Objects.equals(traceId, head.traceId()))
-                .forEach(head -> mergeSeeds(scope, parse(head.entities()), head.evidenceId(), taskId, false));
+                .forEach(head -> mergeSeeds(scope, head.entities(), head.evidenceId(), taskId, false));
             List<EntitySeed> outputs = node.note(NodeNote.ENTITY_OUTPUTS);
             if (Objects.nonNull(outputs) && done(scope, node.nodeId())) {
                 mergeSeeds(scope, outputs, null, taskId, true);
@@ -157,8 +149,8 @@ public class EntityExtractor {
             EntityEntry current = entry.getValue();
             if (Objects.isNull(current.taskId())) {
                 scope.entityIndex().put(entry.getKey(), new EntityEntry(
-                    current.displayName(), current.attrs(), taskId, current.evidenceId(),
-                    current.seenAt(), current.mentions()
+                    current.type(), current.id(), current.displayName(), current.attrs(), taskId,
+                    current.evidenceId(), current.seenAt(), current.mentions()
                 ));
             }
         }
@@ -224,20 +216,6 @@ public class EntityExtractor {
     }
 
     /**
-     * 解析证据上的实体种子 JSON。
-     *
-     * @param json 种子数组文本；可空
-     * @return 种子列表；空白或 {@code null} 文本为空列表
-     */
-    private static List<EntitySeed> parse(@Nullable String json) {
-        if (Strings.isBlank(json) || "null".equals(json)) {
-            return List.of();
-        }
-
-        return Objects.requireNonNullElse(JSON.str2obj(json, SEEDS), List.of());
-    }
-
-    /**
      * 把种子合并进本轮实体索引；属性中的平台字段不入索引。
      *
      * @param turn       本轮视图
@@ -253,11 +231,12 @@ public class EntityExtractor {
             if (Strings.isBlank(seed.type()) || Strings.isBlank(seed.id())) {
                 continue;
             }
-            String key = seed.type() + ":" + seed.id();
+            String key = EntityEntry.key(seed.type(), seed.id());
             JsonNode attrs = withoutPlatform(seed.attrs());
             EntityEntry current = turn.entityIndex().get(key);
             if (Objects.isNull(current)) {
-                turn.entityIndex().put(key, new EntityEntry(Strings.defaultIfBlank(seed.displayName(), seed.id()),
+                turn.entityIndex().put(key, new EntityEntry(seed.type(), seed.id(),
+                    Strings.defaultIfBlank(seed.displayName(), seed.id()),
                     outputOnly ? EMPTY_ATTRS : attrs, taskId, evidenceId, now, 1));
                 continue;
             }
@@ -269,8 +248,8 @@ public class EntityExtractor {
                 nextAttrs = attrs;
                 nextEvidence = evidenceId;
             }
-            turn.entityIndex().put(key, new EntityEntry(nextName, nextAttrs, taskId, nextEvidence, now,
-                current.mentions() + 1));
+            turn.entityIndex().put(key, new EntityEntry(seed.type(), seed.id(), nextName, nextAttrs, taskId,
+                nextEvidence, now, current.mentions() + 1));
         }
     }
 

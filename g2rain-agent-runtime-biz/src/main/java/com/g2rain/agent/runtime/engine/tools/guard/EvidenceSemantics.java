@@ -5,7 +5,6 @@ import com.g2rain.agent.runtime.domain.state.task.EntitySeed;
 import com.g2rain.agent.runtime.engine.state.EntitySeeds;
 import com.g2rain.agent.runtime.spec.EntitySpec;
 import com.g2rain.agent.runtime.spec.ExtractSpec;
-import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -148,7 +147,7 @@ public final class EvidenceSemantics {
     }
 
     /**
-     * SUCCESS 且 extracts 声明了 entity 时，序列化候选列表写入证据实体字段。
+     * SUCCESS 且 extracts 声明了 entity 时，抽出实体候选。
      *
      * <p>写工具以入参为底、返回为准合并后再抽；返回标量时按 entity.scalar 命名成字段。</p>
      *
@@ -156,14 +155,14 @@ public final class EvidenceSemantics {
      * @param payload  工具报文体；可空
      * @param args     本次调用入参；可空
      * @param success  是否调用成功
-     * @return 实体候选 JSON；无可抽实体为 {@code null}
+     * @return 实体候选；没有为空列表
      */
-    public static @Nullable String entitiesJson(@Nullable ToolSpec contract, @Nullable JsonNode payload, @Nullable JsonNode args, boolean success) {
+    public static List<EntitySeed> entitySeeds(@Nullable ToolSpec contract, @Nullable JsonNode payload, @Nullable JsonNode args, boolean success) {
         if (!success || Objects.isNull(contract) || Collections.isEmpty(contract.getExtracts()) || Objects.isNull(payload)) {
-            return null;
+            return List.of();
         }
 
-        ObjectNode base = contract.sideEffectOrDefault() == SideEffect.WRITE && args instanceof ObjectNode obj
+        ObjectNode base = contract.writes() && args instanceof ObjectNode obj
             ? withoutSensitive(obj, contract) : JsonNodeFactory.instance.objectNode();
         List<EntitySeed> seeds = new ArrayList<>();
         for (ExtractSpec extract : contract.getExtracts()) {
@@ -190,11 +189,7 @@ public final class EvidenceSemantics {
             }
         }
 
-        if (seeds.isEmpty()) {
-            return null;
-        }
-
-        return JSON.obj2str(seeds);
+        return seeds;
     }
 
     /**

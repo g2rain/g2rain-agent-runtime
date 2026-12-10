@@ -259,10 +259,17 @@ public final class StateCodec {
     public static Map<String, EntityEntry> entities(Map<String, String> hash) {
         Map<String, EntityEntry> entities = new LinkedHashMap<>();
         hash.forEach((field, raw) -> {
-            EntityEntry entry = JSON.str2obj(raw, ENTITY);
-            if (Objects.nonNull(entry)) {
-                entities.put(field, entry);
+            EntityEntry parsed = JSON.str2obj(raw, ENTITY);
+            if (Objects.isNull(parsed)) {
+                return;
             }
+
+            // 字段名 type:id 只在读 Hash 时解析一次，写入实体分量
+            int sep = field.indexOf(EntityEntry.KEY_SEPARATOR);
+            String type = sep > 0 ? field.substring(0, sep) : field;
+            String id = sep > 0 && sep < field.length() - 1 ? field.substring(sep + 1) : "";
+            entities.put(field, new EntityEntry(type, id, parsed.displayName(), parsed.attrs(),
+                parsed.taskId(), parsed.evidenceId(), parsed.seenAt(), parsed.mentions()));
         });
         return entities;
     }

@@ -1,6 +1,5 @@
 package com.g2rain.agent.runtime.domain.hydrate;
 
-import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -104,7 +103,7 @@ public class SkillContract {
      */
     public List<String> writeTools() {
         return tools.entrySet().stream()
-            .filter(entry -> entry.getValue().sideEffectOrDefault() == SideEffect.WRITE)
+            .filter(entry -> entry.getValue().writes())
             .map(Map.Entry::getKey)
             .sorted()
             .toList();
@@ -118,6 +117,6 @@ public class SkillContract {
      */
     public boolean writes(@Nullable String toolName) {
         ToolSpec spec = tool(toolName);
-        return Objects.nonNull(spec) && spec.sideEffectOrDefault() == SideEffect.WRITE;
+        return Objects.nonNull(spec) && spec.writes();
     }
 }

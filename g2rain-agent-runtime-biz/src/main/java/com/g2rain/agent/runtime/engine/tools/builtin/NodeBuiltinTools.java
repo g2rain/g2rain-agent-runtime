@@ -17,6 +17,7 @@ import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
+import com.g2rain.agent.runtime.engine.tools.guard.WorkingTree;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.PlatformCatalog;
@@ -25,6 +26,7 @@ import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import com.g2rain.agent.runtime.support.tool.BuiltinArg;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolKind;
@@ -122,8 +124,8 @@ public class NodeBuiltinTools implements BuiltinTools {
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.NODE, action = BuiltinToolAction.OUTPUT, step = RuntimeMessage.STEP_OUTPUT)
-    public KeyResult outputSet(@ToolParam(description = "output 键") String key,
-                               @ToolParam(description = "值") JsonNode value,
+    public KeyResult outputSet(@BuiltinArg(role = BuiltinArg.Role.OUTPUT_KEY) @ToolParam(description = "output 键") String key,
+                               @BuiltinArg(role = BuiltinArg.Role.OUTPUT_VALUE) @ToolParam(description = "值") JsonNode value,
                                @ToolParam(description = "来源类型") String sourceType,
                                @ToolParam(description = "来源对象 id") String sourceRef,
                                @ToolParam(required = false, description = "来源路径") @Nullable String sourcePath,
@@ -164,7 +166,7 @@ public class NodeBuiltinTools implements BuiltinTools {
                 "outputs." + trimmedKey + " 缺少值");
         }
         outputContractValidator.requireAcceptedSource(contract, trimmedKey, source, plain);
-        if (!sourceVerifier.verify(source, plain, ctx)) {
+        if (!sourceVerifier.verify(source, plain, ctx, WorkingTree.of(ctx))) {
             throw new ToolRejectedException(RuntimeErrorCode.SOURCE_REJECT,
                 outputContractValidator.withOptional(contract, trimmedKey, ModelHint.NEXT_OUTPUT_VALUE.text()),
                 "outputs." + trimmedKey + " 的值与来源 " + type + " [" + source.ref() + "] " + sp + " 处的内容不一致");

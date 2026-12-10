@@ -27,7 +27,6 @@ import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -54,13 +53,6 @@ public class EvidenceReader {
      * JSON 编解码。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
-
-    /**
-     * 证据头上实体候选列表的反序列化类型。
-     */
-    private static final TypeReference<List<EntitySeed>> ENTITY_SEEDS = new TypeReference<>() {
-
-    };
 
     /**
      * 能力工具证据的报文路径：整份报文作为一项，路径为根。
@@ -168,12 +160,11 @@ public class EvidenceReader {
 
         String id = argVal.asString().trim();
         for (OwnedEvidence owned : successfulEvidenceNewestFirst(ctx)) {
-            String entities = owned.head().entities();
-            if (Strings.isBlank(entities)) {
+            List<EntitySeed> seeds = owned.head().entities();
+            if (seeds.isEmpty()) {
                 continue;
             }
 
-            List<EntitySeed> seeds = Objects.requireNonNullElse(JSON.str2obj(entities, ENTITY_SEEDS), List.of());
             if (seeds.stream().anyMatch(seed -> type.equals(seed.type()) && id.equals(seed.id()))) {
                 return true;
             }

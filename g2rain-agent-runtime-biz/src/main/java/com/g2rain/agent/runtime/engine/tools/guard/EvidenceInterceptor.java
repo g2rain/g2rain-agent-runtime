@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.engine.tools.guard;
 
 
+import com.g2rain.agent.runtime.domain.state.task.EntitySeed;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.spec.SideEffect;
@@ -13,13 +14,14 @@ import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolErrors;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
 import com.g2rain.common.utils.Strings;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -32,7 +34,6 @@ import java.util.Objects;
  * @author alpha
  * @since 2026/8/21
  */
-@Order(7000)
 @Component
 public class EvidenceInterceptor implements ToolInterceptor {
 
@@ -48,6 +49,16 @@ public class EvidenceInterceptor implements ToolInterceptor {
      */
     public EvidenceInterceptor(RuntimeStateFacade stateFacade) {
         this.stateFacade = stateFacade;
+    }
+
+    /**
+     * 本拦截器所在环节：证据，真实调用后把观测结算或登记为证据。
+     *
+     * @return {@link ToolStage#EVIDENCE}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.EVIDENCE;
     }
 
     /**
@@ -89,7 +100,7 @@ public class EvidenceInterceptor implements ToolInterceptor {
      * @return 证据结算用的工具结果
      */
     private static ToolResult toolResultOf(ToolInvokeRequest request, Observation observation) {
-        SideEffect sideEffect = sideEffectOf(request);
+        SideEffect sideEffect = request.writes() ? SideEffect.WRITE : SideEffect.NONE;
         EvidenceStatus status = ToolErrors.statusOf(observation, sideEffect);
         FailureKind kind;
         Boolean businessOk;
@@ -107,13 +118,13 @@ public class EvidenceInterceptor implements ToolInterceptor {
 
         Map<String, Integer> counts = Map.of();
         Boolean empty = null;
-        String entities = null;
+        List<EntitySeed> entities = List.of();
         // 业务未失败时才统计抽取条数、判空并提取实体
         if (!Objects.equals(Boolean.FALSE, businessOk)) {
             boolean callLayerOk = status == EvidenceStatus.SUCCESS;
             counts = EvidenceSemantics.extractCounts(request.contract(), observation.data());
             empty = EvidenceSemantics.empty(request.contract(), observation.data(), callLayerOk);
-            entities = EvidenceSemantics.entitiesJson(
+            entities = EvidenceSemantics.entitySeeds(
                 request.contract(), observation.data(), request.args(), callLayerOk
             );
         }
@@ -123,23 +134,5 @@ public class EvidenceInterceptor implements ToolInterceptor {
             status, observation.data(), businessOk, empty, counts, kind,
             Objects.isNull(errorCode) ? null : errorCode.code(), observation.message(), entities, request.durationMs()
         );
-    }
-
-    /**
-     * 判定本次调用副作用：有预写证据 id 视为写，否则看契约。
-     *
-     * @param request 当前工具请求
-     * @return 副作用等级；无契约为 {@link SideEffect#NONE}
-     */
-    private static SideEffect sideEffectOf(ToolInvokeRequest request) {
-        if (Strings.isNotBlank(request.evidenceId())) {
-            return SideEffect.WRITE;
-        }
-
-        if (Objects.nonNull(request.contract())) {
-            return request.contract().sideEffectOrDefault();
-        }
-
-        return SideEffect.NONE;
     }
 }

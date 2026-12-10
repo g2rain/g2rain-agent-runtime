@@ -54,14 +54,14 @@ public class SourceResolver {
         Source bound = request.argSources().get(path);
         boolean declared = Objects.nonNull(contract.getValueRef()) || Objects.nonNull(contract.getConstant());
         if (declared) {
-            if (Objects.nonNull(bound) && sourceVerifier.verify(bound, argVal, ctx)) {
+            if (Objects.nonNull(bound) && sourceVerifier.verify(bound, argVal, ctx, working)) {
                 return bound.type();
             }
             return SourceType.MODEL;
         }
 
         if (Objects.nonNull(bound) && contract.getSources().contains(bound.type())
-            && sourceVerifier.verify(bound, argVal, ctx)) {
+            && sourceVerifier.verify(bound, argVal, ctx, working)) {
             return bound.type();
         }
 

@@ -1,11 +1,13 @@
 package com.g2rain.agent.runtime.domain.tool;
 
 
+import com.g2rain.agent.runtime.domain.state.task.EntitySeed;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -23,14 +25,14 @@ import java.util.Map;
  * @param failureKind   失败分类；成功为 NONE
  * @param errorCode     错误码
  * @param resultBrief   结果摘要
- * @param entities      extracts[].entity 候选 JSON；无可空
+ * @param entities      extracts[].entity 候选；没有为空列表
  * @param durationMs    工具实际执行的耗时（毫秒）；未知为空
  * @author alpha
  * @since 2026/10/3
  */
 public record ToolResult(EvidenceStatus status, @Nullable JsonNode payload, @Nullable Boolean businessOk,
                          @Nullable Boolean empty, @Nullable Map<String, Integer> extractCounts, FailureKind failureKind,
-                         @Nullable String errorCode, @Nullable String resultBrief, @Nullable String entities,
+                         @Nullable String errorCode, @Nullable String resultBrief, List<EntitySeed> entities,
                          @Nullable Long durationMs) {
 
     /**
@@ -50,6 +52,6 @@ public record ToolResult(EvidenceStatus status, @Nullable JsonNode payload, @Nul
     public ToolResult(EvidenceStatus status, @Nullable JsonNode payload, @Nullable Boolean businessOk,
                       @Nullable Boolean empty, @Nullable Map<String, Integer> extractCounts, FailureKind failureKind,
                       @Nullable String errorCode, @Nullable String resultBrief) {
-        this(status, payload, businessOk, empty, extractCounts, failureKind, errorCode, resultBrief, null, null);
+        this(status, payload, businessOk, empty, extractCounts, failureKind, errorCode, resultBrief, List.of(), null);
     }
 }

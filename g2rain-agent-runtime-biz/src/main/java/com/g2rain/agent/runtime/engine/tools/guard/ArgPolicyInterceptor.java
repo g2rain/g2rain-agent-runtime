@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.support.JsonSchemaSupport;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.json.JsonCodec;
@@ -18,7 +19,6 @@ import com.g2rain.common.utils.Strings;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -37,7 +37,6 @@ import java.util.Optional;
  * @since 2026/8/21
  */
 @Slf4j
-@Order(1000)
 @Component
 public class ArgPolicyInterceptor implements ToolInterceptor {
 
@@ -52,6 +51,16 @@ public class ArgPolicyInterceptor implements ToolInterceptor {
      * 通用 JSON 编解码
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
+
+    /**
+     * 本拦截器所在环节：入参策略，收窄 schema 并校验必填。
+     *
+     * @return {@link ToolStage#ARG_POLICY}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.ARG_POLICY;
+    }
 
     /**
      * 净化并校验业务工具入参。

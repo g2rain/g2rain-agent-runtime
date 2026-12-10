@@ -120,4 +120,32 @@ public class ArgSpec {
     public BindingWhen whenOrDefault() {
         return Objects.requireNonNullElse(when, BindingWhen.ALWAYS);
     }
+
+    /**
+     * 装载期已解析的取值引用。
+     *
+     * @return 取值引用；未解析时为 {@code null}
+     */
+    public @Nullable ValueRef ref() {
+        return valueRef;
+    }
+
+    /**
+     * 取值是否来自平台身份。
+     *
+     * @return 已解析引用的数据袋为 {@link ValueRef.Bag#PLATFORM} 时为 {@code true}
+     */
+    public boolean fromPlatform() {
+        return Objects.nonNull(valueRef) && valueRef.bag() == ValueRef.Bag.PLATFORM;
+    }
+
+    /**
+     * 平台身份字段名：取值来自平台身份时返回其路径。
+     *
+     * @return 平台字段名；不是平台来源时为 {@code null}
+     */
+    public @Nullable String platformKey() {
+        ValueRef ref = valueRef;
+        return Objects.nonNull(ref) && ref.bag() == ValueRef.Bag.PLATFORM ? ref.path() : null;
+    }
 }

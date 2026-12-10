@@ -2,9 +2,6 @@ package com.g2rain.agent.runtime.engine.tools.builtin;
 
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
-import com.g2rain.agent.runtime.domain.graph.EdgeType;
-import com.g2rain.agent.runtime.domain.graph.NodeStatus;
-import com.g2rain.agent.runtime.domain.graph.TaskEdge;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
@@ -24,6 +21,7 @@ import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import com.g2rain.agent.runtime.support.tool.BuiltinArg;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolKind;
@@ -37,7 +35,6 @@ import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -91,8 +88,8 @@ public class ControlBuiltinTools implements BuiltinTools {
     )
     @SuppressWarnings("UnusedReturnValue")
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.ASK, step = RuntimeMessage.STEP_ASK)
-    public NodeActionResult followUp(@ToolParam(description = "追问文案") String question,
-                                     @ToolParam(required = false, description = "待补参数名") @Nullable List<String> expectedFields,
+    public NodeActionResult followUp(@BuiltinArg(role = BuiltinArg.Role.QUESTION) @ToolParam(description = "追问文案") String question,
+                                     @BuiltinArg(role = BuiltinArg.Role.FIELDS) @ToolParam(required = false, description = "待补参数名") @Nullable List<String> expectedFields,
                                      @ToolParam(required = false, description = "快捷气泡建议") @Nullable List<String> suggestions,
                                      ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
@@ -161,7 +158,7 @@ public class ControlBuiltinTools implements BuiltinTools {
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.DELEGATE, step = RuntimeMessage.STEP_DELEGATE)
-    public NodeActionResult delegate(@ToolParam(description = "前置步骤技能键") String skillKey,
+    public NodeActionResult delegate(@BuiltinArg(role = BuiltinArg.Role.SUBJECT) @ToolParam(description = "前置步骤技能键") String skillKey,
                                      @ToolParam(required = false, description = "前置步骤说明") @Nullable String objective,
                                      ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
@@ -291,44 +288,14 @@ public class ControlBuiltinTools implements BuiltinTools {
             throw new ToolRejectedException(RuntimeErrorCode.DELEGATE_FORBIDDEN, ModelHint.NEXT_NO_DELEGATE.text(), "委派层级已达上限");
         }
 
-        String parentId = parent.getNodeId();
-        boolean repeated = graph.getEdges().stream()
-            .filter(edge -> edge.getType() == EdgeType.DELEGATE && parentId.equals(edge.getTo()))
-            .map(edge -> graph.find(edge.getFrom()))
-            .filter(Objects::nonNull)
-            .anyMatch(node ->
-                skillKey.trim().equals(node.getSkillKey())
-                    && Objects.equals(objective, node.getObjective())
-                    && (node.getStatus() == NodeStatus.FAILED
-                    || node.getStatus() == NodeStatus.CANCELLED
-                    || node.getStatus() == NodeStatus.SKIPPED)
-            );
-
-        if (repeated) {
+        // 同一目标已失败、取消或跳过时不再委派
+        if (graph.delegatedBefore(parent.getNodeId(), skillKey, objective)) {
             throw new ToolRejectedException(RuntimeErrorCode.DELEGATE_REPEATED, ModelHint.NEXT_NO_DELEGATE.text(), skillKey);
         }
 
-        // 新建 READY 前置节点，挂到图上
-        String childId = RuntimeUtils.uuid();
-        TaskNode child = new TaskNode();
-        child.setNodeId(childId);
-        child.setSkillKey(skillKey.trim());
-        child.setObjective(objective);
-        child.setStatus(NodeStatus.READY);
-        child.setDelegateDepth(parent.getDelegateDepth() + 1);
-        child.setDependsOn(new ArrayList<>());
-        graph.addNode(child);
-
-        // 父依赖子：子先跑，父进入 WAITING_DELEGATE
-        List<String> dependsOn = parent.getDependsOn();
-        if (!dependsOn.contains(childId)) {
-            dependsOn.add(childId);
-            graph.getEdges().add(new TaskEdge(
-                childId, parent.getNodeId(), EdgeType.DELEGATE
-            ));
-        }
-
-        ctx.scope().note(NodeNote.AWAITING, childId);
+        TaskNode child = graph.delegate(parent.getNodeId(), skillKey, objective);
+        // 记下在等的子节点，父节点进入等待委派
+        ctx.scope().note(NodeNote.AWAITING, child.getNodeId());
         ctx.applyWaitingDelegate();
     }
 
@@ -386,7 +353,7 @@ public class ControlBuiltinTools implements BuiltinTools {
     private static void requireWriteTool(ToolExecutionContext ctx, String toolName) {
         SkillContract contract = ctx.contract();
         ToolSpec spec = Objects.isNull(contract) ? null : contract.tool(toolName);
-        if (Objects.isNull(spec) || spec.sideEffectOrDefault() != SideEffect.WRITE) {
+        if (Objects.isNull(spec) || !spec.writes()) {
             throw new ToolRejectedException(RuntimeErrorCode.APPROVAL_NOT_GATED, ModelHint.NEXT_CALL_WRITE.text(), toolName);
         }
     }

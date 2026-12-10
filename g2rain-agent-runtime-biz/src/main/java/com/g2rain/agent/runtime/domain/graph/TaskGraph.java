@@ -1,6 +1,9 @@
 package com.g2rain.agent.runtime.domain.graph;
 
 
+import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import lombok.Getter;
@@ -60,6 +63,72 @@ public class TaskGraph {
         node.getDependsOn().forEach(from -> edges.add(
             new TaskEdge(from, node.getNodeId())
         ));
+    }
+
+    /**
+     * 是否已有对同一父节点、技能键和目标的委派，且该子节点已失败、取消或跳过。
+     *
+     * <p>同一技能已完成（{@link NodeStatus#DONE}）或仍在进行时不算重复。</p>
+     *
+     * @param parentId  父节点 id
+     * @param skillKey  子步骤技能键；比较前去掉首尾空白
+     * @param objective 子目标说明；可空
+     * @return 已有失败、取消或跳过的同目标委派时为 {@code true}
+     */
+    public boolean delegatedBefore(String parentId, String skillKey, @Nullable String objective) {
+        if (Collections.isEmpty(edges)) {
+            return false;
+        }
+
+        String key = skillKey.trim();
+        // 只认指向该父节点的委派边；子节点失败、取消或跳过才算重复，完成不算
+        return edges.stream()
+            .filter(edge -> edge.getType() == EdgeType.DELEGATE && parentId.equals(edge.getTo()))
+            .map(edge -> find(edge.getFrom()))
+            .filter(Objects::nonNull)
+            .anyMatch(node -> key.equals(node.getSkillKey())
+                && Objects.equals(objective, node.getObjective())
+                && (node.getStatus() == NodeStatus.FAILED
+                || node.getStatus() == NodeStatus.CANCELLED
+                || node.getStatus() == NodeStatus.SKIPPED)
+            );
+    }
+
+    /**
+     * 建子节点并挂到父节点上：层级加一、加入图、父节点依赖子节点、补一条委派边。
+     *
+     * <p>子节点为新标识、技能键去空白、状态就绪、依赖为空。委派边从子节点指向父节点。本方法同步，避免并发委派丢边。</p>
+     *
+     * @param parentId  父节点 id，须已在图上
+     * @param skillKey  子步骤技能键；写入前去掉首尾空白
+     * @param objective 子目标说明；可空
+     * @return 新建的子节点
+     */
+    public synchronized TaskNode delegate(String parentId, String skillKey, @Nullable String objective) {
+        TaskNode parent = find(parentId);
+        if (Objects.isNull(parent)) {
+            // 父节点不在图上，无法确定层级和依赖
+            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "parent");
+        }
+
+        // 新建就绪子节点：技能键去空白，层级为父节点加一，尚无依赖
+        String childId = RuntimeUtils.uuid();
+        TaskNode child = new TaskNode();
+        child.setNodeId(childId);
+        child.setSkillKey(skillKey.trim());
+        child.setObjective(objective);
+        child.setStatus(NodeStatus.READY);
+        child.setDelegateDepth(parent.getDelegateDepth() + 1);
+        child.setDependsOn(new ArrayList<>());
+        addNode(child);
+
+        // 父依赖子：子先跑。委派边从子节点指向父节点
+        List<String> dependsOn = parent.getDependsOn();
+        if (!dependsOn.contains(childId)) {
+            dependsOn.add(childId);
+            edges.add(new TaskEdge(childId, parent.getNodeId(), EdgeType.DELEGATE));
+        }
+        return child;
     }
 
     /**

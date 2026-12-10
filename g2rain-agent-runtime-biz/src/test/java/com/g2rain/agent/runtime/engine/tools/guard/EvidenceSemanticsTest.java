@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.engine.tools.guard;
 
+import com.g2rain.agent.runtime.domain.state.task.EntitySeed;
 import com.g2rain.agent.runtime.spec.ArgSpec;
 import com.g2rain.agent.runtime.spec.EntitySpec;
 import com.g2rain.agent.runtime.spec.ExtractSpec;
@@ -12,7 +13,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -33,27 +33,27 @@ class EvidenceSemanticsTest {
     private static final String TOKEN = "token";
 
     @Test
-    void entitiesJson_shouldDropSensitiveArgsFromWriteEntity() {
+    void entitySeeds_shouldDropSensitiveArgsFromWriteEntity() {
         JsonNode args = JSON.str2node("{\"title\":\"G2rain 2.0\",\"token\":\"secret\"}");
         JsonNode payload = JSON.str2node("{\"data\":{\"id\":\"42\"}}");
 
-        String json = EvidenceSemantics.entitiesJson(writeTool(TOKEN), payload, args, true);
+        List<EntitySeed> seeds = EvidenceSemantics.entitySeeds(writeTool(TOKEN), payload, args, true);
 
-        JsonNode attrs = JSON.str2node(Objects.requireNonNull(json)).get(0).get("attrs");
+        JsonNode attrs = seeds.getFirst().attrs();
         assertEquals("G2rain 2.0", attrs.get(TITLE).asString());
         assertFalse(attrs.has(TOKEN));
         assertTrue(args.has(TOKEN));
     }
 
     @Test
-    void entitiesJson_shouldDropNestedSensitiveArgsFromWriteEntity() {
+    void entitySeeds_shouldDropNestedSensitiveArgsFromWriteEntity() {
         JsonNode args = JSON.str2node("{\"title\":\"G2rain 2.0\",\"auth\":{\"token\":\"secret\"}}");
         JsonNode payload = JSON.str2node("{\"data\":{\"id\":\"42\"}}");
 
-        String json = EvidenceSemantics.entitiesJson(writeTool("auth.token"), payload, args, true);
+        List<EntitySeed> seeds = EvidenceSemantics.entitySeeds(writeTool("auth.token"), payload, args, true);
 
-        assertFalse(Objects.requireNonNull(json).contains("secret"));
-        assertEquals("G2rain 2.0", JSON.str2node(json).get(0).get("attrs").get(TITLE).asString());
+        assertFalse(JSON.obj2str(seeds.getFirst().attrs()).contains("secret"));
+        assertEquals("G2rain 2.0", seeds.getFirst().attrs().get(TITLE).asString());
         assertTrue(args.get("auth").has(TOKEN));
     }
 

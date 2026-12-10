@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.spi.Call;
 import com.g2rain.agent.runtime.spi.CallView;
@@ -26,7 +27,6 @@ import com.g2rain.common.web.PrincipalContextHolder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -52,7 +52,6 @@ import java.util.Optional;
  */
 @Slf4j
 @Component
-@Order(4000)
 @RequiredArgsConstructor
 public class GuardInterceptor implements ToolInterceptor {
 
@@ -65,6 +64,16 @@ public class GuardInterceptor implements ToolInterceptor {
      * 证据读取：取本节点与上游已成功的调用。
      */
     private final EvidenceReader evidenceReader;
+
+    /**
+     * 本拦截器所在环节：附加检查，依次调用全部调用前检查。
+     *
+     * @return {@link ToolStage#GUARD}
+     */
+    @Override
+    public ToolStage stage() {
+        return ToolStage.GUARD;
+    }
 
     /**
      * 调用前依次做附加检查；首个拒绝或抛异常时短路为拒绝观测。

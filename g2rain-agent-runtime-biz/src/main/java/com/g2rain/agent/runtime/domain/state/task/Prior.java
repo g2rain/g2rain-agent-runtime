@@ -28,16 +28,15 @@ public record Prior(List<TaskRecord> tasks, Map<String, EntityEntry> entities) {
     }
 
     /**
-     * 按类型取最近提及的实体：键以 {@code type + ":"} 开头，取 {@code seenAt} 最大者；
+     * 按类型取最近提及的实体：比较 {@link EntityEntry#type()}，取 {@code seenAt} 最大者；
      * 相同时按键比较，结果确定，不依赖迭代顺序。
      *
      * @param type 实体类型（如 {@code article}）
      * @return 该类型最近提及的实体条目；没有匹配时 empty
      */
     public Optional<Map.Entry<String, EntityEntry>> latest(String type) {
-        String prefix = type + ":";
         return entities.entrySet().stream()
-            .filter(entry -> entry.getKey().startsWith(prefix))
+            .filter(entry -> type.equals(entry.getValue().type()))
             .max(EntityEntry.LEAST_RECENT);
     }
 }

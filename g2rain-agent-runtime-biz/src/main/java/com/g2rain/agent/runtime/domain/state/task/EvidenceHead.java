@@ -4,6 +4,7 @@ import com.g2rain.agent.runtime.domain.tool.ToolResult;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -26,7 +27,7 @@ import java.util.Map;
  * @param argsBrief      参数摘要文案
  * @param resultBrief    结果摘要文案
  * @param errorCode      错误码
- * @param entities       抽出的实体（序列化）
+ * @param entities       抽出的实体候选；没有为空列表
  * @param payloadId      超大报文落库行 id
  * @param round          所在 ReAct 轮次
  * @param traceId        本轮 traceId
@@ -38,8 +39,15 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
                            @Nullable Boolean businessOk, @Nullable Boolean empty,
                            @Nullable Map<String, Integer> extractCounts, FailureKind failureKind,
                            @Nullable String idempotencyKey, @Nullable String argsHash, @Nullable String argsBrief,
-                           @Nullable String resultBrief, @Nullable String errorCode, @Nullable String entities,
+                           @Nullable String resultBrief, @Nullable String errorCode, List<EntitySeed> entities,
                            @Nullable String payloadId, int round, String traceId, @Nullable String detail) {
+
+    /**
+     * 实体候选复制为不可变列表。
+     */
+    public EvidenceHead {
+        entities = List.copyOf(entities);
+    }
 
     /**
      * 是否算调用完成：调用成功且业务未判失败；空结果也算完成。
@@ -67,7 +75,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
                                        @Nullable String idempotencyKey, @Nullable String argsHash,
                                        @Nullable String argsBrief, int round, String traceId) {
         return new EvidenceHead(evidenceId, toolName, sideEffect, EvidenceStatus.STARTED, null, null, null,
-            FailureKind.NONE, idempotencyKey, argsHash, argsBrief, null, null, null, null, round, traceId, null);
+            FailureKind.NONE, idempotencyKey, argsHash, argsBrief, null, null, List.of(), null, round, traceId, null);
     }
 
     /**
@@ -83,7 +91,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
     public static EvidenceHead indexed(String evidenceId, String toolName, EvidenceStatus status,
                                        @Nullable Boolean businessOk, @Nullable String idempotencyKey) {
         return new EvidenceHead(evidenceId, toolName, SideEffect.WRITE, status, businessOk, null, null,
-            FailureKind.NONE, idempotencyKey, null, null, null, null, null, null, 0, "", null);
+            FailureKind.NONE, idempotencyKey, null, null, null, null, List.of(), null, 0, "", null);
     }
 
     /**
@@ -100,7 +108,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      * @param argsHash       入参摘要哈希；可空
      * @param resultBrief    结果摘要；可空
      * @param errorCode      错误码；可空
-     * @param entities       实体 JSON；可空
+     * @param entities       实体候选；没有为空列表
      * @param payloadId      报文 id；可空
      * @param round          轮次
      * @param traceId        链路标识
@@ -112,7 +120,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
                                           @Nullable Boolean empty, FailureKind failureKind,
                                           @Nullable String idempotencyKey, @Nullable String argsHash,
                                           @Nullable String resultBrief, @Nullable String errorCode,
-                                          @Nullable String entities, @Nullable String payloadId, int round,
+                                          List<EntitySeed> entities, @Nullable String payloadId, int round,
                                           String traceId, @Nullable String detail) {
         return new EvidenceHead(evidenceId, toolName, sideEffect, status, businessOk, empty, null, failureKind,
             idempotencyKey, argsHash, null, resultBrief, errorCode, entities, payloadId, round, traceId, detail);
@@ -159,11 +167,11 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      *
      * @param result      工具结果
      * @param resultBrief 已裁剪的结果摘要；可空
-     * @param entities    已裁剪的实体；可空
+     * @param entities    实体候选；没有为空列表
      * @param detail      未成功时的完整说明；可空
      * @return 新证据头
      */
-    public EvidenceHead withResult(ToolResult result, @Nullable String resultBrief, @Nullable String entities,
+    public EvidenceHead withResult(ToolResult result, @Nullable String resultBrief, List<EntitySeed> entities,
                                    @Nullable String detail) {
         return copy(evidenceId, toolName, sideEffect, result.status(), result.businessOk(), result.empty(),
             result.extractCounts(), result.failureKind(), idempotencyKey, argsHash, argsBrief, resultBrief,
@@ -197,7 +205,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      * @param argsBrief      入参摘要文案；可空
      * @param resultBrief    结果摘要；可空
      * @param errorCode      错误码；可空
-     * @param entities       实体 JSON；可空
+     * @param entities       实体候选；没有为空列表
      * @param payloadId      报文 id；可空
      * @param round          轮次
      * @param traceId        链路标识
@@ -208,7 +216,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
                               @Nullable Boolean businessOk, @Nullable Boolean empty,
                               @Nullable Map<String, Integer> extractCounts, FailureKind failureKind,
                               @Nullable String idempotencyKey, @Nullable String argsHash, @Nullable String argsBrief,
-                              @Nullable String resultBrief, @Nullable String errorCode, @Nullable String entities,
+                              @Nullable String resultBrief, @Nullable String errorCode, List<EntitySeed> entities,
                               @Nullable String payloadId, int round, String traceId, @Nullable String detail) {
         return new EvidenceHead(evidenceId, toolName, sideEffect, status, businessOk, empty, extractCounts, failureKind,
             idempotencyKey, argsHash, argsBrief, resultBrief, errorCode, entities, payloadId, round, traceId, detail);

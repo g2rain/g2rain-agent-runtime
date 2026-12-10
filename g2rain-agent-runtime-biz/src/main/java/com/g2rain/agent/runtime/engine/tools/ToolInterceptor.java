@@ -3,6 +3,8 @@ package com.g2rain.agent.runtime.engine.tools;
 
 import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
+import com.g2rain.agent.runtime.enums.ToolStage;
+import org.springframework.core.Ordered;
 
 import java.util.Optional;
 
@@ -10,13 +12,30 @@ import java.util.Optional;
  * 工具调用拦截器。
  *
  * <p>{@link #before(ToolInvokeRequest)} 用于调用前校验、参数改写和短路；
- * {@link #after(ToolInvokeRequest, Observation)} 用于处理工具结果。拦截器链的顺序由
- * 实现方决定，after 通常按调用前顺序的逆序执行。</p>
+ * {@link #after(ToolInvokeRequest, Observation)} 用于处理工具结果。执行顺序由
+ * {@link #stage()} 的声明序决定，{@link #getOrder()} 默认返回其序号；after 通常按调用前顺序的逆序执行。</p>
  *
  * @author alpha
  * @since 2026/8/21
  */
-public interface ToolInterceptor {
+public interface ToolInterceptor extends Ordered {
+
+    /**
+     * 本拦截器所在的拦截环节；声明顺序即执行顺序。
+     *
+     * @return 拦截环节
+     */
+    ToolStage stage();
+
+    /**
+     * 拦截链顺序，数值小的先执行。
+     *
+     * @return {@link #stage()} 的序号
+     */
+    @Override
+    default int getOrder() {
+        return stage().ordinal();
+    }
 
     /**
      * 在实际工具调用前执行检查或参数准备。

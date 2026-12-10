@@ -10,6 +10,7 @@ import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
+import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
@@ -53,11 +54,6 @@ public class DefaultEffectHandler implements EffectHandler {
      * 解析待批参数。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
-
-    /**
-     * 实体键中类型与标识的分隔符：{@code type:id}。
-     */
-    private static final String KEY_SEPARATOR = ":";
 
     /**
      * 审批明细中参数名与值的分隔符。
@@ -332,16 +328,15 @@ public class DefaultEffectHandler implements EffectHandler {
             return declared.trim();
         }
 
-        ValueRef ref = arg.getValueRef();
-        if (Objects.isNull(ref) && ValueRef.isKnown(arg.getFrom())) {
-            ref = ValueRef.parse(Objects.requireNonNull(arg.getFrom()));
-        }
+        ValueRef ref = arg.ref();
         if (Objects.isNull(ref) || ref.bag() != ValueRef.Bag.PRIOR) {
             return null;
         }
 
         String head = JsonCodec.head(ref.path());
-        return head.split(KEY_SEPARATOR, 2)[0];
+        int sep = head.indexOf(EntityEntry.KEY_SEPARATOR);
+        // prior 路径头可能是 type 或 type:id，类型取分隔符前一段
+        return sep < 0 ? head : head.substring(0, sep);
     }
 
     /**
@@ -364,9 +359,10 @@ public class DefaultEffectHandler implements EffectHandler {
     private static Map<String, String> entityNames(GraphFrame frame) {
         Map<String, String> names = new LinkedHashMap<>();
         // 只有 id 没有名称的实体（展示名回落为 id）不占位，留给本轮证据补上名称
-        frame.turn().entities().forEach((key, entry) -> {
-            if (!key.endsWith(KEY_SEPARATOR + entry.displayName())) {
-                names.put(key, entry.displayName());
+        frame.turn().entities().values().forEach(entry -> {
+            // 展示名回落为 id 的实体不占位，留给本轮证据补名称
+            if (!entry.id().equals(entry.displayName())) {
+                names.put(EntityEntry.key(entry.type(), entry.id()), entry.displayName());
             }
         });
         if (!(frame.turn() instanceof DefaultTurnScope turn)) {
@@ -377,13 +373,9 @@ public class DefaultEffectHandler implements EffectHandler {
             scope.evidence().stream()
                 .filter(head -> head.status() == EvidenceStatus.SUCCESS)
                 .map(EvidenceHead::entities)
-                .filter(Objects::nonNull)
-                .map(JSON::str2node)
-                .filter(Objects::nonNull)
-                .forEach(entities -> entities.forEach(entity -> {
-                    String name = JSON.asString(entity.get("displayName"));
-                    if (Strings.isNotBlank(name)) {
-                        names.putIfAbsent(JSON.asString(entity.get("type")) + KEY_SEPARATOR + JSON.asString(entity.get("id")), name);
+                .forEach(seeds -> seeds.forEach(seed -> {
+                    if (Strings.isNotBlank(seed.displayName())) {
+                        names.putIfAbsent(EntityEntry.key(seed.type(), seed.id()), seed.displayName());
                     }
                 }))
         ));
@@ -403,10 +395,10 @@ public class DefaultEffectHandler implements EffectHandler {
      */
     private static String nameOrId(Map<String, String> names, @Nullable String type, String id) {
         if (Strings.isNotBlank(type)) {
-            return Objects.requireNonNullElse(names.get(type + KEY_SEPARATOR + id), id);
+            return Objects.requireNonNullElse(names.get(EntityEntry.key(type, id)), id);
         }
 
-        String suffix = KEY_SEPARATOR + id;
+        String suffix = EntityEntry.KEY_SEPARATOR + id;
         List<String> found = names.entrySet().stream()
             .filter(entry -> entry.getKey().endsWith(suffix))
             .map(Map.Entry::getValue)
@@ -422,8 +414,7 @@ public class DefaultEffectHandler implements EffectHandler {
      * @return 平台字段时为 {@code true}
      */
     private static boolean isPlatform(@Nullable ArgSpec arg) {
-        return Objects.nonNull(arg) && Objects.nonNull(arg.getValueRef())
-            && arg.getValueRef().bag() == ValueRef.Bag.PLATFORM;
+        return Objects.nonNull(arg) && arg.fromPlatform();
     }
 
     /**

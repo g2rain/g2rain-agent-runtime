@@ -52,7 +52,7 @@ public class ContractValidator {
     public boolean valid(SkillContract contract) {
         if (contract.isDelegatable()) {
             for (ToolSpec tool : contract.getTools().values()) {
-                if (tool.sideEffectOrDefault() == SideEffect.WRITE) {
+                if (tool.writes()) {
                     // 可委派技能不能带写副作用，避免子图误写
                     return false;
                 }
@@ -65,11 +65,11 @@ public class ContractValidator {
             }
 
             ToolSpec tool = entry.getValue();
-            if (tool.sideEffectOrDefault() == SideEffect.WRITE && Objects.isNull(tool.getSuccess())) {
+            if (tool.writes() && Objects.isNull(tool.getSuccess())) {
                 return false;
             }
 
-            if (Boolean.TRUE.equals(tool.getConfirm()) && tool.sideEffectOrDefault() != SideEffect.WRITE) {
+            if (Boolean.TRUE.equals(tool.getConfirm()) && !tool.writes()) {
                 return false;
             }
 
@@ -94,12 +94,9 @@ public class ContractValidator {
                     return false;
                 }
 
-                ValueRef ref = arg.getValueRef();
-                if (Objects.isNull(ref) && Strings.isNotBlank(arg.getFrom()) && ValueRef.isKnown(arg.getFrom())) {
-                    ref = ValueRef.parse(arg.getFrom());
-                }
-                if (Objects.nonNull(ref) && ref.bag() == ValueRef.Bag.PLATFORM
-                    && !platformCatalog.supports(ref.path())) {
+                // 平台引用只认装载期已解析的 valueRef，不再在校验时重解析 from
+                String platformKey = arg.platformKey();
+                if (Objects.nonNull(platformKey) && !platformCatalog.supports(platformKey)) {
                     return false;
                 }
 
@@ -131,7 +128,7 @@ public class ContractValidator {
      * @param arg      参数契约
      */
     private void warnIfPlatformNameWithoutFrom(String toolName, String argPath, ArgSpec arg) {
-        if (Objects.nonNull(arg.getValueRef()) && arg.getValueRef().bag() == ValueRef.Bag.PLATFORM) {
+        if (arg.fromPlatform()) {
             return;
         }
 

@@ -4,6 +4,7 @@ package com.g2rain.agent.runtime.engine.state;
 
 import lombok.extern.slf4j.Slf4j;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.domain.state.task.EntitySeed;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
@@ -25,6 +26,7 @@ import com.g2rain.agent.runtime.vo.ToolCallRecordVo;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
+import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.common.web.PrincipalContextHolder;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +36,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -255,7 +258,8 @@ public class EvidenceFlow {
             .filter(head -> Objects.equals(head.evidenceId(), evidenceId))
             .findFirst()
             .orElseThrow(() -> new BusinessException(RuntimeErrorCode.STATE_WRITE_FAILED));
-        String entities = Strings.isNotBlank(result.entities()) ? result.entities() : current.entities();
+        // 本次没抽出实体时保留预写头上已有的候选
+        List<EntitySeed> entities = Collections.isNotEmpty(result.entities()) ? result.entities() : current.entities();
         EvidenceHead settled = current.withResult(result, clipBrief(result.resultBrief()), entities,
             detailOf(result));
         String body = json(result.payload());
@@ -423,9 +427,19 @@ public class EvidenceFlow {
         if (Objects.nonNull(head.businessOk())) {
             dto.setBusinessOk(head.businessOk() ? (byte) 1 : (byte) 0);
         }
-        dto.setEntities(head.entities());
+        dto.setEntities(entitiesText(head.entities()));
         dto.setPayloadId(head.payloadId());
         return dto;
+    }
+
+    /**
+     * 实体候选写成库列文本。
+     *
+     * @param entities 实体候选
+     * @return JSON 文本；没有候选时为 {@code null}
+     */
+    private static @Nullable String entitiesText(List<EntitySeed> entities) {
+        return entities.isEmpty() ? null : JSON.obj2str(entities);
     }
 
     /**

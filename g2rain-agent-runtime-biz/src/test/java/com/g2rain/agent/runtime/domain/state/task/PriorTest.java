@@ -23,9 +23,9 @@ class PriorTest {
     @Test
     void latest_picksWithinType() {
         LinkedHashMap<String, EntityEntry> entities = new LinkedHashMap<>();
-        entities.put("article:1", entry("文1", 100L));
-        entities.put("space:9", entry("空间", 300L));
-        entities.put("article:2", entry("文2", 200L));
+        entities.put("article:1", entry("article", "1", "文1", 100L));
+        entities.put("space:9", entry("space", "9", "空间", 300L));
+        entities.put("article:2", entry("article", "2", "文2", 200L));
         Prior prior = new Prior(List.of(), entities);
 
         assertThat(prior.latest("article")).get().extracting(Map.Entry::getKey).isEqualTo("article:2");
@@ -39,8 +39,8 @@ class PriorTest {
     @Test
     void latest_sameType_picksMaxSeenAt() {
         LinkedHashMap<String, EntityEntry> entities = new LinkedHashMap<>();
-        entities.put("article:2", entry("新", 200L));
-        entities.put("article:1", entry("旧", 100L));
+        entities.put("article:2", entry("article", "2", "新", 200L));
+        entities.put("article:1", entry("article", "1", "旧", 100L));
         Prior prior = new Prior(List.of(), entities);
 
         assertThat(prior.latest("article")).get()
@@ -56,14 +56,14 @@ class PriorTest {
     @Test
     void latest_sameSeenAt_picksLargerKey() {
         LinkedHashMap<String, EntityEntry> entities = new LinkedHashMap<>();
-        entities.put("article:a", entry("A", 100L));
-        entities.put("article:b", entry("B", 100L));
+        entities.put("article:a", entry("article", "a", "A", 100L));
+        entities.put("article:b", entry("article", "b", "B", 100L));
         Prior prior = new Prior(List.of(), entities);
 
         assertThat(prior.latest("article")).get().extracting(Map.Entry::getKey).isEqualTo("article:b");
     }
 
-    private static EntityEntry entry(String displayName, long seenAt) {
-        return new EntityEntry(displayName, JsonNodeFactory.instance.objectNode(), null, null, seenAt, 1);
+    private static EntityEntry entry(String type, String id, String displayName, long seenAt) {
+        return new EntityEntry(type, id, displayName, JsonNodeFactory.instance.objectNode(), null, null, seenAt, 1);
     }
 }

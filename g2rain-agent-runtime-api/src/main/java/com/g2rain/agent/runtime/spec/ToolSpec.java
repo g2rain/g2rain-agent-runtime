@@ -87,6 +87,15 @@ public class ToolSpec {
     }
 
     /**
+     * 判断当前工具是否为写操作。
+     *
+     * @return 副作用缺省后为 {@link SideEffect#WRITE} 时为 {@code true}
+     */
+    public boolean writes() {
+        return sideEffectOrDefault() == SideEffect.WRITE;
+    }
+
+    /**
      * 判断当前工具是否需要用户确认。
      *
      * <p>显式配置优先；未配置时只有副作用为 WRITE 才默认需要确认，NONE 工具不会因为

@@ -4,6 +4,7 @@ import com.g2rain.agent.runtime.domain.state.Platform;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
+import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -22,7 +23,7 @@ import java.util.Objects;
  * @author alpha
  * @since 2026/10/3
  */
-final class WorkingTree {
+public final class WorkingTree {
 
     /**
      * JSON 编解码。
@@ -42,7 +43,7 @@ final class WorkingTree {
      * @param ctx 当前工具执行上下文
      * @return {@code {inputs, outputs, shared, session, prior, platform}}
      */
-    static JsonNode of(ToolExecutionContext ctx) {
+    public static JsonNode of(ToolExecutionContext ctx) {
         ObjectNode root = JsonNodeFactory.instance.objectNode();
         root.set(ValueRef.Bag.INPUTS.wirePrefix(), bag(ctx.scope().inputs()));
         root.set(ValueRef.Bag.OUTPUTS.wirePrefix(), bag(ctx.scope().outputs()));
@@ -52,6 +53,16 @@ final class WorkingTree {
         Platform platform = ctx.getFrame().turn().platform();
         root.set(ValueRef.Bag.PLATFORM.wirePrefix(), platform.toJson());
         return root;
+    }
+
+    /**
+     * 取本次调用缓存的工作树；尚未构建时按执行上下文组装并缓存。
+     *
+     * @param request 本次工具调用
+     * @return 工作树
+     */
+    public static JsonNode of(ToolInvokeRequest request) {
+        return request.working(() -> of(request.context()));
     }
 
     /**
@@ -113,26 +124,19 @@ final class WorkingTree {
         ctx.getFrame().turn().prior().ifPresent(prior -> {
             // 每个实体仍按完整键收录
             prior.entities().forEach((key, entry) -> {
-                int colon = key.indexOf(':');
-                if (colon <= 0 || colon == key.length() - 1) {
+                if (Strings.isBlank(entry.type()) || Strings.isBlank(entry.id())) {
                     return;
                 }
 
-                node.set(key, priorEntityNode(key.substring(colon + 1), entry));
+                node.set(key, priorEntityNode(entry.id(), entry));
             });
             // 类型名别名指向 seenAt 最大的同类实体，不按插入顺序覆盖
-            prior.entities().keySet().stream()
-                .map(key -> {
-                    int colon = key.indexOf(':');
-                    return colon > 0 && colon < key.length() - 1 ? key.substring(0, colon) : null;
-                })
-                .filter(Objects::nonNull)
+            prior.entities().values().stream()
+                .map(EntityEntry::type)
+                .filter(Strings::isNotBlank)
                 .distinct()
-                .forEach(type -> prior.latest(type).ifPresent(entry -> {
-                    String key = entry.getKey();
-                    int colon = key.indexOf(':');
-                    node.set(type, priorEntityNode(key.substring(colon + 1), entry.getValue()));
-                }));
+                .forEach(type -> prior.latest(type).ifPresent(found ->
+                    node.set(type, priorEntityNode(found.getValue().id(), found.getValue()))));
         });
         return node;
     }

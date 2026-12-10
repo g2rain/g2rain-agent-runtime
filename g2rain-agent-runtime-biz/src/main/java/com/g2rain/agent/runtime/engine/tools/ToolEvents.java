@@ -6,6 +6,7 @@ import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.Outcome;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
+import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.event.StepEvents;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.spec.ToolSpec;
@@ -14,6 +15,7 @@ import com.g2rain.agent.runtime.spi.ToolKind;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.mcp.McpToolCallback;
+import com.g2rain.agent.runtime.support.tool.BuiltinArg;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.CapabilityToolCallback;
@@ -49,11 +51,6 @@ public class ToolEvents {
      * JSON 编解码：读委派入参中的技能键。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
-
-    /**
-     * 委派工具入参中的技能键字段。
-     */
-    private static final String DELEGATE_SKILL_ARG = "skillKey";
 
     /**
      * 警告状态步骤说明中多条警告的分隔符。
@@ -109,7 +106,7 @@ public class ToolEvents {
             }
 
             extra.put("error", observation.message());
-            String errorCode = Objects.isNull(observation.errorCode()) ? null : observation.errorCode().code();
+            String errorCode = errorCodeOf(observation);
             stepEvents.fail(stepId, observation.text(), errorCode, extra);
             return;
         }
@@ -138,7 +135,7 @@ public class ToolEvents {
         }
 
         extra.put("error", observation.message());
-        String errorCode = Objects.isNull(observation.errorCode()) ? null : observation.errorCode().code();
+        String errorCode = errorCodeOf(observation);
         stepEvents.fail(stepId, observation.text(), errorCode, extra);
     }
 
@@ -159,7 +156,7 @@ public class ToolEvents {
             return step.text();
         }
 
-        return step.text("skill", skillTitleOf(request.context(), request.args()));
+        return step.text("skill", skillTitleOf(builtin, request.context(), request.args()));
     }
 
     /**
@@ -179,12 +176,18 @@ public class ToolEvents {
     /**
      * 委派目标技能的标题：按入参技能键在本节点可见技能中查找，找不到时用技能键。
      *
-     * @param ctx  节点执行现场
-     * @param args 委派工具入参
+     * @param builtin 内置工具回调，提供委派目标参数名
+     * @param ctx     节点执行现场
+     * @param args    委派工具入参
      * @return 技能标题；入参不可读时为空串
      */
-    private static String skillTitleOf(ToolExecutionContext ctx, JsonNode args) {
-        JsonNode node = JSON.lookupNode(args, DELEGATE_SKILL_ARG);
+    private static String skillTitleOf(BuiltinToolCallback builtin, ToolExecutionContext ctx, JsonNode args) {
+        String argName = builtin.arg(BuiltinArg.Role.SUBJECT);
+        if (Strings.isBlank(argName)) {
+            return "";
+        }
+
+        JsonNode node = JSON.lookupNode(args, argName);
         String skillKey = JSON.hasValue(node) ? JSON.asString(node) : null;
         if (Strings.isBlank(skillKey)) {
             return "";
@@ -233,5 +236,16 @@ public class ToolEvents {
         } catch (RuntimeException _) {
             return args;
         }
+    }
+
+    /**
+     * 观测的错误码编码。
+     *
+     * @param observation 工具观测
+     * @return 错误码编码；没有错误码时为 {@code null}
+     */
+    private static @Nullable String errorCodeOf(Observation observation) {
+        RuntimeErrorCode code = observation.errorCode();
+        return Objects.isNull(code) ? null : code.code();
     }
 }

@@ -4,7 +4,6 @@ import com.g2rain.agent.runtime.spec.ArgSpec;
 import com.g2rain.agent.runtime.spec.MissingSpec;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.spec.ToolSpec;
-import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
@@ -116,7 +115,6 @@ final class ToolCatalogProjector {
             return true;
         }
 
-        ValueRef ref = arg.getValueRef();
-        return Objects.nonNull(ref) && ref.bag() == ValueRef.Bag.PLATFORM;
+        return arg.fromPlatform();
     }
 }

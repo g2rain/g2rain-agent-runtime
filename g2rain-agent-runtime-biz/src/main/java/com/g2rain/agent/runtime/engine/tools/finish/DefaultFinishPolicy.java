@@ -12,6 +12,7 @@ import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
+import com.g2rain.agent.runtime.engine.tools.guard.WorkingTree;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -139,7 +140,7 @@ public class DefaultFinishPolicy implements FinishPolicy {
                 }
             }
 
-            if (Objects.nonNull(execution) && !sourceVerifier.verify(sourced, execution)) {
+            if (Objects.nonNull(execution) && !sourceVerifier.verify(sourced, execution, WorkingTree.of(execution))) {
                 return FinishDecision.reject(ModelHint.FINISH_OUTPUT_SOURCE.text("key", key));
             }
         }

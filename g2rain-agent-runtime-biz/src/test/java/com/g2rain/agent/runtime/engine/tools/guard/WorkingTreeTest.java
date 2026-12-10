@@ -37,8 +37,8 @@ class WorkingTreeTest {
     void prior_sameType_aliasPointsToMaxSeenAt() {
         LinkedHashMap<String, EntityEntry> entities = new LinkedHashMap<>();
         // 较新的先插入、较旧的后插入，与时间先后相反
-        entities.put("article:2", new EntityEntry("新文章", JsonNodeFactory.instance.objectNode(), null, null, 200L, 1));
-        entities.put("article:1", new EntityEntry("旧文章", JsonNodeFactory.instance.objectNode(), null, null, 100L, 1));
+        entities.put("article:2", new EntityEntry("article", "2", "新文章", JsonNodeFactory.instance.objectNode(), null, null, 200L, 1));
+        entities.put("article:1", new EntityEntry("article", "1", "旧文章", JsonNodeFactory.instance.objectNode(), null, null, 100L, 1));
         Prior prior = new Prior(List.of(), entities);
 
         TurnScope turn = mock(TurnScope.class);
