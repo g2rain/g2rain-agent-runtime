@@ -186,11 +186,11 @@ public class CallRepository {
     }
 
     /**
-     * 为即将执行的工具调用插入 STARTED 记录；错误信息按列宽截断，失败直接向上抛出。
+     * 插入一条工具调用记录；错误信息按列宽截断，失败直接向上抛出。
      *
-     * @param dto 已填必填字段的 DTO
+     * @param dto 已填必填字段的调用行
      */
-    public void insertStarted(ToolCallRecordDto dto) {
+    public void insert(ToolCallRecordDto dto) {
         dto.setErrorMessage(RuntimeUtils.clip(dto.getErrorMessage(), CALL_SUMMARY_MAX));
         toolCallRecordService.save(dto);
     }
@@ -272,6 +272,30 @@ public class CallRepository {
     }
 
     /**
+     * 把证据头上的调用态与业务语义写到调用行。
+     *
+     * @param dto  待写入的调用行
+     * @param head 证据头
+     */
+    public void fill(ToolCallRecordDto dto, EvidenceHead head) {
+        dto.setCallId(head.evidenceId());
+        dto.setCallStatus(head.status().name());
+        dto.setRound(head.round());
+        dto.setArgsHash(head.argsHash());
+        dto.setIdempotencyKey(head.idempotencyKey());
+        dto.setResultSummary(RuntimeUtils.clip(head.resultBrief(), CALL_SUMMARY_MAX));
+        dto.setErrorCode(RuntimeUtils.clip(head.errorCode(), ERROR_CODE_MAX));
+        dto.setErrorMessage(RuntimeUtils.clip(head.detail(), CALL_SUMMARY_MAX));
+        if (Objects.nonNull(head.businessOk())) {
+            dto.setBusinessOk(head.businessOk() ? (byte) 1 : (byte) 0);
+        }
+        dto.setEmptyResult(Boolean.TRUE.equals(head.empty()) ? (byte) 1 : (byte) 0);
+        dto.setFailureKind(head.failureKind().name());
+        dto.setEntities(entitiesText(head.entities()));
+        dto.setPayloadId(head.payloadId());
+    }
+
+    /**
      * 在已有调用行上叠加证据头的状态与业务语义字段。
      *
      * @param existing   已有调用行
@@ -280,22 +304,11 @@ public class CallRepository {
      * @param durationMs 耗时毫秒；为空时保留原值
      * @return 待保存的调用行
      */
-    private static ToolCallRecordDto merge(ToolCallRecordVo existing, EvidenceHead head, @Nullable String response,
-                                           @Nullable Long durationMs) {
+    private ToolCallRecordDto merge(ToolCallRecordVo existing, EvidenceHead head, @Nullable String response,
+                                    @Nullable Long durationMs) {
         ToolCallRecordDto dto = ToolCallRecordConverter.INSTANCE.vo2dto(existing);
-        dto.setCallStatus(head.status().name());
+        fill(dto, head);
         dto.setResponse(response);
-        dto.setResultSummary(RuntimeUtils.clip(head.resultBrief(), CALL_SUMMARY_MAX));
-        dto.setErrorCode(RuntimeUtils.clip(head.errorCode(), ERROR_CODE_MAX));
-        dto.setErrorMessage(RuntimeUtils.clip(head.detail(), CALL_SUMMARY_MAX));
-        if (Objects.nonNull(head.businessOk())) {
-            dto.setBusinessOk(head.businessOk() ? (byte) 1 : (byte) 0);
-        }
-        dto.setEmptyResult(Boolean.TRUE.equals(head.empty()) ? (byte) 1 : (byte) 0);
-        FailureKind kind = head.failureKind();
-        dto.setFailureKind(kind.name());
-        dto.setEntities(entitiesText(head.entities()));
-        dto.setPayloadId(head.payloadId());
         if (Objects.nonNull(durationMs)) {
             dto.setDurationMs(durationMs);
         }

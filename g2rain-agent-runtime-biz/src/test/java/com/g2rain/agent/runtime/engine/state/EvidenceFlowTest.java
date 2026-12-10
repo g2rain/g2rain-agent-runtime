@@ -39,6 +39,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -72,6 +73,7 @@ class EvidenceFlowTest {
     @BeforeEach
     void setUp() {
         calls = mock(CallRepository.class);
+        doCallRealMethod().when(calls).fill(any(), any());
         payloads = mock(PayloadRepository.class);
         flushPlan = mock(TurnFlushPlan.class);
         persistence = mock(RuntimeStatePersistence.class);
@@ -83,7 +85,7 @@ class EvidenceFlowTest {
         flow = new EvidenceFlow(calls, payloads, flushPlan, properties, store, persistence);
     }
 
-    /** U10：正常路径，persistShell 在 insertStarted 之前。 */
+    /** U10：正常路径，persistShell 在 insert 之前。 */
     @Test
     void u10_prewrite_persistShellBeforeInsertStarted() {
         DefaultNodeScope node = node();
@@ -93,10 +95,10 @@ class EvidenceFlowTest {
         assertThat(result).isInstanceOf(PrewriteResult.Proceed.class);
         InOrder order = inOrder(persistence, calls);
         order.verify(persistence).persistShell(node.turn());
-        order.verify(calls).insertStarted(any());
+        order.verify(calls).insert(any());
     }
 
-    /** U11：persistShell 瞬时失败 → Blocked / UNKNOWN_PRE_CALL，不 insertStarted。 */
+    /** U11：persistShell 瞬时失败 → Blocked / UNKNOWN_PRE_CALL，不 insert。 */
     @Test
     void u11_prewrite_transientShellFailure_blocksWithoutInsert() {
         DefaultNodeScope node = node();
@@ -106,10 +108,10 @@ class EvidenceFlowTest {
 
         assertThat(result).isInstanceOf(PrewriteResult.Blocked.class);
         assertThat(((PrewriteResult.Blocked) result).status()).isEqualTo(EvidenceStatus.UNKNOWN_PRE_CALL);
-        verify(calls, never()).insertStarted(any());
+        verify(calls, never()).insert(any());
     }
 
-    /** U12：persistShell 永久失败 → CANCELLED + STATE_WRITE_FAILED，不 insertStarted。 */
+    /** U12：persistShell 永久失败 → CANCELLED + STATE_WRITE_FAILED，不 insert。 */
     @Test
     void u12_prewrite_permanentShellFailure_cancelsAndThrows() {
         DefaultNodeScope node = node();
@@ -119,7 +121,7 @@ class EvidenceFlowTest {
             .isInstanceOf(BusinessException.class)
             .extracting(ex -> ((BusinessException) ex).getErrorCode())
             .isEqualTo(RuntimeErrorCode.STATE_WRITE_FAILED.code());
-        verify(calls, never()).insertStarted(any());
+        verify(calls, never()).insert(any());
         assertThat(node.evidence())
             .extracting(EvidenceHead::status)
             .contains(EvidenceStatus.CANCELLED);
@@ -138,7 +140,7 @@ class EvidenceFlowTest {
 
         assertThat(node.turn().payloads()).doesNotContainKey(evidenceId);
         ArgumentCaptor<ToolCallRecordDto> captor = ArgumentCaptor.forClass(ToolCallRecordDto.class);
-        verify(calls).insertStarted(captor.capture());
+        verify(calls).insert(captor.capture());
         assertThat(captor.getValue().getPayloadId()).isEqualTo(evidenceId);
         assertThat(captor.getValue().getResponse()).isNull();
         verify(payloads).saveArtifact(eq(evidenceId), eq("t1"), eq("n1"), eq("tool.read"), eq("trace"), anyString());
@@ -175,7 +177,7 @@ class EvidenceFlowTest {
 
         assertThat(node.turn().payloads()).containsKey(evidenceId);
         ArgumentCaptor<ToolCallRecordDto> captor = ArgumentCaptor.forClass(ToolCallRecordDto.class);
-        verify(calls).insertStarted(captor.capture());
+        verify(calls).insert(captor.capture());
         assertThat(captor.getValue().getPayloadId()).isNull();
         assertThat(captor.getValue().getResponse()).isNotBlank();
         verify(payloads, never()).saveArtifact(any(), any(), any(), any(), any(), any());

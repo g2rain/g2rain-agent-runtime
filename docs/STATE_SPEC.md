@@ -168,7 +168,7 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 | `HDEL` | 删除 Hash 字段（字段值为 null 时生成） |
 | `SET` | 写 String；带 `ttl` 时使用 `PX` |
 | `DEL` | 删除 key |
-| `LPUSH_TRIM` | 头部插入，再裁剪到 `ttl` 条（此处 `ttl` 表示保留条数） |
+| `LPUSH_TRIM` | 头部插入，再裁剪到 `maxLen` 条（`maxLen` 表示保留条数） |
 | `EXPIRE` | 续期（毫秒） |
 
 返回 0 时 Runtime 抛出 `STATE_FENCED`，本轮放弃写入。

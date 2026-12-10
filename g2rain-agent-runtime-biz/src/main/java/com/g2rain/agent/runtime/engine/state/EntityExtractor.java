@@ -7,9 +7,7 @@ import com.g2rain.agent.runtime.domain.hydrate.OutputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.ShareScope;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.domain.state.NodeNote;
-import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Sourced;
-import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.EntitySeed;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
@@ -93,7 +91,7 @@ public class EntityExtractor {
      * @param node     当前节点
      * @param contract 技能契约；可空则直接返回
      */
-    public void captureOutputs(NodeScope node, @Nullable SkillContract contract) {
+    public void captureOutputs(DefaultNodeScope node, @Nullable SkillContract contract) {
         if (Objects.isNull(contract) || Collections.isEmpty(contract.getOutputs())) {
             return;
         }
@@ -117,38 +115,34 @@ public class EntityExtractor {
     /**
      * persist 时把 SUCCESS 证据候选与 DONE 节点的 output 候选并入 {@code type:id}。
      *
-     * @param turn 本轮视图；非 {@link DefaultTurnScope} 时忽略
+     * @param turn 本轮视图
      */
-    public void collect(TurnScope turn) {
+    public void collect(DefaultTurnScope turn) {
         String taskId = turn.task().map(TaskMetadata::getTaskId).orElse(null);
         if (Strings.isBlank(taskId)) {
             return;
         }
 
-        if (!(turn instanceof DefaultTurnScope scope)) {
-            return;
-        }
-
         // 并入本轮产生的成功证据带出的实体，以及已完成节点产出声明的实体；
         // 节点跨轮重开时会读回此前轮次的证据，只并本轮的，避免重复计数并把旧实体误刷成刚提及
-        String traceId = scope.traceId();
-        scope.nodes().values().forEach(node -> {
+        String traceId = turn.traceId();
+        turn.nodes().values().forEach(node -> {
             node.evidence().stream()
                 .filter(head -> head.status() == EvidenceStatus.SUCCESS && Objects.equals(traceId, head.traceId()))
-                .forEach(head -> mergeSeeds(scope, head.entities(), head.evidenceId(), taskId, false));
+                .forEach(head -> mergeSeeds(turn, head.entities(), head.evidenceId(), taskId, false));
             List<EntitySeed> outputs = node.note(NodeNote.ENTITY_OUTPUTS);
-            if (Objects.nonNull(outputs) && done(scope, node.nodeId())) {
-                mergeSeeds(scope, outputs, null, taskId, true);
+            if (Objects.nonNull(outputs) && done(turn, node.nodeId())) {
+                mergeSeeds(turn, outputs, null, taskId, true);
                 // 一次性便签：并入后清掉，之后再重开该节点不再重复并入
                 node.note(NodeNote.ENTITY_OUTPUTS, null);
             }
         });
 
         // 无归属任务的实体补记为本任务
-        for (var entry : new LinkedHashMap<>(scope.entityIndex()).entrySet()) {
+        for (var entry : new LinkedHashMap<>(turn.entityIndex()).entrySet()) {
             EntityEntry current = entry.getValue();
             if (Objects.isNull(current.taskId())) {
-                scope.entityIndex().put(entry.getKey(), new EntityEntry(
+                turn.entityIndex().put(entry.getKey(), new EntityEntry(
                     current.type(), current.id(), current.displayName(), current.attrs(), taskId,
                     current.evidenceId(), current.seenAt(), current.mentions()
                 ));
@@ -156,14 +150,14 @@ public class EntityExtractor {
         }
 
         // 超过上限时淘汰最久未被提及的，flush 时一并从 Redis 删除
-        int overflow = scope.entityIndex().size() - Math.max(0, runtimeProperties.getState().getEntitiesMax());
+        int overflow = turn.entityIndex().size() - Math.max(0, runtimeProperties.getState().getEntitiesMax());
         if (overflow > 0) {
-            scope.entityIndex().entrySet().stream()
+            turn.entityIndex().entrySet().stream()
                 .sorted(EntityEntry.LEAST_RECENT)
                 .limit(overflow)
                 .map(Map.Entry::getKey)
                 .toList()
-                .forEach(scope.entityIndex()::remove);
+                .forEach(turn.entityIndex()::remove);
         }
     }
 
@@ -187,16 +181,16 @@ public class EntityExtractor {
      * @param spec    output 契约
      * @param sourced 带源值
      */
-    private void share(NodeScope node, String key, OutputSpec spec, Sourced<?> sourced) {
-        if (!(node instanceof DefaultNodeScope scoped) || Objects.isNull(spec.getShare())) {
+    private void share(DefaultNodeScope node, String key, OutputSpec spec, Sourced<?> sourced) {
+        if (Objects.isNull(spec.getShare())) {
             return;
         }
         if (spec.getShare() == ShareScope.SESSION) {
-            scoped.turn().shareSession(key, sourced);
+            node.turn().shareSession(key, sourced);
             return;
         }
         if (spec.getShare() == ShareScope.TASK) {
-            scoped.turn().share(key, sourced);
+            node.turn().share(key, sourced);
         }
     }
 

@@ -7,6 +7,7 @@ import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
+import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.domain.tool.ToolCall;
 import com.g2rain.agent.runtime.domain.tool.ToolResult;
@@ -83,6 +84,24 @@ public interface RuntimeStateFacade {
      * @param result     工具结果
      */
     void settle(NodeScope node, String evidenceId, ToolResult result);
+
+    /**
+     * 用户确认/拒绝或回查工具把未知写证据收到指定状态。
+     *
+     * @param scope      当前节点
+     * @param evidenceId 待收口证据 id
+     * @param status     目标证据状态
+     * @param businessOk 业务是否成功；可空
+     */
+    void resolve(NodeScope scope, String evidenceId, EvidenceStatus status, @Nullable Boolean businessOk);
+
+    /**
+     * 节点 finish 通过后记下实体候选，并按契约的 share 写出。
+     *
+     * @param scope    当前节点
+     * @param contract 技能契约；可空
+     */
+    void captureOutputs(NodeScope scope, @Nullable SkillContract contract);
 
     /**
      * 记录真实发起的非写工具调用（before 短路不走本方法）。

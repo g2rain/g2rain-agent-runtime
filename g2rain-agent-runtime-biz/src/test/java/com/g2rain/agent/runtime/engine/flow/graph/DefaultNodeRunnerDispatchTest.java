@@ -15,7 +15,6 @@ import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.engine.flow.react.ReActLoop;
-import com.g2rain.agent.runtime.engine.state.EvidenceFlow;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolInvoker;
 import com.g2rain.agent.runtime.event.StepEvents;
@@ -68,8 +67,7 @@ class DefaultNodeRunnerDispatchTest {
         when(stepEvents.start(any(), any(), any(), any())).thenReturn("step-1");
 
         DefaultNodeRunner runner = new DefaultNodeRunner(new DefaultNodeStateMachine(), nodeToolset,
-            mock(WriteVerifier.class), reActLoop, toolInvoker, runtimeStateFacade, mock(EvidenceFlow.class),
-            stepEvents);
+            mock(WriteVerifier.class), reActLoop, toolInvoker, runtimeStateFacade, stepEvents);
 
         TaskNode node = new TaskNode();
         node.setNodeId("n1");

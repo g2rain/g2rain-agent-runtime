@@ -64,4 +64,14 @@ public enum EvidenceStatus {
 
         return this == STARTED || this == UNKNOWN || this == UNKNOWN_PRE_CALL;
     }
+
+    /**
+     * 是否算调用完成：调用成功且业务未判失败；空结果也算完成。
+     *
+     * @param businessOk 业务是否成功；可空，只对 SUCCESS 有意义
+     * @return 完成时为 {@code true}
+     */
+    public boolean done(@Nullable Boolean businessOk) {
+        return this == SUCCESS && !Boolean.FALSE.equals(businessOk);
+    }
 }

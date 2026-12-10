@@ -91,7 +91,7 @@ public class NodeFinisher {
         entityExtractor.requireShareable(ctx.contract());
         ctx.getNode().setResultTables(new ArrayList<>(refs));
         ctx.applyFinish(output);
-        entityExtractor.captureOutputs(ctx.scope(), ctx.contract());
+        stateFacade.captureOutputs(ctx.scope(), ctx.contract());
         // 技能有写工具、节点却无完成目标就结束：观察规划漏填 target 的频率
         if (Objects.isNull(ctx.getTarget()) && ctx.hasWriteTools()) {
             Trace.at(TraceStage.NODE, "finished_without_target")

@@ -6,6 +6,7 @@ import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
+import com.g2rain.agent.runtime.domain.state.task.NodeSpace;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
@@ -317,5 +318,14 @@ public final class DefaultNodeScope implements NodeScope {
     @Override
     public void spend(long tokens) {
         this.tokens += Math.max(0, tokens);
+    }
+
+    /**
+     * 当前节点现场收成节点空间，供 flush / 落库共用。
+     *
+     * @return 节点空间快照
+     */
+    public NodeSpace space() {
+        return new NodeSpace(inputs(), outputs(), state(), rounds(), tokens(), actions());
     }
 }

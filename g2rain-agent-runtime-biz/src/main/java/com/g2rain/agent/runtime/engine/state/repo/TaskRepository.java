@@ -60,6 +60,13 @@ public class TaskRepository {
     };
 
     /**
+     * 恢复动作列表的反序列化类型。
+     */
+    private static final TypeReference<List<ResumeAction>> RESUME_ACTIONS = new TypeReference<>() {
+
+    };
+
+    /**
      * {@code task_instance.final_message} 上限。
      */
     private static final int TASK_FINAL_MESSAGE_MAX = 2000;
@@ -142,7 +149,8 @@ public class TaskRepository {
             checkpoint.setHaltReason(HaltReason.valueOf(vo.getHaltReason()));
             checkpoint.setQuestion(vo.getQuestion());
             checkpoint.setExpectedFields(parseStringList(vo.getExpectedFields()));
-            checkpoint.setAllowedActions(parseResumeActions(vo.getAllowedActions()));
+            checkpoint.setAllowedActions(Objects.requireNonNullElse(
+                RepoSupport.JSON.str2obj(vo.getAllowedActions(), RESUME_ACTIONS), List.of()));
             checkpoint.setSuggestions(parseStringList(vo.getSuggestions()));
             if (Strings.isNotBlank(vo.getPendingAction())) {
                 checkpoint.setPendingAction(RepoSupport.JSON.str2obj(vo.getPendingAction(), PendingAction.class));
@@ -166,7 +174,8 @@ public class TaskRepository {
             return Map.of();
         }
 
-        return Objects.requireNonNullElse(RepoSupport.JSON.str2obj(row.getShared(), RepoSupport.SHARED_MAP), Map.of());
+        var shared = RepoSupport.JSON.str2obj(row.getShared(), RepoSupport.SHARED_MAP);
+        return Objects.isNull(shared) ? Map.of() : shared;
     }
 
     /**
@@ -285,7 +294,7 @@ public class TaskRepository {
             dto.setHaltReason(checkpoint.getHaltReason().name());
             dto.setQuestion(checkpoint.getQuestion());
             dto.setExpectedFields(RepoSupport.toJson(checkpoint.getExpectedFields()));
-            dto.setAllowedActions(RepoSupport.JSON.obj2str(actionNames(checkpoint.getAllowedActions())));
+            dto.setAllowedActions(RepoSupport.JSON.obj2str(checkpoint.getAllowedActions()));
             dto.setSuggestions(RepoSupport.toJson(checkpoint.getSuggestions()));
             dto.setPendingAction(RepoSupport.toJson(checkpoint.getPendingAction()));
             taskCheckpointService.save(dto);
@@ -409,26 +418,6 @@ public class TaskRepository {
     }
 
     /**
-     * 解析挂起允许的恢复动作名列表。
-     *
-     * @param json 动作名 JSON 数组；可空
-     * @return 枚举列表；空白为可写空列表
-     */
-    private static List<ResumeAction> parseResumeActions(@Nullable String json) {
-        List<String> names = parseStringList(json);
-        if (Collections.isEmpty(names)) {
-            return new ArrayList<>();
-        }
-        List<ResumeAction> actions = new ArrayList<>(names.size());
-        for (String name : names) {
-            if (Strings.isNotBlank(name)) {
-                actions.add(ResumeAction.valueOf(name));
-            }
-        }
-        return actions;
-    }
-
-    /**
      * 解析字符串数组 JSON。
      *
      * @param json JSON 数组文本；可空
@@ -461,17 +450,4 @@ public class TaskRepository {
         return new LinkedHashMap<>(parsed);
     }
 
-    /**
-     * 恢复动作枚举转名字列表。
-     *
-     * @param actions 恢复动作
-     * @return 名字列表；空入参为空列表
-     */
-    private static List<String> actionNames(List<ResumeAction> actions) {
-        if (Collections.isEmpty(actions)) {
-            return List.of();
-        }
-
-        return actions.stream().map(Enum::name).toList();
-    }
 }

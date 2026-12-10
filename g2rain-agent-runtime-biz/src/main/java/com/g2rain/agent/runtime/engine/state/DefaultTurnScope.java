@@ -562,9 +562,7 @@ public final class DefaultTurnScope implements TurnScope {
         TaskMetadata closing = this.task;
         if (Objects.nonNull(closing)) {
             Map<String, NodeSpace> spaces = new LinkedHashMap<>();
-            nodes.forEach((id, node) -> spaces.put(id, new NodeSpace(
-                node.inputs(), node.outputs(), node.state(), node.rounds(), node.tokens(), node.actions()
-            )));
+            nodes.forEach((id, node) -> spaces.put(id, node.space()));
             Map<String, Sourced<?>> sharedSnapshot = new LinkedHashMap<>(this.shared);
             closedTasks.add(new ClosedTask(closing, this.graph, sharedSnapshot, this.prior,
                 List.copyOf(allPayloadIds()), spaces));

@@ -65,11 +65,6 @@ public class GraphRepository {
     private static final int NODE_ERROR_MESSAGE_MAX = 1000;
 
     /**
-     * 边去重键中起点与终点之间的分隔符，避免不同 id 拼接后撞键。
-     */
-    private static final String EDGE_KEY_SEPARATOR = "|";
-
-    /**
      * 图节点表服务。
      */
     private final TaskGraphNodeService taskGraphNodeService;
@@ -217,18 +212,7 @@ public class GraphRepository {
             // 已有行只覆盖可变字段，保留主键与创建信息；新节点整行转换
             if (Objects.nonNull(old)) {
                 dto = TaskGraphNodeConverter.INSTANCE.vo2dto(old);
-                dto.setTitle(RuntimeUtils.clip(node.getTitle(), NODE_TITLE_MAX));
-                dto.setObjective(RuntimeUtils.clip(node.getObjective(), NODE_OBJECTIVE_MAX));
-                dto.setSkillKey(node.getSkillKey());
-                dto.setTarget(node.getTarget());
-                dto.setTargetClaimed(node.isTargetClaimed());
-                dto.setProviderInserted(node.isProviderInserted());
-                dto.setStatus(node.getStatus().name());
-                dto.setResult(RuntimeUtils.clip(node.getResult(), NODE_RESULT_MAX));
-                dto.setResultTables(TaskGraphNodeConverter.INSTANCE.resultTablesListToJson(node.getResultTables()));
-                dto.setDelegateDepth(node.getDelegateDepth());
-                dto.setErrorCode(node.getErrorCode());
-                dto.setErrorMessage(RuntimeUtils.clip(node.getErrorMessage(), NODE_ERROR_MESSAGE_MAX));
+                applyNodeFields(dto, node);
             } else {
                 dto = newNodeDto(taskId, node);
             }
@@ -256,13 +240,29 @@ public class GraphRepository {
     private static TaskGraphNodeDto newNodeDto(String taskId, TaskNode node) {
         TaskGraphNodeDto dto = TaskGraphNodeConverter.INSTANCE.node2dto(node);
         dto.setTaskId(taskId);
-        dto.setTargetClaimed(node.isTargetClaimed());
-        dto.setProviderInserted(node.isProviderInserted());
+        applyNodeFields(dto, node);
+        return dto;
+    }
+
+    /**
+     * 把图节点的可变字段写到行上，超长文本按列宽截断。
+     *
+     * @param dto  节点行
+     * @param node 图节点
+     */
+    private static void applyNodeFields(TaskGraphNodeDto dto, TaskNode node) {
         dto.setTitle(RuntimeUtils.clip(node.getTitle(), NODE_TITLE_MAX));
         dto.setObjective(RuntimeUtils.clip(node.getObjective(), NODE_OBJECTIVE_MAX));
+        dto.setSkillKey(node.getSkillKey());
+        dto.setTarget(node.getTarget());
+        dto.setTargetClaimed(node.isTargetClaimed());
+        dto.setProviderInserted(node.isProviderInserted());
+        dto.setStatus(node.getStatus().name());
         dto.setResult(RuntimeUtils.clip(node.getResult(), NODE_RESULT_MAX));
+        dto.setResultTables(TaskGraphNodeConverter.INSTANCE.resultTablesListToJson(node.getResultTables()));
+        dto.setDelegateDepth(node.getDelegateDepth());
+        dto.setErrorCode(node.getErrorCode());
         dto.setErrorMessage(RuntimeUtils.clip(node.getErrorMessage(), NODE_ERROR_MESSAGE_MAX));
-        return dto;
     }
 
     /**
@@ -288,12 +288,12 @@ public class GraphRepository {
      */
     private void saveEdges(String taskId, List<TaskEdge> edges) {
         // 已落库边集合，避免重复 insert
-        Set<String> knownKeys = listEdges(taskId).stream()
-            .map(vo -> vo.getFromNodeId() + EDGE_KEY_SEPARATOR + vo.getToNodeId())
+        Set<EdgeKey> knownKeys = listEdges(taskId).stream()
+            .map(vo -> new EdgeKey(vo.getFromNodeId(), vo.getToNodeId()))
             .collect(Collectors.toSet());
 
         for (TaskEdge edge : edges) {
-            String key = edge.getFrom() + EDGE_KEY_SEPARATOR + edge.getTo();
+            EdgeKey key = new EdgeKey(edge.getFrom(), edge.getTo());
             if (knownKeys.contains(key)) {
                 continue;
             }
@@ -341,5 +341,16 @@ public class GraphRepository {
             .filter(vo -> nodeId.equals(vo.getNodeId()))
             .findFirst()
             .orElse(null);
+    }
+
+    /**
+     * 边去重键：起点与终点成对，避免不同 id 拼接后撞键。
+     *
+     * @param from 起点节点 id
+     * @param to   终点节点 id
+     * @author alpha
+     * @since 2026/12/10
+     */
+    private record EdgeKey(String from, String to) {
     }
 }

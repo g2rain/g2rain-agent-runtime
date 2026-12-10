@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.mock;
@@ -54,31 +55,16 @@ class DefaultRuntimeStateFacadeTest {
             new TokenMeter(new RuntimeProperties()), mock(DialogueSummarizer.class));
     }
 
-    /** W9：persist 两次都失败 → 不调用 finish。 */
+    /** W9：persist 失败直接抛出，不调用 finish。 */
     @Test
-    void w9_persist_bothFailures_skipsFinish() {
+    void w9_persist_failure_throws() {
         when(persistence.persistTurn(any())).thenThrow(new IllegalStateException("db down"));
         DefaultTurnScope scope = turn();
 
-        facade.persist(scope);
+        assertThrows(IllegalStateException.class, () -> facade.persist(scope));
 
-        verify(persistence, times(2)).persistTurn(any());
+        verify(persistence, times(1)).persistTurn(any());
         verify(flushPlan, never()).finish(any(), anyMap());
-    }
-
-    /** R1：第一次 persistTurn 失败、第二次成功 → collect 只调用一次。 */
-    @Test
-    void r1_persist_retry_collectsOnce() {
-        when(persistence.persistTurn(any()))
-            .thenThrow(new IllegalStateException("db down"))
-            .thenReturn(Map.of());
-        DefaultTurnScope scope = turn();
-
-        facade.persist(scope);
-
-        verify(entityExtractor, times(1)).collect(any());
-        verify(persistence, times(2)).persistTurn(any());
-        verify(flushPlan).finish(any(), anyMap());
     }
 
     /** R2：persist 一次成功 → collect 调用一次。 */

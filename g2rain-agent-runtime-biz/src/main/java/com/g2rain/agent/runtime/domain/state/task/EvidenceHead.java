@@ -46,6 +46,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      * 实体候选复制为不可变列表；传入为空时记成空列表。
      */
     public EvidenceHead {
+        // 没传候选时记成空列表，避免调用方和反序列化传入 null
         entities = List.copyOf(entities);
     }
 
@@ -55,7 +56,7 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
      * @return 完成时为 {@code true}
      */
     public boolean done() {
-        return status == EvidenceStatus.SUCCESS && !Boolean.FALSE.equals(businessOk);
+        return status.done(businessOk);
     }
 
     /**

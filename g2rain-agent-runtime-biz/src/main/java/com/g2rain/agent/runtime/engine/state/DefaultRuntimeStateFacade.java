@@ -300,6 +300,35 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
     }
 
     /**
+     * 用户确认/拒绝或回查工具把未知写证据收到指定状态。
+     *
+     * @param scope      当前节点
+     * @param evidenceId 待收口证据 id
+     * @param status     目标证据状态
+     * @param businessOk 业务是否成功；可空
+     */
+    @Override
+    public void resolve(NodeScope scope, String evidenceId, EvidenceStatus status, @Nullable Boolean businessOk) {
+        DefaultNodeScope node = asNode(scope);
+        EvidenceHead current = node.evidence().stream()
+            .filter(head -> Objects.equals(head.evidenceId(), evidenceId))
+            .findFirst()
+            .orElseThrow(() -> new BusinessException(RuntimeErrorCode.STATE_WRITE_FAILED));
+        evidenceFlow.applyOutcome(node, current, status, businessOk, FailureKind.NONE);
+    }
+
+    /**
+     * 节点 finish 通过后记下实体候选，并按契约的 share 写出。
+     *
+     * @param scope    当前节点
+     * @param contract 技能契约；可空
+     */
+    @Override
+    public void captureOutputs(NodeScope scope, @Nullable SkillContract contract) {
+        entityExtractor.captureOutputs(asNode(scope), contract);
+    }
+
+    /**
      * 复用的成功证据不在本节点时，以原报文在本节点记一条成功证据；其余结论原样返回。
      *
      * @param node   当前节点
@@ -428,7 +457,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
                 return;
             }
             hydrate.openSpace(scope, SessionKeys.of(scope), nodeId).outputs()
-                .forEach((key, value) -> outputs.put(nodeId + "." + key, value));
+                .forEach((key, value) -> outputs.put(JsonCodec.child(nodeId, key), value));
         });
         return outputs;
     }
@@ -493,28 +522,16 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
     /**
      * 先写库表，再一次 flush 收尾：关闭已结束任务组、清空活动任务与 lastTraceId。
      *
-     * <p>库表写入失败会立即重试一次；两次都失败则中止，不调用 {@link TurnFlushPlan#finish}。</p>
+     * <p>库表写入失败直接抛出，不做重试或补偿。</p>
      *
      * @param turn 本轮视图
      */
     @Override
     public void persist(TurnScope turn) {
         DefaultTurnScope scope = asTurn(turn);
-        // 实体合并只做一次，避免 persist 重试时 mentions 累加
+        // 实体合并：persist 前一次并入会话索引
         scope.task().ifPresent(_ -> entityExtractor.collect(scope));
-        Map<String, TaskRecord> records;
-        try {
-            records = persistOnce(scope);
-        } catch (RuntimeException first) {
-            try {
-                records = persistOnce(scope);
-            } catch (RuntimeException second) {
-                log.error("[DefaultRuntimeStateFacade] persist failed conversationId={}",
-                    scope.conversation().conversationId(), second);
-                // 两次库表失败都不摘热态任务，避免丢权威记录
-                return;
-            }
-        }
+        Map<String, TaskRecord> records = persistOnce(scope);
         dialogueSummarizer.submit(scope);
         flushPlan.finish(scope, records);
     }

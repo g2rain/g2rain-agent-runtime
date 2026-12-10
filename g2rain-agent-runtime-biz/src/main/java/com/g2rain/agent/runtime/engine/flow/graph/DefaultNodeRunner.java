@@ -15,7 +15,6 @@ import com.g2rain.agent.runtime.domain.state.progress.StepStage;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
-import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
@@ -27,8 +26,6 @@ import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.flow.plan.ProviderNodes;
 import com.g2rain.agent.runtime.engine.flow.react.ReActLoop;
-import com.g2rain.agent.runtime.engine.state.DefaultNodeScope;
-import com.g2rain.agent.runtime.engine.state.EvidenceFlow;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolInvoker;
 import com.g2rain.agent.runtime.enums.ModelHint;
@@ -94,14 +91,9 @@ public class DefaultNodeRunner implements NodeRunner {
     private final ToolInvoker toolInvoker;
 
     /**
-     * 运行时状态门面：进节点 {@code open}、读 history。
+     * 运行时状态门面：进节点 {@code open}、读 history、证据收口。
      */
     private final RuntimeStateFacade runtimeStateFacade;
-
-    /**
-     * 证据流：用户确认后的证据收口。
-     */
-    private final EvidenceFlow evidenceFlow;
 
     /**
      * 执行步骤的记录与推送。
@@ -199,11 +191,9 @@ public class DefaultNodeRunner implements NodeRunner {
             .kv("tools", tools.stream().map(t -> t.getToolDefinition().name()).toList())
             .info();
 
-        if (nodeScope instanceof DefaultNodeScope defaultNode) {
-            applyVerifyResume(defaultNode, actionFor(node, frame), frame, history);
-            if (writeVerifier.haltUnknown(node, frame, skill, tools, defaultNode, effects)) {
-                return effects;
-            }
+        applyVerifyResume(nodeScope, actionFor(node, frame), frame, history);
+        if (writeVerifier.haltUnknown(node, frame, skill, tools, nodeScope, effects)) {
+            return effects;
         }
 
         // 用户确认续跑：先把挂起上的待批写动作真正派发，再进循环
@@ -458,7 +448,7 @@ public class DefaultNodeRunner implements NodeRunner {
      * @param frame   当前图执行帧
      * @param history 本节点对话历史
      */
-    private void applyVerifyResume(DefaultNodeScope node, @Nullable ResumeAction action, GraphFrame frame,
+    private void applyVerifyResume(NodeScope node, @Nullable ResumeAction action, GraphFrame frame,
                                    List<ChatMessage> history) {
         boolean verify = frame.turn().resumed()
             .map(checkpoint -> checkpoint.getType() == CheckpointType.VERIFY)
@@ -483,7 +473,7 @@ public class DefaultNodeRunner implements NodeRunner {
             if (!WriteVerifier.isUnknownWrite(head)) {
                 continue;
             }
-            evidenceFlow.applyOutcome(node, head, status, businessOk, FailureKind.NONE);
+            runtimeStateFacade.resolve(node, head.evidenceId(), status, businessOk);
             // 用户的回应单独成轮，排在之后的模型调用之前
             if (!opened) {
                 node.round();

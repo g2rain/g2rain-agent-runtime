@@ -187,11 +187,6 @@ public final class MemoryStateStore implements StateStore {
     }
 
     @Override
-    public boolean exists(String key) {
-        return entries.containsKey(key);
-    }
-
-    @Override
     public long countExisting(List<String> keys) {
         long count = 0L;
         for (int i = 0, j = keys.size(); i < j; i++) {

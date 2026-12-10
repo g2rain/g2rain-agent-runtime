@@ -174,9 +174,7 @@ public class RuntimeStatePersistence {
      */
     private static Map<String, NodeSpace> spacesOf(Map<String, DefaultNodeScope> opened) {
         Map<String, NodeSpace> spaces = new LinkedHashMap<>();
-        opened.forEach((id, node) -> spaces.put(id, new NodeSpace(
-            node.inputs(), node.outputs(), node.state(), node.rounds(), node.tokens(), node.actions()
-        )));
+        opened.forEach((id, node) -> spaces.put(id, node.space()));
         return spaces;
     }
 

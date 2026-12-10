@@ -132,4 +132,21 @@ public enum RedisKeys {
 
         return String.format(this.key, (Object[]) values);
     }
+
+    /**
+     * 判断实际键是否由本模板生成。
+     *
+     * <p>{@code %s} 匹配不含冒号的一段；{@code .} 与花括号按字面转义。先转义再替换占位，避免把字符类里的花括号当成字面量。</p>
+     *
+     * @param actual 实际 Redis 键
+     * @return 整键匹配为 {@code true}
+     */
+    public boolean matches(String actual) {
+        String regex = this.key
+            .replace(".", "\\.")
+            .replace("{", "\\{")
+            .replace("}", "\\}")
+            .replace("%s", "[^:]+");
+        return actual.matches(regex);
+    }
 }

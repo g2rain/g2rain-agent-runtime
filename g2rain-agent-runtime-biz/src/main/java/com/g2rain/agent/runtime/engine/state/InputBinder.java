@@ -168,17 +168,11 @@ final class InputBinder {
             if (!JSON.hasValue(at)) {
                 return null;
             }
-            if (at.isBoolean()) {
-                value = at.booleanValue();
-            } else if (at.isNumber()) {
-                value = at.numberValue();
-            } else {
-                value = at.asString();
-            }
+            value = JSON.convert(at, Object.class);
         }
         if (Objects.isNull(value)) {
             return null;
         }
-        return new Sourced<>(value, new Source(SourceType.PRIOR_TASK, type, type + "." + attr), false);
+        return new Sourced<>(value, new Source(SourceType.PRIOR_TASK, type, JsonCodec.child(type, attr)), false);
     }
 }

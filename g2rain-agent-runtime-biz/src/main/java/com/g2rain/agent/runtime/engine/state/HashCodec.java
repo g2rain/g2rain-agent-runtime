@@ -8,12 +8,12 @@ import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.StringJoiner;
 
 /**
  * Redis Hash 与领域对象互转的通用能力。
@@ -65,7 +65,7 @@ public final class HashCodec {
     }
 
     /**
-     * Hash → 对象。每个值已是 JSON 文本，拼成一个 JSON 对象后一次绑定。
+     * Hash → 对象。每个值已是 JSON 文本，解析后放入对象再一次绑定。
      *
      * @param hash Redis hGetAll
      * @param type 目标类型
@@ -78,18 +78,18 @@ public final class HashCodec {
         }
 
         boolean any = false;
-        StringJoiner json = new StringJoiner(",", "{", "}");
+        ObjectNode object = JsonNodeFactory.instance.objectNode();
         for (Map.Entry<String, String> entry : hash.entrySet()) {
             // 占位字段不参与反序列化；没有任何真实字段时整对象视为空
             if (Objects.equals(entry.getKey(), MARK) || Strings.isBlank(entry.getValue())) {
                 continue;
             }
             any = true;
-            json.add(JSON.obj2str(JsonNodeFactory.instance.stringNode(entry.getKey())) + ":" + entry.getValue());
+            object.set(entry.getKey(), JSON.parse(entry.getValue()));
         }
         if (!any) {
             return null;
         }
-        return JSON.str2obj(json.toString(), type);
+        return JSON.convert(object, type);
     }
 }

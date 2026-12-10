@@ -322,7 +322,12 @@ public enum RuntimeErrorCode implements ErrorCode {
     CONTRACT_VERSION_AHEAD("agent_runtime.42263", ErrorKind.FAILED_PRECONDITION,
         "技能「{0:skillKey}」的执行契约版本 {1:version} 高于当前运行时支持的 {2:current}，请升级运行时"),
 
-    GUARD_UNAVAILABLE("agent_runtime.50012", ErrorKind.UNAVAILABLE, "调用前检查不可用");
+    GUARD_UNAVAILABLE("agent_runtime.50012", ErrorKind.UNAVAILABLE, "调用前检查不可用"),
+
+    /**
+     * 状态层内部错误：调用方违反状态层不变量，例如非写调用走了预写。
+     */
+    STATE_INTERNAL("agent_runtime.50013", ErrorKind.INTERNAL, "状态层内部错误：{0:detail}");
 
     /**
      * 错误码字符串（如 {@code agent_runtime.40401}）；由 {@link #code()} 读出供全局异常处理器消费。

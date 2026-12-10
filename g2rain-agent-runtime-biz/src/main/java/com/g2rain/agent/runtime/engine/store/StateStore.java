@@ -92,14 +92,6 @@ public interface StateStore {
     List<String> lRange(String key, long start, long end);
 
     /**
-     * 判断 key 是否存在。
-     *
-     * @param key Redis key
-     * @return 存在为 {@code true}
-     */
-    boolean exists(String key);
-
-    /**
      * 统计给定 key 中实际存在的个数（同一 hash tag 下一次往返）。
      *
      * @param keys 待检查的 Redis key

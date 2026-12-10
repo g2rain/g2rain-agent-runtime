@@ -9,7 +9,6 @@ import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.engine.flow.react.ReActLoop;
-import com.g2rain.agent.runtime.engine.state.EvidenceFlow;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolInvoker;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
@@ -63,7 +62,7 @@ class DefaultNodeRunnerErrorCodeTest {
         when(runtimeStateFacade.history(any(), anyList(), any())).thenReturn(List.of());
         when(runtimeStateFacade.open(any(), any(), any())).thenReturn(mock(NodeScope.class));
         runner = new DefaultNodeRunner(nodeStateMachine, nodeToolset, mock(WriteVerifier.class), reActLoop,
-            mock(ToolInvoker.class), runtimeStateFacade, mock(EvidenceFlow.class), stepEvents);
+            mock(ToolInvoker.class), runtimeStateFacade, stepEvents);
 
         node = new TaskNode();
         node.setNodeId("n1");

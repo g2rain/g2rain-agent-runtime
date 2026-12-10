@@ -16,7 +16,7 @@ import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.PendingAction;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
-import com.g2rain.agent.runtime.engine.state.DefaultTurnScope;
+import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.support.ArgsBrief;
 import com.g2rain.common.json.JsonCodec;
@@ -74,6 +74,11 @@ public class DefaultEffectHandler implements EffectHandler {
      * 契约参数路径中数组项字段的分隔符：{@code 字段名[].子字段}。
      */
     private static final String PATH_SEPARATOR = ".";
+
+    /**
+     * 状态门面：读各节点证据拼实体名。
+     */
+    private final RuntimeStateFacade runtimeStateFacade;
 
     /**
      * 按顺序应用副作用；列表空则直接返回。
@@ -172,7 +177,7 @@ public class DefaultEffectHandler implements EffectHandler {
      */
     private @Nullable String approvalDetail(GraphFrame frame, @Nullable ToolSpec spec, PendingAction pending) {
         ObjectNode masked = ArgsBrief.masked(pending.args(), spec);
-        Map<String, String> names = entityNames(frame);
+        Map<String, String> names = entityNames(frame, runtimeStateFacade);
         List<String> parts = new ArrayList<>();
         List<String> rows = new ArrayList<>();
         for (Map.Entry<String, JsonNode> field : masked.properties()) {
@@ -354,9 +359,10 @@ public class DefaultEffectHandler implements EffectHandler {
      * 可用于展示的对象名称，键形如 {@code type:id}：会话实体在轮末才并入，本轮成功证据带出的实体一并纳入。
      *
      * @param frame 当前图执行帧
+     * @param state 状态门面
      * @return 对象名称表
      */
-    private static Map<String, String> entityNames(GraphFrame frame) {
+    private static Map<String, String> entityNames(GraphFrame frame, RuntimeStateFacade state) {
         Map<String, String> names = new LinkedHashMap<>();
         // 只有 id 没有名称的实体（展示名回落为 id）不占位，留给本轮证据补上名称
         frame.turn().entities().values().forEach(entry -> {
@@ -365,12 +371,9 @@ public class DefaultEffectHandler implements EffectHandler {
                 names.put(EntityEntry.key(entry.type(), entry.id()), entry.displayName());
             }
         });
-        if (!(frame.turn() instanceof DefaultTurnScope turn)) {
-            return names;
-        }
 
-        frame.graph().getNodes().forEach(node -> turn.node(node.getNodeId()).ifPresent(scope ->
-            scope.evidence().stream()
+        frame.graph().getNodes().forEach(node ->
+            state.evidenceOf(frame.turn(), node.getNodeId()).stream()
                 .filter(head -> head.status() == EvidenceStatus.SUCCESS)
                 .map(EvidenceHead::entities)
                 .forEach(seeds -> seeds.forEach(seed -> {
@@ -378,7 +381,7 @@ public class DefaultEffectHandler implements EffectHandler {
                         names.putIfAbsent(EntityEntry.key(seed.type(), seed.id()), seed.displayName());
                     }
                 }))
-        ));
+        );
         return names;
     }
 

@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.state;
 
 
 import com.g2rain.agent.runtime.engine.store.FlushOp;
+import com.g2rain.agent.runtime.support.RedisKeys;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.utils.Collections;
@@ -41,22 +42,22 @@ public final class StateSizeProbe {
         long space = 0L;
         long prior = 0L;
         long writes = 0L;
-        // 只统计写操作，按 Redis key 后缀归类累计字节数
+        // 只统计写操作，按 RedisKeys 模板归类累计字节数
         for (FlushOp op : ops) {
             if (!op.op().writes()) {
                 continue;
             }
             long n = bytes(op);
             String key = Strings.defaultIfBlank(op.key(), "");
-            if (key.contains(":payload:")) {
+            if (RedisKeys.PAYLOAD.matches(key)) {
                 payload += n;
-            } else if (key.contains(":evidence")) {
+            } else if (RedisKeys.EVIDENCE.matches(key)) {
                 evidence += n;
-            } else if (key.contains(":space")) {
+            } else if (RedisKeys.SPACE.matches(key)) {
                 space += n;
-            } else if (key.contains(":prior")) {
+            } else if (RedisKeys.PRIOR.matches(key)) {
                 prior += n;
-            } else if (key.contains(":writes")) {
+            } else if (RedisKeys.WRITES.matches(key)) {
                 writes += n;
             }
         }

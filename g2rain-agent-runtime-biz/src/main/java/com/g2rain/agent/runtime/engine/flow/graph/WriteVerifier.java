@@ -7,10 +7,10 @@ import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.spec.VerifySpec;
+import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
-import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
@@ -18,12 +18,13 @@ import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.Outcome;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
-import com.g2rain.agent.runtime.engine.state.DefaultNodeScope;
-import com.g2rain.agent.runtime.engine.state.EvidenceFlow;
+import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
+import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.tools.ToolInvoker;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
+import com.g2rain.agent.runtime.vo.ToolCallRecordVo;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
@@ -61,9 +62,14 @@ public class WriteVerifier {
     private final ToolInvoker toolInvoker;
 
     /**
-     * 证据流：读原始请求、改证据态。
+     * 状态门面：改证据态。
      */
-    private final EvidenceFlow evidenceFlow;
+    private final RuntimeStateFacade runtimeStateFacade;
+
+    /**
+     * 调用记录：读原始请求。
+     */
+    private final CallRepository calls;
 
     /**
      * 仍未知的写证据：先调 verify.tool；调不了或回查无结论则 VERIFY 挂起。
@@ -77,7 +83,7 @@ public class WriteVerifier {
      * @return 已发出 VERIFY 挂起时为 {@code true}
      */
     public boolean haltUnknown(TaskNode node, GraphFrame frame, @Nullable Skill skill,
-                               List<ToolCallback> tools, DefaultNodeScope nodeScope,
+                               List<ToolCallback> tools, NodeScope nodeScope,
                                List<GraphEffect> effects) {
         for (EvidenceHead head : List.copyOf(nodeScope.evidence())) {
             if (!isUnknownWrite(head)) {
@@ -113,7 +119,7 @@ public class WriteVerifier {
      * @return 已据回查收口为 {@code true}；无工具可调或回查无结论为 {@code false}
      */
     private boolean settleByVerifyTool(TaskNode node, GraphFrame frame, @Nullable Skill skill,
-                                       List<ToolCallback> tools, DefaultNodeScope nodeScope, EvidenceHead head) {
+                                       List<ToolCallback> tools, NodeScope nodeScope, EvidenceHead head) {
         if (Objects.isNull(skill) || Objects.isNull(skill.contract())) {
             return false;
         }
@@ -131,12 +137,12 @@ public class WriteVerifier {
             toolContext, callback, verifyArgs(verify, head)
         ));
         if (observation.outcome() == Outcome.SUCCESS) {
-            evidenceFlow.applyOutcome(nodeScope, head, EvidenceStatus.SUCCESS, true, FailureKind.NONE);
+            runtimeStateFacade.resolve(nodeScope, head.evidenceId(), EvidenceStatus.SUCCESS, true);
             return true;
         }
 
         if (observation.errorCode() == RuntimeErrorCode.TOOL_BUSINESS_FAILED) {
-            evidenceFlow.applyOutcome(nodeScope, head, EvidenceStatus.FAILED, false, FailureKind.NONE);
+            runtimeStateFacade.resolve(nodeScope, head.evidenceId(), EvidenceStatus.FAILED, false);
             return true;
         }
 
@@ -151,7 +157,8 @@ public class WriteVerifier {
      * @return 调用 verify 工具的 JSON 参数
      */
     private String verifyArgs(VerifySpec verify, EvidenceHead head) {
-        String request = evidenceFlow.requestJson(head.evidenceId());
+        ToolCallRecordVo row = calls.find(head.evidenceId());
+        String request = Objects.isNull(row) ? null : row.getRequest();
         if (Collections.isEmpty(verify.getArgs())) {
             return Strings.isBlank(request) ? "{}" : request;
         }

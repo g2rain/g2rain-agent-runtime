@@ -126,7 +126,7 @@ public class EvidenceFlow {
         flushPlan.apply(node.turn());
         try {
             persistence.persistShell(node.turn());
-            calls.insertStarted(startedDto(node, call, started));
+            calls.insert(startedDto(node, call, started));
             return new PrewriteResult.Proceed(started.evidenceId());
         } catch (TransientDataAccessException e) {
             log.error("failed to prewrite", e);
@@ -153,13 +153,9 @@ public class EvidenceFlow {
      * @return 复用或阻断结论；没有生效证据为空
      */
     public Optional<PrewriteResult> existing(DefaultNodeScope node, ToolCall call) {
-        return findLiveEvidence(node, call.toolName(), liveKey(call)).map(head -> {
-            boolean succeeded = Objects.equals(head.status(), EvidenceStatus.SUCCESS)
-                && !Boolean.FALSE.equals(head.businessOk());
-            return succeeded
-                ? new PrewriteResult.Reused(head.evidenceId())
-                : new PrewriteResult.Blocked(head.evidenceId(), head.status());
-        });
+        return findLiveEvidence(node, call.toolName(), liveKey(call)).map(head -> head.done()
+            ? new PrewriteResult.Reused(head.evidenceId())
+            : new PrewriteResult.Blocked(head.evidenceId(), head.status()));
     }
 
     /**
@@ -235,14 +231,7 @@ public class EvidenceFlow {
         if (!Objects.equals(head.toolName(), toolName) || !Objects.equals(head.idempotencyKey(), key)) {
             return false;
         }
-        EvidenceStatus status = head.status();
-        if (status == EvidenceStatus.SUCCESS) {
-            // 算成功 = SUCCESS 且 businessOk 不为 false；业务失败等同 FAILED，允许重试
-            return !Boolean.FALSE.equals(head.businessOk());
-        }
-        return status == EvidenceStatus.STARTED
-            || status == EvidenceStatus.UNKNOWN
-            || status == EvidenceStatus.UNKNOWN_PRE_CALL;
+        return head.status().holdsSlot(head.businessOk());
     }
 
     /**
@@ -288,13 +277,9 @@ public class EvidenceFlow {
             dto.setResultSummary(stored.resultBrief());
             dto.setErrorCode(result.errorCode());
             dto.setDurationMs(result.durationMs());
-            calls.insertStarted(dto);
+            calls.insert(dto);
             if (oversize) {
-                String taskId = node.turn().task().map(TaskMetadata::getTaskId).orElse(null);
-                if (Strings.isNotBlank(taskId) && Strings.isNotBlank(body)) {
-                    payloads.saveArtifact(stored.evidenceId(), taskId, node.nodeId(), stored.toolName(),
-                        node.turn().traceId(), body);
-                }
+                saveOversizedArtifact(node, stored, body);
             }
         } catch (RuntimeException e) {
             log.error("failed to record", e);
@@ -368,8 +353,8 @@ public class EvidenceFlow {
      * @return 完整说明；成功为 {@code null}
      */
     private @Nullable String detailOf(ToolResult result) {
-        boolean succeeded = result.status() == EvidenceStatus.SUCCESS && !Boolean.FALSE.equals(result.businessOk());
-        if (succeeded) {
+        // 与 EvidenceHead.done 同一口径：成功且业务未失败则不留完整说明
+        if (result.status().done(result.businessOk())) {
             return null;
         }
 
@@ -410,36 +395,15 @@ public class EvidenceFlow {
         dto.setOrganId(PrincipalContextHolder.getOrganId());
         dto.setTaskId(node.turn().task().map(TaskMetadata::getTaskId).orElse(null));
         dto.setNodeId(node.nodeId());
-        dto.setCallId(head.evidenceId());
         dto.setToolName(call.toolName());
         dto.setSideEffect(call.sideEffect().name());
-        dto.setArgsHash(Objects.requireNonNullElse(head.argsHash(), RuntimeUtils.argsHash(call.args())));
-        dto.setIdempotencyKey(Objects.requireNonNullElse(head.idempotencyKey(), dto.getArgsHash()));
-        dto.setRound(head.round());
-        dto.setCallStatus(head.status().name());
         dto.setTraceId(node.turn().traceId());
         dto.setRequest(json(call.args()));
-        dto.setResultSummary(head.resultBrief());
-        dto.setErrorCode(head.errorCode());
-        dto.setErrorMessage(head.detail());
-        dto.setEmptyResult(Boolean.TRUE.equals(head.empty()) ? (byte) 1 : (byte) 0);
-        dto.setFailureKind(head.failureKind().name());
-        if (Objects.nonNull(head.businessOk())) {
-            dto.setBusinessOk(head.businessOk() ? (byte) 1 : (byte) 0);
-        }
-        dto.setEntities(entitiesText(head.entities()));
-        dto.setPayloadId(head.payloadId());
+        calls.fill(dto, head);
+        // 头上没有时用本次调用补齐，幂等键再没有则退回参数哈希
+        dto.setArgsHash(Objects.requireNonNullElse(head.argsHash(), RuntimeUtils.argsHash(call.args())));
+        dto.setIdempotencyKey(Objects.requireNonNullElse(head.idempotencyKey(), dto.getArgsHash()));
         return dto;
-    }
-
-    /**
-     * 实体候选写成库列文本。
-     *
-     * @param entities 实体候选
-     * @return JSON 文本；没有候选时为 {@code null}
-     */
-    private static @Nullable String entitiesText(List<EntitySeed> entities) {
-        return entities.isEmpty() ? null : JSON.obj2str(entities);
     }
 
     /**
@@ -478,6 +442,17 @@ public class EvidenceFlow {
             return;
         }
         calls.update(head, null, result.durationMs());
+        saveOversizedArtifact(node, head, body);
+    }
+
+    /**
+     * 超大报文写入 ARTIFACT；任务 id 或报文为空时不写。
+     *
+     * @param node 当前节点
+     * @param head 证据头
+     * @param body 报文 JSON；可空
+     */
+    private void saveOversizedArtifact(DefaultNodeScope node, EvidenceHead head, @Nullable String body) {
         String taskId = node.turn().task().map(TaskMetadata::getTaskId).orElse(null);
         if (Strings.isBlank(taskId) || Strings.isBlank(body)) {
             return;
@@ -534,7 +509,7 @@ public class EvidenceFlow {
      */
     public static void requireWrite(ToolCall call) {
         if (!Objects.equals(call.sideEffect(), SideEffect.WRITE)) {
-            throw new BusinessException(RuntimeErrorCode.STATE_WRITE_FAILED);
+            throw new BusinessException(RuntimeErrorCode.STATE_INTERNAL, call.sideEffect());
         }
     }
 }

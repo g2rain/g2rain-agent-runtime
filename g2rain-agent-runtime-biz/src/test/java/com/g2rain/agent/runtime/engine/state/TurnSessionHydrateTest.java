@@ -190,9 +190,7 @@ class TurnSessionHydrateTest {
         DefaultTurnScope turn = load();
 
         List<String> groupKeys = keys.group(TASK, mysqlGraph);
-        for (int i = 0, j = groupKeys.size(); i < j; i++) {
-            assertThat(store.exists(groupKeys.get(i))).isFalse();
-        }
+        assertThat(store.countExisting(groupKeys)).isZero();
         assertThat(turn.nodes().keySet()).containsExactlyInAnyOrder(NODE_A, NODE_B);
     }
 

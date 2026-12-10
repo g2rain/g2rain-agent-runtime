@@ -55,6 +55,36 @@ public final class StateCodec {
     public static final String GRAPH_ORDER = "_order";
 
     /**
+     * 栅栏与任务元数据 Hash 中的版本字段；由 Lua 维护，对象写入时跳过。
+     */
+    private static final String VERSION = "version";
+
+    /**
+     * 会话栅栏的用户字段。
+     */
+    private static final String USER_ID = "userId";
+
+    /**
+     * 会话栅栏的活动任务字段。
+     */
+    private static final String ACTIVE_TASK_ID = "activeTaskId";
+
+    /**
+     * 会话栅栏的上一轮 trace 字段。
+     */
+    private static final String LAST_TRACE_ID = "lastTraceId";
+
+    /**
+     * 任务元数据的会话字段；身份在 key 上，不进 Hash。
+     */
+    private static final String CONVERSATION_ID = "conversationId";
+
+    /**
+     * 任务元数据的任务字段；身份在 key 上，不进 Hash。
+     */
+    private static final String TASK_ID = "taskId";
+
+    /**
      * 属性与嵌套 JSON 编解码。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
@@ -227,7 +257,7 @@ public final class StateCodec {
      * @return field → JSON 文本
      */
     public static Map<String, String> fenceHash(ConversationFence fence) {
-        return HashCodec.toHash(fence, "version");
+        return HashCodec.toHash(fence, VERSION);
     }
 
     /**
@@ -239,13 +269,13 @@ public final class StateCodec {
     public static List<String> fenceCleared(ConversationFence fence) {
         List<String> fields = new ArrayList<>();
         if (Objects.isNull(fence.userId())) {
-            fields.add("userId");
+            fields.add(USER_ID);
         }
         if (Objects.isNull(fence.activeTaskId())) {
-            fields.add("activeTaskId");
+            fields.add(ACTIVE_TASK_ID);
         }
         if (Objects.isNull(fence.lastTraceId())) {
-            fields.add("lastTraceId");
+            fields.add(LAST_TRACE_ID);
         }
         return fields;
     }
@@ -339,7 +369,7 @@ public final class StateCodec {
      * @return field → JSON 文本
      */
     public static Map<String, String> metadataHash(TaskMetadata metadata) {
-        return HashCodec.toHash(metadata, "conversationId", "taskId", "version");
+        return HashCodec.toHash(metadata, CONVERSATION_ID, TASK_ID, VERSION);
     }
 
     /**
@@ -497,16 +527,7 @@ public final class StateCodec {
      * @return 交互历史
      */
     public static List<DialogueMessage> dialogue(List<String> raw) {
-        List<String> items = new ArrayList<>(raw);
-        java.util.Collections.reverse(items);
-        List<DialogueMessage> dialogue = new ArrayList<>();
-        for (String item : items) {
-            DialogueMessage message = JSON.str2obj(item, DialogueMessage.class);
-            if (Objects.nonNull(message)) {
-                dialogue.add(message);
-            }
-        }
-        return dialogue;
+        return decodeList(raw, DialogueMessage.class);
     }
 
     /**
@@ -516,16 +537,27 @@ public final class StateCodec {
      * @return 任务记录
      */
     public static List<TaskRecord> records(List<String> raw) {
-        List<String> items = new ArrayList<>(raw);
-        java.util.Collections.reverse(items);
-        List<TaskRecord> records = new ArrayList<>();
-        for (String item : items) {
-            TaskRecord record = JSON.str2obj(item, TaskRecord.class);
-            if (Objects.nonNull(record)) {
-                records.add(record);
+        return decodeList(raw, TaskRecord.class);
+    }
+
+    /**
+     * Redis 列表（新在前）解码为时间正序对象，跳过解析不到的元素。
+     *
+     * @param raw  lRange 结果，新的在前
+     * @param type 元素类型
+     * @param <T>  元素类型
+     * @return 时间正序对象
+     */
+    private static <T> List<T> decodeList(List<String> raw, Class<T> type) {
+        List<T> decoded = new ArrayList<>();
+        // 列表头是最新一条，reversed 还原成发生顺序
+        for (String item : raw.reversed()) {
+            T value = JSON.str2obj(item, type);
+            if (Objects.nonNull(value)) {
+                decoded.add(value);
             }
         }
-        return records;
+        return decoded;
     }
 
     /**

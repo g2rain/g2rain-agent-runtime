@@ -263,8 +263,7 @@ public class TurnFlushPlan {
         Set<String> opened = turn.nodes().keySet();
         // 节点级：先比溢出前内容，只对变化字段做溢出编码
         turn.nodes().values().forEach(node -> {
-            NodeSpace space = new NodeSpace(node.inputs(), node.outputs(), node.state(),
-                node.rounds(), node.tokens(), node.actions());
+            NodeSpace space = node.space();
             String spaceKey = keys.space(taskId, node.nodeId());
             Map<String, String> plain = new LinkedHashMap<>();
             plain.put(HashCodec.MARK, "");

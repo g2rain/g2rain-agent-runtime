@@ -193,17 +193,6 @@ public class RedisStateStore implements StateStore {
     }
 
     /**
-     * 判断 key 是否存在。
-     *
-     * @param key Redis key
-     * @return 存在为 {@code true}
-     */
-    @Override
-    public boolean exists(String key) {
-        return Boolean.TRUE.equals(redis.exists(key));
-    }
-
-    /**
      * 统计给定 key 中实际存在的个数（同一 hash tag 下一次往返）。
      *
      * @param keys 待检查的 Redis key
@@ -222,6 +211,9 @@ public class RedisStateStore implements StateStore {
      */
     @Override
     public void del(String... keys) {
-        Arrays.stream(keys).forEach(redis::delete);
+        if (keys.length == 0) {
+            return;
+        }
+        redis.stringRedisTemplate().delete(Arrays.asList(keys));
     }
 }
