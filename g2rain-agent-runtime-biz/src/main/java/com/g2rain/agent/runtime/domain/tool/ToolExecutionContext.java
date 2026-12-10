@@ -466,7 +466,7 @@ public final class ToolExecutionContext {
     public static String fingerprintOf(String toolName, String arguments) {
         try {
             String args = Strings.defaultIfBlank(arguments, "{}");
-            return fingerprintOf(toolName, JsonCodecFactory.instance().str2node(args));
+            return fingerprintOf(toolName, JsonCodecFactory.instance().parse(args));
         } catch (RuntimeException _) {
             // 解析失败必须换新指纹，防止坏 JSON 被当成同一调用
             return toolName + "|fp-fail-" + System.nanoTime();

@@ -353,7 +353,12 @@ public class DefaultModelGateway implements ModelGateway {
      */
     private static Map<?, ?> upstreamError(RestClientResponseException ex) {
         try {
-            return JSON.str2map(ex.getResponseBodyAsString()).get(ERROR) instanceof Map<?, ?> error ? error : Map.of();
+            Map<?, ?> body = JSON.str2map(ex.getResponseBodyAsString());
+            // 响应体空白或非对象时 str2map 为空，按无上游 error 对象处理
+            if (Objects.isNull(body)) {
+                return Map.of();
+            }
+            return body.get(ERROR) instanceof Map<?, ?> error ? error : Map.of();
         } catch (RuntimeException _) {
             return Map.of();
         }

@@ -234,7 +234,7 @@ public class EntityExtractor {
             return List.of();
         }
 
-        return JSON.str2obj(json, SEEDS);
+        return Objects.requireNonNullElse(JSON.str2obj(json, SEEDS), List.of());
     }
 
     /**

@@ -106,7 +106,7 @@ public record McpToolCallback(McpSyncClient mcpClient, McpSchema.Tool tool) impl
         try {
             var request = McpSchema.CallToolRequest
                 .builder(this.tool.name())
-                .arguments(CODEC.str2map(toolCallInput))
+                .arguments(Objects.requireNonNullElse(CODEC.str2map(toolCallInput), Map.of()))
                 .build();
 
             response = this.mcpClient.callTool(request);

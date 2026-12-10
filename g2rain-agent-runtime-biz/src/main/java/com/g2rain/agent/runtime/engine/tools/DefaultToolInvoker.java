@@ -484,7 +484,7 @@ public class DefaultToolInvoker implements ToolInvoker {
      */
     private static JsonNode parse(String text) {
         try {
-            return JSON.str2node(text);
+            return JSON.parse(text);
         } catch (RuntimeException _) {
             return JsonNodeFactory.instance.stringNode(text);
         }

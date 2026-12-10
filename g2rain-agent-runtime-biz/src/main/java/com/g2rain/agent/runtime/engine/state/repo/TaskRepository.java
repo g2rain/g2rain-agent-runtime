@@ -166,7 +166,7 @@ public class TaskRepository {
             return Map.of();
         }
 
-        return RepoSupport.JSON.str2obj(row.getShared(), RepoSupport.SHARED_MAP);
+        return Objects.requireNonNullElse(RepoSupport.JSON.str2obj(row.getShared(), RepoSupport.SHARED_MAP), Map.of());
     }
 
     /**
@@ -439,7 +439,7 @@ public class TaskRepository {
             return new ArrayList<>();
         }
 
-        return RepoSupport.JSON.str2obj(json, STRING_LIST);
+        return Objects.requireNonNullElse(RepoSupport.JSON.str2obj(json, STRING_LIST), new ArrayList<>());
     }
 
     /**
@@ -454,7 +454,7 @@ public class TaskRepository {
         }
 
         Map<String, String> parsed = RepoSupport.JSON.str2obj(json, RepoSupport.STRING_MAP);
-        if (parsed.isEmpty()) {
+        if (Objects.isNull(parsed) || parsed.isEmpty()) {
             return new LinkedHashMap<>();
         }
 

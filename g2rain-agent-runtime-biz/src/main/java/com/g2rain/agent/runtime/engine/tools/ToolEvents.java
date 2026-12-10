@@ -225,9 +225,11 @@ public class ToolEvents {
      * @return JSON 节点或原文
      */
     private static Object argsValue(String args) {
+        if (Strings.isBlank(args)) {
+            return args;
+        }
         try {
-            JsonNode node = JSON.str2node(args);
-            return Objects.isNull(node) ? args : node;
+            return JSON.parse(args);
         } catch (RuntimeException _) {
             return args;
         }

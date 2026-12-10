@@ -250,7 +250,7 @@ public final class RuntimeUtils {
      * @return 非空 JSON 节点
      */
     public static JsonNode argsNode(@Nullable String arguments) {
-        return Strings.isBlank(arguments) ? JsonNodeFactory.instance.objectNode() : JSON.str2node(arguments);
+        return Strings.isBlank(arguments) ? JsonNodeFactory.instance.objectNode() : JSON.parse(arguments);
     }
 
     /**
@@ -276,12 +276,9 @@ public final class RuntimeUtils {
         }
 
         try {
-            JsonNode schema = JSON.str2node(inputSchema);
-            if (Objects.isNull(schema)) {
-                return toolInput;
-            }
+            JsonNode schema = JSON.parse(inputSchema);
             JsonNode properties = schema.path(SCHEMA_PROPERTIES);
-            if (!(JSON.str2node(toolInput) instanceof ObjectNode args) || !properties.isObject()) {
+            if (!(JSON.parse(toolInput) instanceof ObjectNode args) || !properties.isObject()) {
                 return toolInput;
             }
 
@@ -299,8 +296,8 @@ public final class RuntimeUtils {
                     continue;
                 }
 
-                JsonNode parsed = JSON.str2node(text);
-                if (Objects.nonNull(parsed) && parsed.isArray()) {
+                JsonNode parsed = JSON.parse(text);
+                if (parsed.isArray()) {
                     args.set(property.getKey(), parsed);
                     changed = true;
                 }

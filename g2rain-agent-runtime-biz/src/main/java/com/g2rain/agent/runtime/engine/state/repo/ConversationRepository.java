@@ -110,7 +110,8 @@ public class ConversationRepository {
             return Map.of();
         }
 
-        return RepoSupport.JSON.str2obj(row.getSessionShared(), RepoSupport.SHARED_MAP);
+        return Objects.requireNonNullElse(RepoSupport.JSON.str2obj(row.getSessionShared(), RepoSupport.SHARED_MAP),
+            Map.of());
     }
 
     /**

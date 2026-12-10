@@ -319,15 +319,15 @@ public class DefaultPromptAssembler implements PromptAssembler {
      */
     private static JsonNode parseSchema(String inputSchema) {
         if (Strings.isBlank(inputSchema)) {
-            return JSON.str2obj(EMPTY_OBJ_SCHEMA, JsonNode.class);
+            return JSON.parse(EMPTY_OBJ_SCHEMA);
         }
 
         try {
-            return JSON.str2obj(inputSchema, JsonNode.class);
+            return JSON.parse(inputSchema);
         } catch (RuntimeException ex) {
             log.error("failed to parse schema", ex);
             // 非法 schema 退回空对象：模型接口要的是对象，原文字符串会让整次调用失败
-            return JSON.str2obj(EMPTY_OBJ_SCHEMA, JsonNode.class);
+            return JSON.parse(EMPTY_OBJ_SCHEMA);
         }
     }
 }

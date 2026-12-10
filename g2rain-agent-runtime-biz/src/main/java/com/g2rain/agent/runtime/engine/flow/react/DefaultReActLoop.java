@@ -442,7 +442,7 @@ public class DefaultReActLoop implements ReActLoop {
         SkillContract contract = context.contract();
         ToolSpec spec = Objects.isNull(contract) ? null : contract.tool(toolName);
         try {
-            return JSON.obj2str(ArgsBrief.masked(JSON.str2node(raw), spec));
+            return JSON.obj2str(ArgsBrief.masked(JSON.parse(raw), spec));
         } catch (RuntimeException _) {
             return raw;
         }

@@ -99,10 +99,11 @@ public class ArgPolicyInterceptor implements ToolInterceptor {
             if (Strings.isBlank(raw)) {
                 args = JsonNodeFactory.instance.objectNode();
             } else {
-                args = TOOL_ARGS_CODEC.str2obj(raw, JsonNode.class);
+                args = TOOL_ARGS_CODEC.parse(raw);
             }
 
-            if (Objects.isNull(args) || args.isNull()) {
+            // 字面量 null 按空对象继续走 required 校验
+            if (args.isNull()) {
                 args = JsonNodeFactory.instance.objectNode();
             }
         } catch (RuntimeException ex) {
@@ -148,7 +149,7 @@ public class ArgPolicyInterceptor implements ToolInterceptor {
         }
 
         try {
-            return JSON.str2obj(json, JsonNode.class);
+            return JSON.parse(json);
         } catch (RuntimeException ex) {
             log.error("failed to schemaOf", ex);
             // schema 非法时视为无 schema，narrowTopLevel 会跳过收窄

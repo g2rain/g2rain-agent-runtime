@@ -168,7 +168,7 @@ public final class EvidenceView {
         view.put(PARTIAL, true);
         view.set(SHAPE, shape(payload, cfg.getShapeMaxDepth(), cfg.getShapeMaxFields()));
         // 预览是合法 JSON，嵌回视图而不是再包一层字符串
-        view.set(PREVIEW, JSON.str2node(JsonClip.of(payload, cfg.getPreviewMaxChars())));
+        view.set(PREVIEW, JSON.parse(JsonClip.of(payload, cfg.getPreviewMaxChars())));
         view.put(READ, ModelHint.EVIDENCE_READ.text());
         return view;
     }

@@ -368,13 +368,13 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
         }
         String raw = store.get(SessionKeys.of(scope).payload(taskId, evidenceId));
         if (Strings.isNotBlank(raw)) {
-            return JSON.str2node(raw);
+            return JSON.parse(raw);
         }
         String cold = calls.response(evidenceId);
         if (Strings.isBlank(cold)) {
             cold = payloads.loadArtifact(evidenceId);
         }
-        return Strings.isBlank(cold) ? NullNode.getInstance() : JSON.str2node(cold);
+        return Strings.isBlank(cold) ? NullNode.getInstance() : JSON.parse(cold);
     }
 
     /**

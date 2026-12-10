@@ -349,7 +349,7 @@ public class ReactProjectionFactory {
         if (tokenMeter.count(node) <= runtimeProperties.getReact().getUpstreamItemMaxTokens()) {
             return node;
         }
-        return JSON.str2node(JsonClip.of(node, runtimeProperties.getReact().getPreviewMaxChars()));
+        return JSON.parse(JsonClip.of(node, runtimeProperties.getReact().getPreviewMaxChars()));
     }
 
     /**

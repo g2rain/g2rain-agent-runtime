@@ -155,7 +155,7 @@ public class WriteVerifier {
         if (Collections.isEmpty(verify.getArgs())) {
             return Strings.isBlank(request) ? "{}" : request;
         }
-        JsonNode original = Strings.isBlank(request) ? JsonNodeFactory.instance.objectNode() : JSON.str2node(request);
+        JsonNode original = Strings.isBlank(request) ? JsonNodeFactory.instance.objectNode() : JSON.parse(request);
         Map<String, Object> built = new LinkedHashMap<>();
         verify.getArgs().forEach((key, spec) -> {
             if (Objects.nonNull(spec.getConstant())) {

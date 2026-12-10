@@ -169,7 +169,7 @@ public final class CapabilityToolCallback implements ToolCallback {
     private static JsonNode parseArguments(String toolInput) {
         String raw = Strings.isBlank(toolInput) ? "{}" : toolInput;
         try {
-            return JSON.str2node(raw);
+            return JSON.parse(raw);
         } catch (RuntimeException ex) {
             String message = Objects.requireNonNullElse(ex.getMessage(), ex.getClass().getSimpleName());
             throw new CapabilityFailure(ModelHint.ARG_JSON_INVALID.text("detail", message),
