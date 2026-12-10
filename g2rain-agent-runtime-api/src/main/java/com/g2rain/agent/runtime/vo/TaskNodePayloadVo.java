@@ -61,6 +61,12 @@ public class TaskNodePayloadVo extends BaseVo {
     private String toolName;
 
     /**
+     * 节点空间字段名
+     */
+    @Schema(description = "节点空间字段名")
+    private String fieldName;
+
+    /**
      * 追踪号
      */
     @Schema(description = "追踪号")

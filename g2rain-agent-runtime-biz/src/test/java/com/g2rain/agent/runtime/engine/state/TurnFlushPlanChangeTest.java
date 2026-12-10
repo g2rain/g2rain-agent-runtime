@@ -95,7 +95,9 @@ class TurnFlushPlanChangeTest {
         TaskGraph graph = graph(N1, N2);
         DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph);
         DefaultNodeScope node = new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0);
+        DefaultNodeScope other = new DefaultNodeScope(turn, N2, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0);
         turn.attach(node);
+        turn.attach(other);
         seedAsHot(turn);
         node.output("body", new Sourced<>("x", new Source(SourceType.USER, "m1", ""), false));
 
@@ -107,6 +109,28 @@ class TurnFlushPlanChangeTest {
         assertThat(only.op()).isEqualTo(FlushOp.Op.HSET);
         assertThat(only.key()).isEqualTo(keys.space(TASK, N1));
         assertThat(only.field()).isEqualTo("outputs");
+        assertThat(diffOps(ops, keys)).noneMatch(op -> Objects.equals(op.key(), keys.space(TASK, N2)));
+    }
+
+    /** 两节点均已打开，只改 N1 → 不写 N2 空间。 */
+    @Test
+    void onlyChangedNodeSpace_isWritten() {
+        TaskGraph graph = graph(N1, N2);
+        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph);
+        DefaultNodeScope n1 = new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0);
+        DefaultNodeScope n2 = new DefaultNodeScope(turn, N2, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0);
+        turn.attach(n1);
+        turn.attach(n2);
+        seedAsHot(turn);
+        n1.output("v", new Sourced<>("1", new Source(SourceType.USER, "m1", ""), false));
+
+        SessionKeys keys = SessionKeys.of(turn);
+        List<FlushOp> spaceOps = diffOps(plan.ops(turn, keys), keys).stream()
+            .filter(op -> Objects.equals(op.key(), keys.space(TASK, N1))
+                || Objects.equals(op.key(), keys.space(TASK, N2)))
+            .toList();
+
+        assertThat(spaceOps).isNotEmpty().allMatch(op -> Objects.equals(op.key(), keys.space(TASK, N1)));
     }
 
     /** L3：淘汰实体 → entities HDEL。 */
@@ -131,7 +155,8 @@ class TurnFlushPlanChangeTest {
     @Test
     void l4_spaceFieldMissing_hdels() {
         DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
-        turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
+        DefaultNodeScope node = new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0);
+        turn.attach(node);
         seedAsHot(turn);
         SessionKeys keys = SessionKeys.of(turn);
         String spaceKey = keys.space(TASK, N1);
@@ -140,6 +165,8 @@ class TurnFlushPlanChangeTest {
         withGone.putAll(HashCodec.toHash(new NodeSpace(Map.of(), Map.of(), Map.of(), 0, 0, List.of())));
         withGone.put("gone", "1");
         turn.ledger().seedHash(spaceKey, withGone);
+        // 置脏后才比对空间，才能删掉账本里多出来的字段
+        node.round();
 
         List<FlushOp> ops = plan.ops(turn, SessionKeys.of(turn));
 

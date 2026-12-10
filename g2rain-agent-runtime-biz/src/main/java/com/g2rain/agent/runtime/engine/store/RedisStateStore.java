@@ -12,6 +12,7 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.node.JsonNodeFactory;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -112,7 +113,21 @@ public class RedisStateStore implements StateStore {
      */
     @Override
     public boolean flush(String stateKey, long fenceVersion, List<FlushOp> ops) {
-        String payload = JSON.obj2str(ops);
+        return flush(stateKey, fenceVersion, ops, JSON.obj2byte(ops));
+    }
+
+    /**
+     * 使用调用方已序列化的 ops JSON 下发，避免体积检查后再编一次。
+     *
+     * @param stateKey     会话 state Hash
+     * @param fenceVersion TurnScope 持有的 version
+     * @param ops          改动列表（本实现忽略，以 {@code encodedOps} 为准）
+     * @param encodedOps   ops 的 JSON 字节
+     * @return {@code true} 写入成功；{@code false} 栅栏不符
+     */
+    @Override
+    public boolean flush(String stateKey, long fenceVersion, List<FlushOp> ops, byte[] encodedOps) {
+        String payload = new String(encodedOps, StandardCharsets.UTF_8);
         Long ok = redis.execute(flushScript, List.of(stateKey), Long.toString(fenceVersion), payload);
         return Objects.equals(ok, 1L);
     }

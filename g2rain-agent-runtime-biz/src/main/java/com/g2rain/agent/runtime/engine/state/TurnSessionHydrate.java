@@ -32,6 +32,7 @@ import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.ConversationOwner;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.vo.ChatConversationVo;
+import com.g2rain.agent.runtime.vo.TaskInstanceVo;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
@@ -39,7 +40,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -143,6 +143,35 @@ public class TurnSessionHydrate {
         String traceId = RuntimeUtils.requireTraceId();
         String conversationId = request.getConversationId();
         SessionKeys keys = new SessionKeys(organId, conversationId);
+        FenceLoad fenceLoad = loadFence(keys, conversationId, userId, owner);
+        String createdTitle = Objects.isNull(fenceLoad.row())
+            ? conversations.create(conversationId, user, request.getUserInput())
+            : null;
+        DialogueLoad dialogueLoad = loadDialogue(keys, conversationId, fenceLoad.row());
+        TaskGroupLoad groupLoad = loadTaskGroup(keys, fenceLoad.fence(), conversationId);
+        ConversationFence fence = groupLoad.fence();
+        DefaultTurnScope turn = new DefaultTurnScope(organ, user, traceId, fence, dialogueLoad.dialogue(),
+            dialogueLoad.records(), dialogueLoad.entities(), groupLoad.task(), groupLoad.graph(),
+            groupLoad.checkpoint(), groupLoad.shared(), groupLoad.prior(), dialogueLoad.sessionShared(),
+            properties.getState().getDialogueMax(), properties.getAttachment().getMaxPerTurn(),
+            properties.getAttachment().getMaxChars());
+        turn.rememberSummary(summaryOf(fenceLoad.hash(), fenceLoad.row()));
+        turn.markCreated(createdTitle);
+        seedSession(turn, keys, dialogueLoad.entitiesHash(), dialogueLoad.sessionSharedHash());
+        attachTaskGroup(turn, keys, groupLoad);
+        return renewTurn(turn, keys, fence, groupLoad.cold());
+    }
+
+    /**
+     * 读会话栅栏：Redis state + 会话行回灌 userId / version / activeTaskId。
+     *
+     * @param keys           会话 Redis key
+     * @param conversationId 会话 id
+     * @param userId         当前用户 id 文本
+     * @param owner          会话归属
+     * @return 栅栏装载结果
+     */
+    private FenceLoad loadFence(SessionKeys keys, String conversationId, String userId, ConversationOwner owner) {
         Map<String, String> hash;
         try {
             hash = store.hGetAll(keys.state());
@@ -171,11 +200,19 @@ public class TurnSessionHydrate {
         if (!owner.owns(fence.userId())) {
             throw new BusinessException(RuntimeErrorCode.CONVERSATION_FORBIDDEN);
         }
-        // 本轮新建会话时记下标题，开局下发一次 TITLE
-        String createdTitle = Objects.isNull(row) ? conversations.create(conversationId, user, request.getUserInput()) : null;
+        return new FenceLoad(hash, row, fence);
+    }
+
+    /**
+     * 读交互历史、任务记录、实体与会话共享。
+     *
+     * @param keys           会话 Redis key
+     * @param conversationId 会话 id
+     * @param row            已查到的会话行；可空
+     * @return 对话装载结果
+     */
+    private DialogueLoad loadDialogue(SessionKeys keys, String conversationId, @Nullable ChatConversationVo row) {
         int dialogueMax = properties.getState().getDialogueMax();
-        int attachmentMaxPerTurn = properties.getAttachment().getMaxPerTurn();
-        int attachmentMaxChars = properties.getAttachment().getMaxChars();
         List<DialogueMessage> dialogue = StateCodec.dialogue(
             store.lRange(keys.dialogue(), 0, dialogueMax - 1L));
         if (Collections.isEmpty(dialogue)) {
@@ -191,8 +228,21 @@ public class TurnSessionHydrate {
         Map<String, String> sessionSharedHash = store.hGetAll(keys.sessionShared());
         Map<String, Sourced<?>> sessionShared = StateCodec.shared(sessionSharedHash);
         if (Collections.isEmpty(sessionShared)) {
-            sessionShared = new LinkedHashMap<>(conversations.loadSessionShared(conversationId));
+            // 复用 loadFence 已查到的会话行，不再 find
+            sessionShared = new LinkedHashMap<>(conversations.loadSessionShared(row));
         }
+        return new DialogueLoad(dialogue, records, entities, sessionShared, entitiesHash, sessionSharedHash);
+    }
+
+    /**
+     * 装载活动任务组（热或冷）；悬空或终态时清掉 activeTaskId。
+     *
+     * @param keys           会话 Redis key
+     * @param fence          当前栅栏
+     * @param conversationId 会话 id
+     * @return 任务组装载结果
+     */
+    private TaskGroupLoad loadTaskGroup(SessionKeys keys, ConversationFence fence, String conversationId) {
         TaskMetadata task = null;
         TaskGraph graph = new TaskGraph();
         TaskCheckpoint checkpoint = null;
@@ -229,28 +279,49 @@ public class TurnSessionHydrate {
                 }
             }
         }
-        DefaultTurnScope turn = new DefaultTurnScope(organ, user, traceId, fence, dialogue, records, entities, task,
-            graph, checkpoint, shared, prior, sessionShared, dialogueMax, attachmentMaxPerTurn, attachmentMaxChars);
-        turn.rememberSummary(summaryOf(keys, hash, row));
-        turn.markCreated(createdTitle);
-        seedSession(turn, keys, entitiesHash, sessionSharedHash);
+        return new TaskGroupLoad(fence, task, graph, checkpoint, shared, prior, cold, coldTaskId, hotLoaded);
+    }
+
+    /**
+     * 热组登记校验节点；冷组挂上全部节点空间。
+     *
+     * @param turn  本轮视图
+     * @param keys  会话 key
+     * @param group 任务组装载结果
+     */
+    private void attachTaskGroup(DefaultTurnScope turn, SessionKeys keys, TaskGroupLoad group) {
+        TaskGroup hotLoaded = group.hotLoaded();
         // 热组：记下加载时已校验的节点，轮中 key 缺失即视为淘汰；并用 hotGroup 已读数据登记
         if (Objects.nonNull(hotLoaded)) {
             List<String> verifiedIds = new ArrayList<>();
-            for (TaskNode node : graph.getNodes()) {
+            for (TaskNode node : group.graph().getNodes()) {
                 verifiedIds.add(node.getNodeId());
             }
             turn.markVerified(verifiedIds);
             seedHotGroup(turn, keys, hotLoaded.metadata().getTaskId(), hotLoaded);
         }
+        String coldTaskId = group.coldTaskId();
         // 冷组：图中全部节点立即从 MySQL 挂上，供本轮 begin flush 整组写回
         if (Strings.isNotBlank(coldTaskId)) {
-            for (TaskNode node : graph.getNodes()) {
+            for (TaskNode node : group.graph().getNodes()) {
                 String nodeId = node.getNodeId();
                 attach(turn, nodeId, graphs.loadSpace(coldTaskId, nodeId), calls.loadNodeEvidence(coldTaskId, nodeId));
             }
         }
-        List<KeyTtl> extra = groupTtl.renewals(keys, turn, groupTtl.of(task));
+    }
+
+    /**
+     * 续期会话与任务组，并在中断或冷组时规整。
+     *
+     * @param turn  本轮视图
+     * @param keys  会话 key
+     * @param fence 续期前栅栏
+     * @param cold  是否冷组
+     * @return 续期后的本轮视图
+     */
+    private DefaultTurnScope renewTurn(DefaultTurnScope turn, SessionKeys keys, ConversationFence fence, boolean cold) {
+        String traceId = turn.traceId();
+        List<KeyTtl> extra = groupTtl.renewals(keys, turn, groupTtl.of(turn.task().orElse(null)));
         RenewResult renewed;
         try {
             renewed = store.renew(keys.state(), traceId, properties.getState().getConversationTtl(), keys.sessionShared(),
@@ -264,30 +335,22 @@ public class TurnSessionHydrate {
         if (renewed.interrupted() || cold) {
             tidyInterrupt(turn, keys);
         }
-
         return turn;
     }
 
     /**
-     * Redis 没有摘要时从会话行回填，并写回 state 哈希。
+     * Redis 没有摘要时从会话行回填；不写 Redis，交给本轮首次 flush。
      *
-     * @param keys 会话 Redis key
      * @param hash 已读到的 state 哈希
      * @param row  会话行；可空
      * @return 摘要；没有时为 {@code null}
      */
-    private @Nullable DialogueSummary summaryOf(SessionKeys keys, Map<String, String> hash, @Nullable ChatConversationVo row) {
+    private @Nullable DialogueSummary summaryOf(Map<String, String> hash, @Nullable ChatConversationVo row) {
         DialogueSummary summary = DialogueSummary.read(hash);
         if (Objects.nonNull(summary) || Objects.isNull(row)) {
             return summary;
         }
-        summary = DialogueSummary.from(row.getSummary(), row.getSummaryUntilMs(), row.getSummaryUntilMessageId());
-        if (Objects.isNull(summary)) {
-            return null;
-        }
-        // 三字段一次写入，值已按 JSON 编码
-        store.hSet(keys.state(), summary.toHash());
-        return summary;
+        return DialogueSummary.from(row.getSummary(), row.getSummaryUntilMs(), row.getSummaryUntilMessageId());
     }
 
     /**
@@ -333,7 +396,9 @@ public class TurnSessionHydrate {
      * @return 冷组；MySQL 无元数据为 {@code null}
      */
     private @Nullable TaskGroup coldGroup(SessionKeys keys, String taskId) {
-        TaskMetadata metadata = tasks.loadMetadata(taskId);
+        // 元数据 / 共享 / 前情共用一次 findInstance
+        TaskInstanceVo row = tasks.findInstance(taskId);
+        TaskMetadata metadata = tasks.metadataOf(row);
         if (Objects.isNull(metadata)) {
             return null;
         }
@@ -348,8 +413,8 @@ public class TurnSessionHydrate {
         // 残留 key 按 Redis 图与 MySQL 图节点并集删除，避免旧字段混入
         store.del(keys.group(taskId, unionGraph(redisGraph, mysqlGraph)).toArray(String[]::new));
         TaskCheckpoint checkpoint = tasks.loadCheckpoint(taskId);
-        Map<String, Sourced<?>> shared = new LinkedHashMap<>(tasks.loadShared(taskId));
-        Prior prior = tasks.loadPrior(taskId);
+        Map<String, Sourced<?>> shared = new LinkedHashMap<>(tasks.sharedOf(row));
+        Prior prior = tasks.priorOf(row);
         return new TaskGroup(metadata, mysqlGraph, checkpoint, shared, prior, true, Map.of(), Map.of(), Map.of(), null,
             null);
     }
@@ -477,7 +542,7 @@ public class TurnSessionHydrate {
     }
 
     /**
-     * 构造节点视图并挂到本轮；证据按轮次排序。
+     * 构造节点视图并挂到本轮；证据顺序沿用调用方（冷库已按发生序，热态按 Hash 读回序）。
      *
      * @param turn     本轮视图
      * @param nodeId   节点 id
@@ -490,12 +555,60 @@ public class TurnSessionHydrate {
         if (Objects.isNull(space)) {
             space = new NodeSpace(Map.of(), Map.of(), Map.of(), 0, 0, List.of());
         }
-        List<EvidenceHead> ordered = new ArrayList<>(evidence);
-        ordered.sort(Comparator.comparingInt(EvidenceHead::round));
         DefaultNodeScope node = new DefaultNodeScope(turn, nodeId, space.inputs(), space.outputs(), space.state(),
-            ordered, space.actions(), space.rounds(), space.tokens());
+            evidence, space.actions(), space.rounds(), space.tokens());
         turn.attach(node);
         return node;
+    }
+
+    /**
+     * 会话栅栏装载结果。
+     *
+     * @param hash  已读 state 哈希
+     * @param row   会话行；可空
+     * @param fence 栅栏
+     * @author alpha
+     * @since 2026/12/10
+     */
+    private record FenceLoad(Map<String, String> hash, @Nullable ChatConversationVo row, ConversationFence fence) {
+    }
+
+    /**
+     * 对话与会话级 Hash 装载结果。
+     *
+     * @param dialogue          交互历史
+     * @param records           任务记录
+     * @param entities          实体索引
+     * @param sessionShared     会话共享
+     * @param entitiesHash      实体 Hash 原文
+     * @param sessionSharedHash 会话共享 Hash 原文
+     * @author alpha
+     * @since 2026/12/10
+     */
+    private record DialogueLoad(List<DialogueMessage> dialogue, List<TaskRecord> records,
+                                Map<String, EntityEntry> entities, Map<String, Sourced<?>> sessionShared,
+                                Map<String, String> entitiesHash, Map<String, String> sessionSharedHash) {
+    }
+
+    /**
+     * 活动任务组装载结果。
+     *
+     * @param fence      可能已清空 activeTaskId 的栅栏
+     * @param task       任务元数据；可空
+     * @param graph      任务图
+     * @param checkpoint 断点；可空
+     * @param shared     任务共享
+     * @param prior      前情；可空
+     * @param cold       是否冷组
+     * @param coldTaskId 冷组任务 id；可空
+     * @param hotLoaded  热组原始数据；可空
+     * @author alpha
+     * @since 2026/12/10
+     */
+    private record TaskGroupLoad(ConversationFence fence, @Nullable TaskMetadata task, TaskGraph graph,
+                                 @Nullable TaskCheckpoint checkpoint, Map<String, Sourced<?>> shared,
+                                 @Nullable Prior prior, boolean cold, @Nullable String coldTaskId,
+                                 @Nullable TaskGroup hotLoaded) {
     }
 
     /**

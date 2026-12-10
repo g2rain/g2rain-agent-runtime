@@ -20,5 +20,5 @@ public enum PayloadType {
      * 节点空间字段。
      * <p>超过内联上限的 inputs/outputs/便签 JSON，由 {@link SpaceSpill} 占位回源。</p>
      */
-    OUTPUT
+    SPACE_FIELD
 }

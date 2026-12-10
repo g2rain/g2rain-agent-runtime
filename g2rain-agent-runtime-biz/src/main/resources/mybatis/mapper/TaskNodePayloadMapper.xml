@@ -17,6 +17,7 @@
         <result column="node_id" property="nodeId" jdbcType="VARCHAR"/>
         <result column="payload_type" property="payloadType" jdbcType="VARCHAR"/>
         <result column="tool_name" property="toolName" jdbcType="VARCHAR"/>
+        <result column="field_name" property="fieldName" jdbcType="VARCHAR"/>
         <result column="trace_id" property="traceId" jdbcType="VARCHAR"/>
         <result column="payload_data" property="payloadData" jdbcType="LONGVARCHAR"/>
         <!-- deleteFlag字段（如果存在） -->
@@ -74,6 +75,10 @@
                         tool_name
                         <include refid="directionClause"/>
                     </when>
+                    <when test="item.column == 'fieldName'">
+                        field_name
+                        <include refid="directionClause"/>
+                    </when>
                     <when test="item.column == 'traceId'">
                         trace_id
                         <include refid="directionClause"/>
@@ -95,7 +100,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, payload_id, task_id, node_id, payload_type, tool_name, trace_id, payload_data,
+        organ_id, payload_id, task_id, node_id, payload_type, tool_name, field_name, trace_id, payload_data,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -106,7 +111,7 @@
         <!-- 基础字段值 -->
         #{createTime, jdbcType=TIMESTAMP}, #{updateTime, jdbcType=TIMESTAMP},
         <!-- 业务字段值 -->
-        #{organId, jdbcType=BIGINT}, #{payloadId, jdbcType=VARCHAR}, #{taskId, jdbcType=VARCHAR}, #{nodeId, jdbcType=VARCHAR}, #{payloadType, jdbcType=VARCHAR}, #{toolName, jdbcType=VARCHAR}, #{traceId, jdbcType=VARCHAR}, #{payloadData, jdbcType=LONGVARCHAR},
+        #{organId, jdbcType=BIGINT}, #{payloadId, jdbcType=VARCHAR}, #{taskId, jdbcType=VARCHAR}, #{nodeId, jdbcType=VARCHAR}, #{payloadType, jdbcType=VARCHAR}, #{toolName, jdbcType=VARCHAR}, #{fieldName, jdbcType=VARCHAR}, #{traceId, jdbcType=VARCHAR}, #{payloadData, jdbcType=LONGVARCHAR},
         <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
         0,
         <!-- version字段值（如果存在，设置默认值为0） -->
@@ -141,6 +146,9 @@
             <if test="toolName != null">
                 tool_name = #{toolName, jdbcType=VARCHAR},
             </if>
+            <if test="fieldName != null">
+                field_name = #{fieldName, jdbcType=VARCHAR},
+            </if>
             <if test="traceId != null">
                 trace_id = #{traceId, jdbcType=VARCHAR},
             </if>
@@ -161,7 +169,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, payload_id, task_id, node_id, payload_type, tool_name, trace_id, payload_data,
+        organ_id, payload_id, task_id, node_id, payload_type, tool_name, field_name, trace_id, payload_data,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -180,7 +188,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, payload_id, task_id, node_id, payload_type, tool_name, trace_id, payload_data,
+        organ_id, payload_id, task_id, node_id, payload_type, tool_name, field_name, trace_id, payload_data,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -241,6 +249,9 @@
             <if test="toolName != null">
                 AND tool_name = #{toolName, jdbcType=VARCHAR}
             </if>
+            <if test="fieldName != null">
+                AND field_name = #{fieldName, jdbcType=VARCHAR}
+            </if>
             <if test="traceId != null">
                 AND trace_id = #{traceId, jdbcType=VARCHAR}
             </if>
@@ -266,7 +277,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, payload_id, task_id, node_id, payload_type, tool_name, trace_id, payload_data,
+        organ_id, payload_id, task_id, node_id, payload_type, tool_name, field_name, trace_id, payload_data,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -279,7 +290,7 @@
             <!-- 基础字段值 -->
             #{item.createTime, jdbcType=TIMESTAMP}, #{item.updateTime, jdbcType=TIMESTAMP},
             <!-- 业务字段值 -->
-            #{item.organId, jdbcType=BIGINT}, #{item.payloadId, jdbcType=VARCHAR}, #{item.taskId, jdbcType=VARCHAR}, #{item.nodeId, jdbcType=VARCHAR}, #{item.payloadType, jdbcType=VARCHAR}, #{item.toolName, jdbcType=VARCHAR}, #{item.traceId, jdbcType=VARCHAR}, #{item.payloadData, jdbcType=LONGVARCHAR},
+            #{item.organId, jdbcType=BIGINT}, #{item.payloadId, jdbcType=VARCHAR}, #{item.taskId, jdbcType=VARCHAR}, #{item.nodeId, jdbcType=VARCHAR}, #{item.payloadType, jdbcType=VARCHAR}, #{item.toolName, jdbcType=VARCHAR}, #{item.fieldName, jdbcType=VARCHAR}, #{item.traceId, jdbcType=VARCHAR}, #{item.payloadData, jdbcType=LONGVARCHAR},
             <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
             0,
             <!-- version字段值（如果存在，设置默认值为0） -->
@@ -319,6 +330,9 @@
             </if>
             <if test="toolName != null">
                 tool_name = #{toolName, jdbcType=VARCHAR},
+            </if>
+            <if test="fieldName != null">
+                field_name = #{fieldName, jdbcType=VARCHAR},
             </if>
             <if test="traceId != null">
                 trace_id = #{traceId, jdbcType=VARCHAR},
@@ -379,7 +393,7 @@
         SELECT
         id,
         create_time, update_time,
-        organ_id, payload_id, task_id, node_id, payload_type, tool_name, trace_id, payload_data,
+        organ_id, payload_id, task_id, node_id, payload_type, tool_name, field_name, trace_id, payload_data,
         delete_flag,
         version
         FROM task_node_payload

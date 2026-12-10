@@ -80,6 +80,11 @@ public final class DefaultNodeScope implements NodeScope {
     private long tokens;
 
     /**
+     * 节点空间是否相对上次成功 flush 有过写入（输入 / 产出 / 便签 / 动作 / 轮次 / token）。
+     */
+    private boolean dirty;
+
+    /**
      * @param turn     本轮视图
      * @param nodeId   节点 id
      * @param inputs   已绑定 inputs
@@ -232,6 +237,7 @@ public final class DefaultNodeScope implements NodeScope {
         while (limit > 0 && actions.size() > limit) {
             actions.removeFirst();
         }
+        dirty = true;
     }
 
     /**
@@ -245,7 +251,11 @@ public final class DefaultNodeScope implements NodeScope {
         if (Collections.isEmpty(inputs)) {
             return;
         }
+        int before = this.inputs.size();
         inputs.forEach(this.inputs::putIfAbsent);
+        if (this.inputs.size() != before) {
+            dirty = true;
+        }
     }
 
     /**
@@ -258,6 +268,7 @@ public final class DefaultNodeScope implements NodeScope {
     public void output(String key, Sourced<?> value) {
         // 输出允许覆盖同名临时值；最终来源随最后一次受契约允许的写入保存。
         outputs.put(key, value);
+        dirty = true;
     }
 
     /**
@@ -271,10 +282,12 @@ public final class DefaultNodeScope implements NodeScope {
         // null 表示删除便签，非 null 才写入节点私有状态。
         if (Objects.isNull(value)) {
             state.remove(key);
+            dirty = true;
             return;
         }
 
         state.put(key, value);
+        dirty = true;
     }
 
     /**
@@ -308,6 +321,7 @@ public final class DefaultNodeScope implements NodeScope {
     @Override
     public void round() {
         this.rounds++;
+        dirty = true;
     }
 
     /**
@@ -318,6 +332,7 @@ public final class DefaultNodeScope implements NodeScope {
     @Override
     public void spend(long tokens) {
         this.tokens += Math.max(0, tokens);
+        dirty = true;
     }
 
     /**
@@ -327,5 +342,21 @@ public final class DefaultNodeScope implements NodeScope {
      */
     public NodeSpace space() {
         return new NodeSpace(inputs(), outputs(), state(), rounds(), tokens(), actions());
+    }
+
+    /**
+     * 节点空间相对上次成功 flush 是否有过写入。
+     *
+     * @return 有过写入为 {@code true}
+     */
+    public boolean dirty() {
+        return dirty;
+    }
+
+    /**
+     * flush 成功后清除脏标记。
+     */
+    public void clearDirty() {
+        dirty = false;
     }
 }

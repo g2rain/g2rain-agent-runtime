@@ -25,6 +25,7 @@ import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.vo.ChatConversationVo;
+import com.g2rain.agent.runtime.vo.TaskInstanceVo;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -120,7 +121,7 @@ class TurnSessionHydrateTest {
         row.setStateVersion(1L);
         lenient().when(conversations.find(CONV)).thenReturn(row);
         lenient().when(conversations.loadDialogue(anyString(), anyInt())).thenReturn(List.of());
-        lenient().when(conversations.loadSessionShared(anyString())).thenReturn(Map.of());
+        lenient().when(conversations.loadSessionShared(org.mockito.ArgumentMatchers.any())).thenReturn(Map.of());
         lenient().when(tasks.loadRecords(anyString(), anyInt())).thenReturn(List.of());
     }
 
@@ -179,11 +180,9 @@ class TurnSessionHydrateTest {
         store.evict(keys.space(TASK, NODE_B));
         TaskMetadata mysqlMeta = metadata(TaskStatus.RUNNING);
         TaskGraph mysqlGraph = graph(NODE_A, NODE_B);
-        when(tasks.loadMetadata(TASK)).thenReturn(mysqlMeta);
+        stubColdTask(mysqlMeta, Map.of(), null);
         when(graphs.load(TASK)).thenReturn(mysqlGraph);
         when(tasks.loadCheckpoint(TASK)).thenReturn(null);
-        when(tasks.loadShared(TASK)).thenReturn(Map.of());
-        when(tasks.loadPrior(TASK)).thenReturn(null);
         when(graphs.loadSpace(eq(TASK), anyString())).thenReturn(null);
         when(calls.loadNodeEvidence(eq(TASK), anyString())).thenReturn(List.of());
 
@@ -201,11 +200,9 @@ class TurnSessionHydrateTest {
         TaskMetadata mysqlMeta = metadata(TaskStatus.SUSPENDED);
         TaskGraph mysqlGraph = graph(NODE_A);
         EvidenceHead started = startedEvidence("e1", 1);
-        when(tasks.loadMetadata(TASK)).thenReturn(mysqlMeta);
+        stubColdTask(mysqlMeta, Map.of(), null);
         when(graphs.load(TASK)).thenReturn(mysqlGraph);
         when(tasks.loadCheckpoint(TASK)).thenReturn(null);
-        when(tasks.loadShared(TASK)).thenReturn(Map.of());
-        when(tasks.loadPrior(TASK)).thenReturn(null);
         when(graphs.loadSpace(TASK, NODE_A)).thenReturn(null);
         when(calls.loadNodeEvidence(TASK, NODE_A)).thenReturn(List.of(started));
 
@@ -223,11 +220,9 @@ class TurnSessionHydrateTest {
         TaskNode running = node(NODE_A, NodeStatus.RUNNING);
         TaskGraph mysqlGraph = new TaskGraph();
         mysqlGraph.setNodes(List.of(running));
-        when(tasks.loadMetadata(TASK)).thenReturn(metadata(TaskStatus.RUNNING));
+        stubColdTask(metadata(TaskStatus.RUNNING), Map.of(), null);
         when(graphs.load(TASK)).thenReturn(mysqlGraph);
         when(tasks.loadCheckpoint(TASK)).thenReturn(null);
-        when(tasks.loadShared(TASK)).thenReturn(Map.of());
-        when(tasks.loadPrior(TASK)).thenReturn(null);
         when(graphs.loadSpace(TASK, NODE_A)).thenReturn(null);
         when(calls.loadNodeEvidence(TASK, NODE_A)).thenReturn(List.of(startedEvidence("e1", 1)));
 
@@ -266,7 +261,8 @@ class TurnSessionHydrateTest {
     @Test
     void t9_coldMissingMysqlMetadata_clearsActiveTask() {
         seedFence(null);
-        when(tasks.loadMetadata(TASK)).thenReturn(null);
+        when(tasks.findInstance(TASK)).thenReturn(null);
+        when(tasks.metadataOf(null)).thenReturn(null);
 
         DefaultTurnScope turn = load();
 
@@ -289,11 +285,9 @@ class TurnSessionHydrateTest {
     @Test
     void w8_load_coldTerminal_clearsActiveTask() {
         seedFence(null);
-        when(tasks.loadMetadata(TASK)).thenReturn(metadata(TaskStatus.SUCCEEDED));
+        stubColdTask(metadata(TaskStatus.SUCCEEDED), Map.of(), null);
         when(graphs.load(TASK)).thenReturn(graph(NODE_A));
         when(tasks.loadCheckpoint(TASK)).thenReturn(null);
-        when(tasks.loadShared(TASK)).thenReturn(Map.of());
-        when(tasks.loadPrior(TASK)).thenReturn(null);
 
         DefaultTurnScope turn = load();
 
@@ -314,17 +308,40 @@ class TurnSessionHydrateTest {
             .isEqualTo(RuntimeErrorCode.STATE_UNAVAILABLE.code());
     }
 
+    /** 冷装载：会话栅栏、任务组共享、节点空间均从 MySQL 回填。 */
+    @Test
+    void coldLoad_restoresSessionTaskAndNodeSpace() {
+        seedFence(null);
+        TaskMetadata mysqlMeta = metadata(TaskStatus.RUNNING);
+        TaskGraph mysqlGraph = graph(NODE_A);
+        NodeSpace mysqlSpace = new NodeSpace(Map.of(),
+            Map.of("body", sourced("from-mysql")), Map.of(), 2, 3L, List.of());
+        stubColdTask(mysqlMeta, Map.of("shared", sourced("s1")), null);
+        when(graphs.load(TASK)).thenReturn(mysqlGraph);
+        when(tasks.loadCheckpoint(TASK)).thenReturn(null);
+        when(graphs.loadSpace(TASK, NODE_A)).thenReturn(mysqlSpace);
+        when(calls.loadNodeEvidence(TASK, NODE_A)).thenReturn(List.of());
+
+        DefaultTurnScope turn = load();
+
+        assertThat(turn.conversation().activeTaskId()).isEqualTo(TASK);
+        assertThat(turn.shared()).containsKey("shared");
+        assertThat(turn.shared().get("shared").value()).isEqualTo("s1");
+        DefaultNodeScope node = turn.node(NODE_A).orElseThrow();
+        assertThat(node.outputs().get("body").value()).isEqualTo("from-mysql");
+        assertThat(node.rounds()).isEqualTo(2);
+        assertThat(node.tokens()).isEqualTo(3L);
+    }
+
     /** T12：冷组 load → flush → 再 load 判为热组。 */
     @Test
     void t12_coldFlushThenLoad_becomesHot() {
         seedFence(null);
         TaskMetadata mysqlMeta = metadata(TaskStatus.RUNNING);
         TaskGraph mysqlGraph = graph(NODE_A, NODE_B);
-        when(tasks.loadMetadata(TASK)).thenReturn(mysqlMeta);
+        stubColdTask(mysqlMeta, Map.of("k", sourced("from-mysql")), null);
         when(graphs.load(TASK)).thenReturn(mysqlGraph);
         when(tasks.loadCheckpoint(TASK)).thenReturn(null);
-        when(tasks.loadShared(TASK)).thenReturn(Map.of("k", sourced("from-mysql")));
-        when(tasks.loadPrior(TASK)).thenReturn(null);
         when(graphs.loadSpace(eq(TASK), anyString())).thenReturn(null);
         when(calls.loadNodeEvidence(eq(TASK), anyString())).thenReturn(List.of());
 
@@ -337,7 +354,7 @@ class TurnSessionHydrateTest {
         assertThat(second.shared()).containsKey("k");
         assertThat(second.shared().get("k").value()).isEqualTo("from-mysql");
         assertThat(second.nodes()).isEmpty();
-        verify(tasks, never()).loadMetadata(TASK);
+        verify(tasks, never()).findInstance(TASK);
         verify(tasks, never()).loadCheckpoint(TASK);
         verify(graphs, never()).load(TASK);
         verify(graphs, never()).loadSpace(eq(TASK), anyString());
@@ -525,10 +542,27 @@ class TurnSessionHydrateTest {
 
     private static EvidenceHead startedEvidence(String id, int round) {
         return new EvidenceHead(id, "tool.write", SideEffect.WRITE, EvidenceStatus.STARTED, null, null, null,
-            FailureKind.NONE, "idem-1", "hash", null, null, null, null, null, round, "old-trace", null);
+            FailureKind.NONE, "idem-1", "hash", null, null, null, List.of(), null, round, "old-trace", null);
     }
 
     private static Sourced<?> sourced(String value) {
         return new Sourced<>(value, new Source(SourceType.USER, "m1", ""), false);
+    }
+
+    /**
+     * 冷组：一次 findInstance，元数据 / 共享 / 前情都从该行取。
+     *
+     * @param meta   元数据；可空表示无行
+     * @param shared 任务共享
+     * @param prior  前情；可空
+     */
+    private void stubColdTask(@org.jspecify.annotations.Nullable TaskMetadata meta,
+                              Map<String, Sourced<?>> shared,
+                              @org.jspecify.annotations.Nullable Prior prior) {
+        TaskInstanceVo row = Objects.isNull(meta) ? null : new TaskInstanceVo();
+        when(tasks.findInstance(TASK)).thenReturn(row);
+        when(tasks.metadataOf(row)).thenReturn(meta);
+        when(tasks.sharedOf(row)).thenReturn(shared);
+        when(tasks.priorOf(row)).thenReturn(prior);
     }
 }

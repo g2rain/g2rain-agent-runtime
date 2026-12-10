@@ -72,6 +72,13 @@ public class TaskNodePayloadDto extends BaseDto {
     private String toolName;
 
     /**
+     * 节点空间字段名
+     */
+    @Size(max = 256)
+    @Schema(description = "节点空间字段名", maxLength = 256)
+    private String fieldName;
+
+    /**
      * 追踪号
      */
     @Size(max = 64)

@@ -71,4 +71,50 @@ class SpaceCodecTest {
 
         assertThat(codec.decode(Map.of(HashCodec.MARK, ""))).isNull();
     }
+
+    /** 超长字段溢出后读回原文。 */
+    @Test
+    void spillField_roundTrip_restoresBody() {
+        String longText = "y".repeat(128);
+        NodeSpace space = new NodeSpace(
+            Map.of(),
+            Map.of("body", new Sourced<>(longText, new Source(SourceType.USER, "m1", ""), false)),
+            Map.of(),
+            0,
+            0L,
+            List.of());
+
+        Map<String, String> encoded = codec.encode("t1", "n1", space);
+        SpaceSpill spill = JsonCodecFactory.instance().str2obj(encoded.get("outputs"), SpaceSpill.class);
+        assertThat(spill).isNotNull();
+        assertThat(spill.valid()).isTrue();
+        when(payloads.loadSpaceField(spill.payloadId())).thenReturn(
+            JsonCodecFactory.instance().obj2str(space.outputs()));
+
+        NodeSpace decoded = codec.decode(encoded);
+
+        assertThat(decoded).isNotNull();
+        assertThat(decoded.outputs().get("body").value()).isEqualTo(longText);
+    }
+
+    /** 普通对象字段以 `{` 开头，但不被当成溢出占位。 */
+    @Test
+    void ordinaryObjectField_notTreatedAsSpill() {
+        Map<String, Object> nested = Map.of("kind", "ORDER", "id", "1");
+        NodeSpace space = new NodeSpace(
+            Map.of(),
+            Map.of(),
+            Map.of("draft", nested),
+            0,
+            0L,
+            List.of());
+
+        Map<String, String> encoded = codec.encode("t1", "n1", space);
+        assertThat(encoded.get("state")).startsWith("{");
+
+        NodeSpace decoded = codec.decode(encoded);
+
+        assertThat(decoded).isNotNull();
+        assertThat(decoded.state().get("draft")).isEqualTo(nested);
+    }
 }

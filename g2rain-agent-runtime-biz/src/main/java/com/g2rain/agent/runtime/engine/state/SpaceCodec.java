@@ -17,11 +17,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 节点空间与 Redis Hash 互转；单字段超限时落 {@code task_node_payload} 并换成溢出占位。
@@ -33,6 +39,17 @@ import java.util.Objects;
 @Component
 @RequiredArgsConstructor
 public class SpaceCodec {
+
+    /**
+     * 空间 Hash 保留字段：值为溢出字段名列表的 JSON；不参与 {@link NodeSpace} 绑定。
+     */
+    public static final String SPILL_FIELDS = "_spillFields";
+
+    /**
+     * 溢出字段名列表的反序列化类型。
+     */
+    private static final TypeReference<List<String>> SPILL_NAMES = new TypeReference<>() {
+    };
 
     /**
      * 属性与嵌套 JSON 编解码。
@@ -62,7 +79,18 @@ public class SpaceCodec {
         int max = properties.getState().getSpaceFieldMaxBytes();
         Map<String, String> out = new LinkedHashMap<>();
         out.put(HashCodec.MARK, "");
-        hash.forEach((field, raw) -> out.put(field, spillField(taskId, nodeId, field, raw, max)));
+        List<String> spills = new ArrayList<>();
+        hash.forEach((field, raw) -> {
+            String encoded = spillField(taskId, nodeId, field, raw, max);
+            out.put(field, encoded);
+            // 编码后与原文不同即已溢出：记入保留字段名单，读回只还原名单内字段
+            if (!encoded.equals(raw)) {
+                spills.add(field);
+            }
+        });
+        if (Collections.isNotEmpty(spills)) {
+            out.put(SPILL_FIELDS, JSON.obj2str(spills));
+        }
         return out;
     }
 
@@ -80,7 +108,7 @@ public class SpaceCodec {
     }
 
     /**
-     * Redis Hash → 节点空间：跳过 {@link HashCodec#MARK}，还原溢出占位；只有 MARK 时为 {@code null}。
+     * Redis Hash → 节点空间：跳过 {@link HashCodec#MARK} 与 {@link #SPILL_FIELDS}，按名单还原溢出占位；只有 MARK 时为 {@code null}。
      *
      * @param hash Redis hGetAll
      * @return 节点空间；只有占位或空为 {@code null}
@@ -90,27 +118,63 @@ public class SpaceCodec {
     }
 
     /**
-     * 把溢出占位还原成完整字段 JSON（供 ledger 按溢出前口径登记）。
+     * 把溢出占位还原成完整字段 JSON（供 ledger 按溢出前口径登记）；保留 {@link #SPILL_FIELDS} 供后续合并。
      *
      * @param hash Redis hGetAll
      * @return 还原后的 Hash
      */
     public Map<String, String> expanded(Map<String, String> hash) {
-        return expand(hash);
+        Map<String, String> out = expand(hash);
+        String meta = hash.get(SPILL_FIELDS);
+        // 热打开时把溢出名单一并登记，flush 增量合并时还能对上
+        if (Strings.isNotBlank(meta)) {
+            out.put(SPILL_FIELDS, meta);
+        }
+        return out;
     }
 
     /**
-     * 把溢出占位还原成完整字段 JSON。
+     * 从空间 Hash 读取溢出字段名名单；缺失或非法为空列表。
+     *
+     * @param hash 空间 Hash（可含保留字段）
+     * @return 溢出字段名；没有为空列表
+     */
+    public static List<String> spillNamesOf(Map<String, String> hash) {
+        String raw = hash.get(SPILL_FIELDS);
+        if (Strings.isBlank(raw)) {
+            return List.of();
+        }
+        try {
+            List<String> names = JSON.str2obj(raw, SPILL_NAMES);
+            return Objects.isNull(names) ? List.of() : List.copyOf(names);
+        } catch (JacksonException _) {
+            return List.of();
+        }
+    }
+
+    /**
+     * 把溢出占位还原成完整字段 JSON；只处理 {@link #SPILL_FIELDS} 名单内的字段。
      *
      * @param hash Redis hGetAll
-     * @return 还原后的 Hash
+     * @return 还原后的 Hash（不含保留字段）
      */
     private Map<String, String> expand(Map<String, String> hash) {
         if (Collections.isEmpty(hash)) {
             return hash;
         }
+        Set<String> spills = new LinkedHashSet<>(spillNamesOf(hash));
         Map<String, String> out = new LinkedHashMap<>();
-        hash.forEach((field, raw) -> out.put(field, expandField(raw)));
+        hash.forEach((field, raw) -> {
+            // 保留字段不参与 NodeSpace 绑定
+            if (Objects.equals(field, SPILL_FIELDS)) {
+                return;
+            }
+            if (spills.contains(field)) {
+                out.put(field, expandSpill(raw));
+                return;
+            }
+            out.put(field, raw);
+        });
         return out;
     }
 
@@ -139,18 +203,15 @@ public class SpaceCodec {
     }
 
     /**
-     * 占位则读 OUTPUT；读不到则失败关闭。
+     * 按占位读 SPACE_FIELD；读不到则失败关闭。
      *
      * @param raw Redis 字段文本
-     * @return 完整 JSON；非占位则原样返回
+     * @return 完整 JSON
      */
-    private String expandField(String raw) {
-        if (Strings.isBlank(raw) || !raw.trim().startsWith("{")) {
-            return raw;
-        }
-        SpaceSpill spill = JSON.str2obj(raw, SpaceSpill.class);
-        if (Objects.isNull(spill) || !spill.valid()) {
-            return raw;
+    private String expandSpill(String raw) {
+        SpaceSpill spill = SpaceSpill.read(raw);
+        if (Objects.isNull(spill)) {
+            throw new BusinessException(RuntimeErrorCode.STATE_UNAVAILABLE);
         }
         String body = payloads.loadSpaceField(spill.payloadId());
         if (Strings.isBlank(body)) {

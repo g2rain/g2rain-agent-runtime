@@ -84,9 +84,7 @@ public class ConversationRepository {
      * @return 新建时写入的标题；已存在或无标题时为空
      */
     public @Nullable String create(String conversationId, Long userId, @Nullable String titleHint) {
-        if (Objects.nonNull(find(conversationId))) {
-            return null;
-        }
+        // 调用方已用 find 确认不存在，不再重复查询
         String title = Strings.isNotBlank(titleHint) ? RuntimeUtils.clip(titleHint.trim(), CONV_TITLE_MAX) : null;
         ChatConversationDto dto = new ChatConversationDto();
         dto.setConversationId(conversationId);
@@ -99,13 +97,12 @@ public class ConversationRepository {
     }
 
     /**
-     * 从 {@code chat_conversation.session_shared} 回灌会话共享值。
+     * 从已查到的会话行回灌会话共享值。
      *
-     * @param conversationId 会话 id
+     * @param row 会话行；可空
      * @return 会话记忆（已确认、可跨任务继承的字段）；没有为不可变空 Map
      */
-    public Map<String, Sourced<?>> loadSessionShared(String conversationId) {
-        ChatConversationVo row = find(conversationId);
+    public Map<String, Sourced<?>> loadSessionShared(@Nullable ChatConversationVo row) {
         if (Objects.isNull(row) || Strings.isBlank(row.getSessionShared())) {
             return Map.of();
         }

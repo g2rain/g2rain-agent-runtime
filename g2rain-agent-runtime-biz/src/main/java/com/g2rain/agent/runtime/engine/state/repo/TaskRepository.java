@@ -99,35 +99,54 @@ public class TaskRepository {
      */
     public @Nullable TaskMetadata loadMetadata(String taskId) {
         try {
-            TaskInstanceVo vo = findTask(taskId);
-            if (Objects.isNull(vo) || Strings.isBlank(vo.getStatus())) {
-                return null;
-            }
-            TaskMetadata metadata = new TaskMetadata();
-            metadata.setTaskId(vo.getTaskId());
-            metadata.setConversationId(vo.getConversationId());
-            metadata.setAgentId(vo.getAgentId());
-            metadata.setGoalSummary(vo.getGoalSummary());
-            metadata.setRequest(vo.getRequest());
-            metadata.setFinalMessage(vo.getFinalMessage());
-            metadata.setCurrentNodeId(vo.getCurrentNodeId());
-            metadata.setStatus(TaskStatus.valueOf(vo.getStatus()));
-            metadata.setVersion(Objects.requireNonNullElse(vo.getStateVersion(), 0L));
-            if (Objects.nonNull(vo.getSuspendedTime())) {
-                metadata.setSuspendedAt(RuntimeUtils.epochOf(vo.getSuspendedTime()));
-            }
-            if (Objects.nonNull(vo.getStartedTime())) {
-                metadata.setStartedAt(RuntimeUtils.epochOf(vo.getStartedTime()));
-            }
-            metadata.setTraceId(vo.getTraceId());
-            metadata.setSourceMessageId(vo.getSourceMessageId());
-            metadata.setSpecPins(parseSpecPins(vo.getSpecPins()));
-            metadata.setSkillRevisionId(vo.getSkillRevisionId());
-            return metadata;
+            return metadataOf(findTask(taskId));
         } catch (Exception e) {
             log.warn("[TaskRepository] loadMetadata failed taskId={}", taskId, e);
             throw RepoSupport.unavailable(e);
         }
+    }
+
+    /**
+     * 按任务 id 读 {@code task_instance} 行，供冷组元数据 / 共享 / 前情共用。
+     *
+     * @param taskId 任务 id
+     * @return 行；没有为 {@code null}
+     */
+    public @Nullable TaskInstanceVo findInstance(String taskId) {
+        return findTask(taskId);
+    }
+
+    /**
+     * 任务行 → 元数据。
+     *
+     * @param vo 任务行；可空
+     * @return 元数据；没有行或状态为空为 {@code null}
+     */
+    public @Nullable TaskMetadata metadataOf(@Nullable TaskInstanceVo vo) {
+        if (Objects.isNull(vo) || Strings.isBlank(vo.getStatus())) {
+            return null;
+        }
+        TaskMetadata metadata = new TaskMetadata();
+        metadata.setTaskId(vo.getTaskId());
+        metadata.setConversationId(vo.getConversationId());
+        metadata.setAgentId(vo.getAgentId());
+        metadata.setGoalSummary(vo.getGoalSummary());
+        metadata.setRequest(vo.getRequest());
+        metadata.setFinalMessage(vo.getFinalMessage());
+        metadata.setCurrentNodeId(vo.getCurrentNodeId());
+        metadata.setStatus(TaskStatus.valueOf(vo.getStatus()));
+        metadata.setVersion(Objects.requireNonNullElse(vo.getStateVersion(), 0L));
+        if (Objects.nonNull(vo.getSuspendedTime())) {
+            metadata.setSuspendedAt(RuntimeUtils.epochOf(vo.getSuspendedTime()));
+        }
+        if (Objects.nonNull(vo.getStartedTime())) {
+            metadata.setStartedAt(RuntimeUtils.epochOf(vo.getStartedTime()));
+        }
+        metadata.setTraceId(vo.getTraceId());
+        metadata.setSourceMessageId(vo.getSourceMessageId());
+        metadata.setSpecPins(parseSpecPins(vo.getSpecPins()));
+        metadata.setSkillRevisionId(vo.getSkillRevisionId());
+        return metadata;
     }
 
     /**
@@ -169,7 +188,16 @@ public class TaskRepository {
      * @return 任务记忆（本任务按 path 读写的共享值）；没有为不可变空 Map
      */
     public Map<String, Sourced<?>> loadShared(String taskId) {
-        TaskInstanceVo row = findTask(taskId);
+        return sharedOf(findTask(taskId));
+    }
+
+    /**
+     * 任务行 → 任务共享值。
+     *
+     * @param row 任务行；可空
+     * @return 任务记忆；没有为不可变空 Map
+     */
+    public Map<String, Sourced<?>> sharedOf(@Nullable TaskInstanceVo row) {
         if (Objects.isNull(row) || Strings.isBlank(row.getShared())) {
             return Map.of();
         }
@@ -185,7 +213,16 @@ public class TaskRepository {
      * @return 任务前情（上一任务留给下一任务的衔接包）；没有为 {@code null}
      */
     public @Nullable Prior loadPrior(String taskId) {
-        TaskInstanceVo row = findTask(taskId);
+        return priorOf(findTask(taskId));
+    }
+
+    /**
+     * 任务行 → 前情。
+     *
+     * @param row 任务行；可空
+     * @return 前情；没有为 {@code null}
+     */
+    public @Nullable Prior priorOf(@Nullable TaskInstanceVo row) {
         if (Objects.isNull(row) || Strings.isBlank(row.getPrior())) {
             return null;
         }

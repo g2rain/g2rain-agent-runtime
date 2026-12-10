@@ -337,10 +337,11 @@ public class GraphRepository {
      * @return 行；没有为 {@code null}
      */
     private @Nullable TaskGraphNodeVo findNode(String taskId, String nodeId) {
-        return listNodes(taskId).stream()
-            .filter(vo -> nodeId.equals(vo.getNodeId()))
-            .findFirst()
-            .orElse(null);
+        TaskGraphNodeSelectDto query = new TaskGraphNodeSelectDto();
+        query.setTaskId(taskId);
+        query.setNodeId(nodeId);
+        List<TaskGraphNodeVo> list = taskGraphNodeService.selectList(query);
+        return list.isEmpty() ? null : list.getFirst();
     }
 
     /**

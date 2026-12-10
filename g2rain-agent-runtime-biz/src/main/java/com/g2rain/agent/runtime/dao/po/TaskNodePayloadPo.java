@@ -51,6 +51,11 @@ public class TaskNodePayloadPo extends BasePo {
     private String toolName;
 
     /**
+     * 节点空间字段名
+     */
+    private String fieldName;
+
+    /**
      * 追踪号
      */
     private String traceId;

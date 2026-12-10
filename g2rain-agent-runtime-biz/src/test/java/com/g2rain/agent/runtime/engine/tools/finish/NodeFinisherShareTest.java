@@ -57,8 +57,15 @@ class NodeFinisherShareTest {
         finishPolicy = mock(FinishPolicy.class);
         when(finishPolicy.evaluate(any())).thenReturn(FinishDecision.allow());
         platformCatalog = mock(PlatformCatalog.class);
-        finisher = new NodeFinisher(finishPolicy, new EntityExtractor(platformCatalog, mock(RuntimeProperties.class)),
-            mock(EvidenceReader.class), mock(RuntimeStateFacade.class), new RuntimeProperties());
+        EntityExtractor extractor = new EntityExtractor(platformCatalog, mock(RuntimeProperties.class));
+        RuntimeStateFacade stateFacade = mock(RuntimeStateFacade.class);
+        // finish 经门面沉淀 share；mock 门面转调真实 EntityExtractor
+        org.mockito.Mockito.doAnswer(invocation -> {
+            extractor.captureOutputs(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(stateFacade).captureOutputs(any(), any());
+        finisher = new NodeFinisher(finishPolicy, extractor, mock(EvidenceReader.class), stateFacade,
+            new RuntimeProperties());
     }
 
     /** N8：平台同名 share 输出 → 拒绝且未 DONE、未写共享。 */

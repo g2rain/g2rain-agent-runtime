@@ -40,6 +40,19 @@ public interface StateStore {
     boolean flush(String stateKey, long fenceVersion, List<FlushOp> ops);
 
     /**
+     * 按本轮栅栏原子写入；{@code encodedOps} 为已序列化的 ops JSON，避免体积检查后再编一次。
+     *
+     * @param stateKey     会话 state Hash
+     * @param fenceVersion TurnScope 持有的 version
+     * @param ops          改动列表（内存实现直接应用）
+     * @param encodedOps   ops 的 JSON 字节（Redis 实现直接下发）
+     * @return {@code true} 写入成功；{@code false} 栅栏不符
+     */
+    default boolean flush(String stateKey, long fenceVersion, List<FlushOp> ops, byte[] encodedOps) {
+        return flush(stateKey, fenceVersion, ops);
+    }
+
+    /**
      * 读 String 值。
      *
      * @param key Redis key

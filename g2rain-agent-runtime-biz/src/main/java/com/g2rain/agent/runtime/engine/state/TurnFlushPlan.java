@@ -6,6 +6,7 @@ import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.task.ClosedTask;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.NodeSpace;
@@ -132,15 +133,19 @@ public class TurnFlushPlan {
      * @param delta 本轮对比确认内容
      */
     private void submit(DefaultTurnScope turn, SessionKeys keys, List<FlushOp> state, LedgerDelta delta) {
-        byte[] bytes = JSON.obj2byte(state);
-        if (bytes.length > properties.getState().getFlushMaxBytes()) {
+        List<FlushOp> payloads = payloadOps(turn, keys);
+        // 状态部分只序列化一次：体积检查与发送共用
+        byte[] stateBytes = JSON.obj2byte(state);
+        if (stateBytes.length > properties.getState().getFlushMaxBytes()) {
             throw new BusinessException(RuntimeErrorCode.STATE_WRITE_FAILED);
         }
-        List<FlushOp> all = new ArrayList<>(state);
-        all.addAll(payloadOps(turn, keys));
+        List<FlushOp> all = new ArrayList<>(state.size() + payloads.size());
+        all.addAll(state);
+        all.addAll(payloads);
+        byte[] encoded = payloads.isEmpty() ? stateBytes : concatJsonArrays(stateBytes, JSON.obj2byte(payloads));
         boolean ok;
         try {
-            ok = store.flush(keys.state(), turn.conversation().version(), all);
+            ok = store.flush(keys.state(), turn.conversation().version(), all, encoded);
         } catch (RuntimeException e) {
             log.error("failed to submit", e);
             throw new BusinessException(RuntimeErrorCode.STATE_UNAVAILABLE);
@@ -150,9 +155,32 @@ public class TurnFlushPlan {
             throw new BusinessException(RuntimeErrorCode.STATE_FENCED);
         }
         turn.ledger().commit(delta);
+        turn.nodes().values().forEach(DefaultNodeScope::clearDirty);
         turn.markDialogueFlushed();
         turn.markPayloadsFlushed();
         StateSizeProbe.record(all);
+    }
+
+    /**
+     * 拼接两个 JSON 数组字节，供状态 ops 与报文 ops 一次发给 Lua。
+     *
+     * @param left  左侧数组（状态）
+     * @param right 右侧数组（报文）
+     * @return 合并后的数组 JSON
+     */
+    private static byte[] concatJsonArrays(byte[] left, byte[] right) {
+        // "[]" 空数组直接取另一侧；否则去掉左尾 ] 与右首 [，中间补逗号
+        if (left.length <= 2) {
+            return right;
+        }
+        if (right.length <= 2) {
+            return left;
+        }
+        byte[] out = new byte[left.length + right.length - 1];
+        System.arraycopy(left, 0, out, 0, left.length - 1);
+        out[left.length - 1] = (byte) ',';
+        System.arraycopy(right, 1, out, left.length, right.length - 1);
+        return out;
     }
 
     /**
@@ -204,8 +232,8 @@ public class TurnFlushPlan {
     private List<FlushOp> ops(DefaultTurnScope turn, SessionKeys keys, LedgerDelta delta) {
         List<FlushOp> ops = new ArrayList<>();
         FlushLedger ledger = turn.ledger();
-        // 栅栏：renew.lua 也会写 state，不走对比，每次全量 HSET + null 字段 HDEL
-        writeFence(ops, keys, turn.conversation());
+        // 栅栏：renew.lua 也会写 state，不走对比，每次全量 HSET + null 字段 HDEL；摘要随栅栏写入
+        writeFence(ops, keys, turn.conversation(), turn.summary().orElse(null));
         long dialogueMax = properties.getState().getDialogueMax();
         turn.pendingDialogue().forEach(message ->
             ops.add(FlushOp.lpushTrim(keys.dialogue(), StateCodec.message(message), dialogueMax)));
@@ -222,17 +250,23 @@ public class TurnFlushPlan {
     }
 
     /**
-     * 会话栅栏每次全量写：非空字段 HSET，null 字段 HDEL；不登记 ledger。
+     * 会话栅栏每次全量写：非空字段 HSET，null 字段 HDEL；有摘要时一并写入；不登记 ledger。
      *
-     * @param ops   改动
-     * @param keys  会话 key
-     * @param fence 栅栏
+     * @param ops     改动
+     * @param keys    会话 key
+     * @param fence   栅栏
+     * @param summary 会话摘要；可空
      */
-    private static void writeFence(List<FlushOp> ops, SessionKeys keys, ConversationFence fence) {
+    private static void writeFence(List<FlushOp> ops, SessionKeys keys, ConversationFence fence,
+                                   @Nullable DialogueSummary summary) {
         String key = keys.state();
         StateCodec.fenceHash(fence).forEach((field, value) -> ops.add(FlushOp.hset(key, field, value, null)));
         for (String field : StateCodec.fenceCleared(fence)) {
             ops.add(FlushOp.hdel(key, field));
+        }
+        // 回灌或本轮持有的摘要走 flush.lua，与栅栏同一次提交
+        if (Objects.nonNull(summary)) {
+            summary.toHash().forEach((field, value) -> ops.add(FlushOp.hset(key, field, value, null)));
         }
     }
 
@@ -261,14 +295,16 @@ public class TurnFlushPlan {
             StateCodec.priorValue(turn.prior().orElse(null)), ttlMs);
         List<EvidenceHead> openedEvidence = new ArrayList<>();
         Set<String> opened = turn.nodes().keySet();
-        // 节点级：先比溢出前内容，只对变化字段做溢出编码
+        // 节点级：脏节点或尚未登记的空间才序列化比对；证据每次比对
         turn.nodes().values().forEach(node -> {
-            NodeSpace space = node.space();
             String spaceKey = keys.space(taskId, node.nodeId());
-            Map<String, String> plain = new LinkedHashMap<>();
-            plain.put(HashCodec.MARK, "");
-            plain.putAll(HashCodec.toHash(space));
-            applySpace(ops, delta, ledger, spaces, taskId, node.nodeId(), spaceKey, plain, ttlMs);
+            if (node.dirty() || !ledger.hasHash(spaceKey)) {
+                NodeSpace space = node.space();
+                Map<String, String> plain = new LinkedHashMap<>();
+                plain.put(HashCodec.MARK, "");
+                plain.putAll(HashCodec.toHash(space));
+                applySpace(ops, delta, ledger, spaces, taskId, node.nodeId(), spaceKey, plain, ttlMs);
+            }
             applyHash(ops, delta, ledger, keys.evidence(taskId, node.nodeId()),
                 StateCodec.evidenceHash(node.evidence()), ttlMs);
             openedEvidence.addAll(node.evidence());
@@ -392,19 +428,53 @@ public class TurnFlushPlan {
     private static void applySpace(List<FlushOp> ops, LedgerDelta delta, FlushLedger ledger, SpaceCodec spaces,
                                    String taskId, String nodeId, String key, Map<String, String> plain,
                                    long ttlMs) {
-        HashDiff diff = ledger.diff(key, plain);
-        for (Map.Entry<String, String> entry : diff.put().entrySet()) {
+        Map<String, String> previous = ledger.fields(key);
+        List<String> spills = new ArrayList<>(SpaceCodec.spillNamesOf(previous));
+        Map<String, String> prevContent = new LinkedHashMap<>(previous);
+        prevContent.remove(SpaceCodec.SPILL_FIELDS);
+        for (Map.Entry<String, String> entry : plain.entrySet()) {
             String field = entry.getKey();
-            String value = Objects.equals(field, HashCodec.MARK)
-                ? entry.getValue()
-                : spaces.encodeField(taskId, nodeId, field, entry.getValue());
-            ops.add(FlushOp.hset(key, field, value, ttlMs));
+            String value = entry.getValue();
+            // 与已确认溢出前内容相同：跳过，避免超长字段重复落库
+            if (Objects.equals(prevContent.get(field), value)) {
+                continue;
+            }
+            String encoded = Objects.equals(field, HashCodec.MARK)
+                ? value
+                : spaces.encodeField(taskId, nodeId, field, value);
+            ops.add(FlushOp.hset(key, field, encoded, ttlMs));
+            if (!Objects.equals(field, HashCodec.MARK)) {
+                // 编码后与原文不同即已溢出
+                if (!encoded.equals(value)) {
+                    if (!spills.contains(field)) {
+                        spills.add(field);
+                    }
+                } else {
+                    spills.remove(field);
+                }
+            }
         }
-        for (String field : diff.delete()) {
-            ops.add(FlushOp.hdel(key, field));
+        for (String field : prevContent.keySet()) {
+            if (!plain.containsKey(field)) {
+                ops.add(FlushOp.hdel(key, field));
+                spills.remove(field);
+            }
         }
-        // 账本按溢出前口径确认，下次对比仍不触发重复落库
-        delta.confirmHash(key, plain);
+        String spillJson = spills.isEmpty() ? null : JSON.obj2str(spills);
+        String prevSpill = previous.get(SpaceCodec.SPILL_FIELDS);
+        if (Objects.nonNull(spillJson)) {
+            if (!Objects.equals(spillJson, prevSpill)) {
+                ops.add(FlushOp.hset(key, SpaceCodec.SPILL_FIELDS, spillJson, ttlMs));
+            }
+        } else if (Strings.isNotBlank(prevSpill)) {
+            ops.add(FlushOp.hdel(key, SpaceCodec.SPILL_FIELDS));
+        }
+        // 账本按溢出前口径确认，并带上溢出名单供下次增量合并
+        Map<String, String> confirmed = new LinkedHashMap<>(plain);
+        if (Objects.nonNull(spillJson)) {
+            confirmed.put(SpaceCodec.SPILL_FIELDS, spillJson);
+        }
+        delta.confirmHash(key, confirmed);
     }
 
     /**
@@ -458,7 +528,8 @@ public class TurnFlushPlan {
      */
     private void writePayload(List<FlushOp> ops, SessionKeys keys, DefaultTurnScope turn, String taskId,
                               String evidenceId, @Nullable JsonNode payload, Set<String> protectedNodes, long taskTtlMs) {
-        String body = JSON.obj2str(payload);
+        // payload 为 null 时写成 JSON null 文本，避免 FlushOp 收到空引用
+        String body = Objects.requireNonNullElse(JSON.obj2str(payload), "null");
         String owner = ownerNodeId(turn, evidenceId);
         Long ttlMs = payloadTtlMs(turn, owner, protectedNodes, taskTtlMs);
         if (Objects.isNull(ttlMs)) {
