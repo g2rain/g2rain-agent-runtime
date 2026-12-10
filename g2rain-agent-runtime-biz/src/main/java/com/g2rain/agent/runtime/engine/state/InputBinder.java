@@ -144,9 +144,7 @@ final class InputBinder {
         int dot = path.indexOf('.');
         String type = dot < 0 ? path : path.substring(0, dot);
         String attr = dot < 0 ? DISPLAY_NAME : path.substring(dot + 1);
-        return turn.prior().flatMap(prior -> prior.entities().entrySet().stream()
-                .filter(entry -> entry.getKey().startsWith(type + ":"))
-                .reduce((_, last) -> last)
+        return turn.prior().flatMap(prior -> prior.latest(type)
                 .map(entry -> toSourced(type, entry.getKey(), entry.getValue(), attr)))
             .orElse(null);
     }

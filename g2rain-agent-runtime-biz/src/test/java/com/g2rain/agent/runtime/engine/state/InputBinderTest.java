@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.spec.SourceType;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.JsonNodeFactory;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -64,6 +65,30 @@ class InputBinderTest {
         assertThat(bound.get("priorVal").value()).isEqualTo("文章A");
         assertThat(bound.get("outputsVal").value()).isEqualTo("u");
         assertThat(bound.get("unknownVal").value()).isEqualTo("n");
+    }
+
+    /**
+     * 同类两个实体：插入顺序与 seenAt 先后相反时，{@code prior.<type>} 取 seenAt 最大者。
+     */
+    @Test
+    void prior_sameType_picksMaxSeenAt() {
+        LinkedHashMap<String, EntityEntry> entities = new LinkedHashMap<>();
+        // 较新的先插入、较旧的后插入，与时间先后相反
+        entities.put("article:2", new EntityEntry("新文章", JsonNodeFactory.instance.objectNode(), null, null, 200L, 1));
+        entities.put("article:1", new EntityEntry("旧文章", JsonNodeFactory.instance.objectNode(), null, null, 100L, 1));
+
+        TurnScope turn = mock(TurnScope.class);
+        when(turn.prior()).thenReturn(Optional.of(new Prior(List.of(), entities, List.of())));
+        when(turn.sessionShared()).thenReturn(Map.of());
+        when(turn.shared()).thenReturn(Map.of());
+        when(turn.graph()).thenReturn(graphWith(new com.g2rain.agent.runtime.domain.graph.TaskNode()));
+
+        SkillContract contract = new SkillContract();
+        contract.setInputs(Map.of("priorVal", from("prior.article")));
+
+        Map<String, Sourced<?>> bound = InputBinder.resolve(turn, "n1", contract, Map.of());
+
+        assertThat(bound.get("priorVal").value()).isEqualTo("新文章");
     }
 
     private static InputSpec from(String expression) {

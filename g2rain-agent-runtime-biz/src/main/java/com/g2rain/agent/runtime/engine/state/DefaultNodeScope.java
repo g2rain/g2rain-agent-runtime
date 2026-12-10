@@ -141,7 +141,7 @@ public final class DefaultNodeScope implements NodeScope {
      */
     @Override
     public Map<String, Sourced<?>> inputs() {
-        return Map.copyOf(inputs);
+        return Collections.orderedCopy(inputs);
     }
 
     /**
@@ -151,7 +151,7 @@ public final class DefaultNodeScope implements NodeScope {
      */
     @Override
     public Map<String, Sourced<?>> outputs() {
-        return Map.copyOf(outputs);
+        return Collections.orderedCopy(outputs);
     }
 
     /**
@@ -161,7 +161,7 @@ public final class DefaultNodeScope implements NodeScope {
      */
     @Override
     public Map<String, Object> state() {
-        return Map.copyOf(state);
+        return Collections.orderedCopy(state);
     }
 
     /**

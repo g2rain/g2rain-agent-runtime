@@ -119,8 +119,8 @@ public class DefaultTurnPipeline implements TurnPipeline {
         RejectedReply rejected = entry.failedReply();
         // 闸门拒答：不进 doRun，仍要写交互历史后立刻返回
         if (Objects.nonNull(rejected)) {
-            // 无待处理是提示而非失败；其它拒答才置 failed，避免后续阶段误推进
-            boolean notice = RuntimeMessage.NOTHING_PENDING.text().equals(rejected.content());
+            // 按拒答种类判断：提示不算失败，失败性拒答才置 failed
+            boolean notice = !rejected.failed();
             TurnResult early = notice
                 ? TurnResult.done(rejected.conversationId(), rejected.taskId(), rejected.content())
                 : TurnResult.fail(rejected.conversationId(), rejected.taskId(), rejected.content());

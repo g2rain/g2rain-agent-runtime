@@ -25,6 +25,7 @@ import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
+import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -379,7 +380,7 @@ public final class DefaultTurnScope implements TurnScope {
      */
     @Override
     public Map<String, EntityEntry> entities() {
-        return Map.copyOf(entities);
+        return Collections.orderedCopy(entities);
     }
 
     /**
@@ -435,7 +436,7 @@ public final class DefaultTurnScope implements TurnScope {
      */
     @Override
     public Map<String, Sourced<?>> shared() {
-        return Map.copyOf(shared);
+        return Collections.orderedCopy(shared);
     }
 
     /**
@@ -451,7 +452,7 @@ public final class DefaultTurnScope implements TurnScope {
      */
     @Override
     public Map<String, Sourced<?>> sessionShared() {
-        return Map.copyOf(sessionShared);
+        return Collections.orderedCopy(sessionShared);
     }
 
     /**

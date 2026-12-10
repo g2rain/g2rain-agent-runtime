@@ -80,7 +80,7 @@ public final class DefaultTurnEntryGuard implements TurnEntryGuard {
         ResumeAction requested = request.getAction();
         // 带了确认/拒绝/取消，但现场没有可恢复断点：直接拒回，避免空跑协议
         if (isCheckpointAction(requested) && !hasLiveCheckpoint(turn, taskId)) {
-            return EntryResult.reject(new RejectedReply(conversationId, Strings.blankToNull(taskId),
+            return EntryResult.reject(RejectedReply.notice(conversationId, Strings.blankToNull(taskId),
                 RuntimeMessage.NOTHING_PENDING.text()));
         }
 
@@ -95,7 +95,7 @@ public final class DefaultTurnEntryGuard implements TurnEntryGuard {
 
         TaskCheckpoint checkpoint = turn.checkpoint().orElse(null);
         if (Objects.isNull(checkpoint)) {
-            return EntryResult.reject(new RejectedReply(conversationId, taskId, RuntimeMessage.TASK_GONE.text()));
+            return EntryResult.reject(RejectedReply.failed(conversationId, taskId, RuntimeMessage.TASK_GONE.text()));
         }
 
         String focusNodeId = metadata.getCurrentNodeId();
@@ -126,17 +126,17 @@ public final class DefaultTurnEntryGuard implements TurnEntryGuard {
                 return acceptOpening(agentId, skillKey, skillRevisionId);
             }
 
-            return EntryResult.reject(new RejectedReply(conversationId, taskId, RuntimeMessage.ACTION_MISSING.text()));
+            return EntryResult.reject(RejectedReply.failed(conversationId, taskId, RuntimeMessage.ACTION_MISSING.text()));
         }
 
         ResumeAction action = resolveAction(request.getAction(), checkpoint);
         if (Objects.isNull(action)) {
-            return EntryResult.reject(new RejectedReply(conversationId, taskId, RuntimeMessage.ACTION_MISSING.text()));
+            return EntryResult.reject(RejectedReply.failed(conversationId, taskId, RuntimeMessage.ACTION_MISSING.text()));
         }
 
         String actionError = validateAction(action, checkpoint);
         if (Objects.nonNull(actionError)) {
-            return EntryResult.reject(new RejectedReply(conversationId, taskId, actionError));
+            return EntryResult.reject(RejectedReply.failed(conversationId, taskId, actionError));
         }
 
         if (answersFollowUp(action, checkpoint, request.getUserInput())) {
@@ -253,11 +253,11 @@ public final class DefaultTurnEntryGuard implements TurnEntryGuard {
 
         AgentCatalogItemVo profile = agentProfiles.resolveProfile(agentId);
         if (Objects.isNull(profile)) {
-            return EntryResult.reject(new RejectedReply(conversationId, null, RuntimeMessage.AGENT_MISSING.text()));
+            return EntryResult.reject(RejectedReply.failed(conversationId, null, RuntimeMessage.AGENT_MISSING.text()));
         }
 
         if (!ResourceStatus.ACTIVE.name().equals(profile.getStatus())) {
-            return EntryResult.reject(new RejectedReply(conversationId, null, RuntimeMessage.AGENT_DISABLED.text()));
+            return EntryResult.reject(RejectedReply.failed(conversationId, null, RuntimeMessage.AGENT_DISABLED.text()));
         }
 
         return null;
