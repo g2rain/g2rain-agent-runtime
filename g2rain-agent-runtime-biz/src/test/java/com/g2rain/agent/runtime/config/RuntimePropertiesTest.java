@@ -20,4 +20,17 @@ class RuntimePropertiesTest {
         assertThat(capacity.getReservedOutputTokens()).isEqualTo(4000);
         assertThat(capacity.getEstimateMargin()).isEqualTo(0.1d);
     }
+
+    @Test
+    void streamAndChatDefaults() {
+        RuntimeProperties properties = new RuntimeProperties();
+
+        assertThat(properties.getStream().getMaxLen()).isEqualTo(2000);
+        assertThat(properties.getStream().getRetention()).hasMinutes(10);
+        assertThat(properties.getStream().getMaxLifetime()).hasHours(2);
+        assertThat(properties.getStream().getPollInterval()).hasMillis(500);
+        assertThat(properties.getChat().getConversationPageSize()).isEqualTo(20);
+        assertThat(properties.getChat().getMessagePageSize()).isEqualTo(30);
+        assertThat(properties.getChat().getMaxPageSize()).isEqualTo(100);
+    }
 }

@@ -7,7 +7,6 @@ import com.g2rain.agent.runtime.domain.state.TurnStatus;
 import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.dto.ChatConversationSelectDto;
-import com.g2rain.agent.runtime.dto.ChatMessageSelectDto;
 import com.g2rain.agent.runtime.dto.ChatProgressSelectDto;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnPipeline;
@@ -34,13 +33,16 @@ import com.g2rain.agent.runtime.vo.ChatProgressVo;
 import com.g2rain.common.exception.SystemErrorCode;
 import com.g2rain.common.utils.Asserts;
 import com.g2rain.common.utils.Collections;
+import com.g2rain.common.utils.Moments;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.common.web.PrincipalContextHolder;
 import com.g2rain.data.redis.DistributedLock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -208,26 +210,47 @@ public class ConversationServiceImpl implements ConversationService {
     }
 
     @Override
-    public List<ChatConversationVo> listConversations() {
-        ChatConversationSelectDto select = ownerSelect();
-        select.setSorts(List.of("lastMessageTime,desc"));
-        return chatConversationService.selectSummaryList(select);
+    public List<ChatConversationVo> listConversations(@Nullable String beforeTime, @Nullable Long beforeId,
+                                                      @Nullable Integer size) {
+        ChatConversationSelectDto owner = ownerSelect();
+        int pageSize = resolvePageSize(size, runtimeProperties.getChat().getConversationPageSize());
+        // 与 lastMessageTime 出参同格式；空串当无游标
+        LocalDateTime cursorTime = Strings.isBlank(beforeTime) ? null : Moments.parse(beforeTime);
+        return chatConversationService.selectSummaryByCursor(
+            owner.getOrganId(), owner.getUserIds(), cursorTime, beforeId, pageSize);
     }
 
     @Override
-    public List<ChatMessageVo> listMessages(String conversationId) {
+    public List<ChatMessageVo> listMessages(String conversationId, @Nullable Long beforeMs, @Nullable Long beforeId,
+                                            @Nullable Integer size) {
+        ensureConversationOwned(conversationId);
+        int pageSize = resolvePageSize(size, runtimeProperties.getChat().getMessagePageSize());
+        List<ChatMessageVo> messages = chatMessageService.selectByCursor(
+            PrincipalContextHolder.getOrganId(), conversationId, beforeMs, beforeId, pageSize);
+        // 只给本批消息挂执行步骤
+        attachProgress(conversationId, messages);
+        return messages;
+    }
+
+    @Override
+    public void ensureConversationOwned(String conversationId) {
         Asserts.isTrue(Strings.isNotBlank(conversationId), SystemErrorCode.PARAM_REQUIRED, "conversationId");
         ChatConversationSelectDto select = ownerSelect();
         select.setConversationId(conversationId);
         requireOwned(chatConversationService.selectSummaryList(select));
+    }
 
-        ChatMessageSelectDto messageSelect = new ChatMessageSelectDto();
-        messageSelect.setOrganId(PrincipalContextHolder.getOrganId());
-        messageSelect.setConversationId(conversationId);
-        messageSelect.setSorts(List.of("createdAtMs,asc", "id,asc"));
-        List<ChatMessageVo> messages = chatMessageService.selectList(messageSelect);
-        attachProgress(conversationId, messages);
-        return messages;
+    /**
+     * 解析分页 size：缺省用配置，超过上限按上限；非正数视为缺省。
+     *
+     * @param size        客户端传入；可空
+     * @param defaultSize 配置缺省
+     * @return 实际查询条数
+     */
+    private int resolvePageSize(@Nullable Integer size, int defaultSize) {
+        int max = runtimeProperties.getChat().getMaxPageSize();
+        int requested = Objects.isNull(size) || size <= 0 ? defaultSize : size;
+        return Math.min(requested, max);
     }
 
     /**

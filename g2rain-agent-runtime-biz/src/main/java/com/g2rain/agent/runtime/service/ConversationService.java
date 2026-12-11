@@ -5,6 +5,7 @@ import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.TurnResult;
 import com.g2rain.agent.runtime.vo.ChatConversationVo;
 import com.g2rain.agent.runtime.vo.ChatMessageVo;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
@@ -31,22 +32,37 @@ public interface ConversationService {
     TurnResult send(TurnRequest request);
 
     /**
-     * 当前主体（员工或匿名访客）的会话列表，按最近消息时间倒序。
+     * 当前主体（员工或匿名访客）的会话列表，按最近消息时间倒序的游标分页。
      * <p>
      * 与通用 CRUD 区分：通用接口按机构隔离，供管理平台查看整个机构的会话；这里只返回当前主体自己的数据。
      * </p>
      *
-     * @return 会话列表
+     * @param beforeTime 游标时间（与 {@code lastMessageTime} 同格式）；与 beforeId 一起表示上一批最后一条；可空为第一页
+     * @param beforeId   游标行主键；可空
+     * @param size       本批条数；可空用配置缺省，超过上限按上限
+     * @return 本批会话；条数小于 size 即没有更多
      */
-    List<ChatConversationVo> listConversations();
+    List<ChatConversationVo> listConversations(@Nullable String beforeTime, @Nullable Long beforeId, @Nullable Integer size);
 
     /**
-     * 当前主体某个会话的消息，按时间正序；会话须属于当前主体。
+     * 当前主体某个会话的消息游标分页；会话须属于当前主体。
+     * <p>取严格早于游标的最近一批，按时间正序返回。</p>
      *
      * @param conversationId 会话标识
-     * @return 消息列表
+     * @param beforeMs       游标时间（createdAtMs）；可空为最近一批
+     * @param beforeId       游标行主键；可空
+     * @param size           本批条数；可空用配置缺省，超过上限按上限
+     * @return 本批消息；条数小于 size 即没有更早
      */
-    List<ChatMessageVo> listMessages(String conversationId);
+    List<ChatMessageVo> listMessages(String conversationId, @Nullable Long beforeMs, @Nullable Long beforeId,
+                                     @Nullable Integer size);
+
+    /**
+     * 校验会话属于当前主体；不存在或不属于时抛无权。
+     *
+     * @param conversationId 会话标识
+     */
+    void ensureConversationOwned(String conversationId);
 
     /**
      * 删除当前主体的会话；会话须属于当前主体。

@@ -7,7 +7,6 @@ import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.event.EventPublisher;
 import com.g2rain.agent.runtime.event.StepEvents;
-import com.g2rain.agent.runtime.dto.ChatMessageSelectDto;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.service.ChatConversationService;
 import com.g2rain.agent.runtime.service.ChatMessageService;
@@ -17,7 +16,6 @@ import com.g2rain.agent.runtime.vo.ChatMessageVo;
 import com.g2rain.agent.runtime.vo.ChatProgressVo;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.exception.SystemErrorCode;
-import com.g2rain.common.model.SortItem;
 import com.g2rain.common.web.PrincipalContext;
 import com.g2rain.common.web.PrincipalContextHolder;
 import com.g2rain.data.redis.DistributedLock;
@@ -26,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,8 +32,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -63,26 +65,24 @@ class ConversationServiceImplChatTest {
 
     @Test
     void listConversations_shouldForceCurrentOwner() {
-        runAs(77L, () -> service.listConversations());
+        runAs(77L, () -> service.listConversations(null, null, null));
 
-        ArgumentCaptor<ChatConversationSelectDto> captor = ArgumentCaptor.forClass(ChatConversationSelectDto.class);
-        verify(chatConversationService).selectSummaryList(captor.capture());
-        assertEquals(10001L, captor.getValue().getOrganId());
-        assertEquals(List.of(77L), captor.getValue().getUserIds());
-        assertNull(captor.getValue().getUserId());
-        SortItem sort = captor.getValue().getSafeSorts().getFirst();
-        assertEquals("lastMessageTime", sort.getColumn());
-        assertEquals("DESC", sort.getDirection());
+        verify(chatConversationService).selectSummaryByCursor(eq(10001L), eq(List.of(77L)), isNull(), isNull(), eq(20));
     }
 
     @Test
     void listConversations_includesVisitorAndEmployeeOwners() {
-        runAs(77L, 88L, () -> service.listConversations());
+        runAs(77L, 88L, () -> service.listConversations(null, null, null));
 
-        ArgumentCaptor<ChatConversationSelectDto> captor = ArgumentCaptor.forClass(ChatConversationSelectDto.class);
-        verify(chatConversationService).selectSummaryList(captor.capture());
-        assertEquals(10001L, captor.getValue().getOrganId());
-        assertEquals(List.of(77L, 88L), captor.getValue().getUserIds());
+        verify(chatConversationService).selectSummaryByCursor(eq(10001L), eq(List.of(77L, 88L)), isNull(), isNull(), eq(20));
+    }
+
+    @Test
+    void listConversations_capsSizeAndPassesCursor() {
+        runAs(77L, () -> service.listConversations("2026-01-07 12:00:00", 9L, 500));
+
+        verify(chatConversationService).selectSummaryByCursor(eq(10001L), eq(List.of(77L)),
+            eq(java.time.LocalDateTime.of(2026, 1, 7, 12, 0, 0)), eq(9L), eq(100));
     }
 
     @Test
@@ -90,10 +90,11 @@ class ConversationServiceImplChatTest {
         when(chatConversationService.selectSummaryList(any())).thenReturn(List.of());
 
         runAs(77L, () -> {
-            BusinessException ex = assertThrows(BusinessException.class, () -> service.listMessages("c-other"));
+            BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.listMessages("c-other", null, null, null));
             assertEquals(RuntimeErrorCode.CONVERSATION_FORBIDDEN.code(), ex.getErrorCode());
         });
-        verify(chatMessageService, never()).selectList(any());
+        verify(chatMessageService, never()).selectByCursor(any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -141,16 +142,35 @@ class ConversationServiceImplChatTest {
     void listMessages_ofOwnConversation_shouldQueryByConversation() {
         when(chatConversationService.selectSummaryList(any())).thenReturn(List.of(new ChatConversationVo()));
 
-        runAs(77L, 88L, () -> service.listMessages("c-own"));
+        runAs(77L, 88L, () -> service.listMessages("c-own", null, null, null));
 
         ArgumentCaptor<ChatConversationSelectDto> ownerCaptor = ArgumentCaptor.forClass(ChatConversationSelectDto.class);
         verify(chatConversationService).selectSummaryList(ownerCaptor.capture());
         assertEquals(List.of(77L, 88L), ownerCaptor.getValue().getUserIds());
 
-        ArgumentCaptor<ChatMessageSelectDto> captor = ArgumentCaptor.forClass(ChatMessageSelectDto.class);
-        verify(chatMessageService).selectList(captor.capture());
-        assertEquals("c-own", captor.getValue().getConversationId());
-        assertEquals(10001L, captor.getValue().getOrganId());
+        verify(chatMessageService).selectByCursor(eq(10001L), eq("c-own"), isNull(), isNull(), eq(30));
+    }
+
+    @Test
+    void listMessages_capsSizeAndPassesCursorInOrder() {
+        when(chatConversationService.selectSummaryList(any())).thenReturn(List.of(new ChatConversationVo()));
+        ChatMessageVo older = message("USER", "USER_TEXT", null, "t-1");
+        older.setId(1L);
+        older.setCreatedAtMs(100L);
+        ChatMessageVo newer = message("AGENT", "AGENT_REPLY", null, "t-1");
+        newer.setId(2L);
+        newer.setCreatedAtMs(100L);
+        when(chatMessageService.selectByCursor(any(), any(), any(), any(), anyInt()))
+            .thenReturn(List.of(older, newer));
+
+        AtomicReference<List<ChatMessageVo>> page = new AtomicReference<>();
+        runAs(77L, () -> page.set(service.listMessages("c-own", 100L, 3L, 200)));
+
+        verify(chatMessageService).selectByCursor(eq(10001L), eq("c-own"), eq(100L), eq(3L), eq(100));
+        // 批内正序：同时间按 id 升序由 Mapper 保证，服务原样返回
+        assertEquals(List.of(older, newer), page.get());
+        assertEquals(1L, page.get().getFirst().getId());
+        assertEquals(2L, page.get().get(1).getId());
     }
 
     @Test
@@ -159,19 +179,29 @@ class ConversationServiceImplChatTest {
         ChatMessageVo user = message("USER", "USER_TEXT", null, "t-1");
         ChatMessageVo reply = message("AGENT", "AGENT_REPLY", null, "t-1");
         ChatMessageVo inner = message("AGENT", "AGENT_REPLY", "n-1", "t-1");
-        when(chatMessageService.selectList(any())).thenReturn(List.of(user, reply, inner));
+        when(chatMessageService.selectByCursor(any(), any(), any(), any(), anyInt()))
+            .thenReturn(List.of(user, reply, inner));
         ChatProgressVo step = new ChatProgressVo();
         step.setTraceId("t-1");
         step.setStepId("s-1");
         step.setExtra("{\"model\":\"secret\"}");
         when(chatProgressService.selectList(any())).thenReturn(List.of(step));
 
-        runAs(77L, () -> service.listMessages("c-own"));
+        runAs(77L, () -> service.listMessages("c-own", null, null, null));
 
         assertEquals(List.of(step), reply.getProgress());
         assertNull(step.getExtra());
         assertNull(user.getProgress());
         assertNull(inner.getProgress());
+    }
+
+    @Test
+    void withoutUser_shouldBeUnauthenticatedOnEnsureOwned() {
+        runAs(null, () -> {
+            BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.ensureConversationOwned("c-1"));
+            assertEquals(SystemErrorCode.UNAUTHENTICATED.code(), ex.getErrorCode());
+        });
     }
 
     private static ChatMessageVo message(String role, String type, String nodeId, String traceId) {
@@ -211,7 +241,8 @@ class ConversationServiceImplChatTest {
     @Test
     void withoutUser_shouldBeUnauthenticated() {
         runAs(null, () -> {
-            BusinessException ex = assertThrows(BusinessException.class, () -> service.listConversations());
+            BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.listConversations(null, null, null));
             assertEquals(SystemErrorCode.UNAUTHENTICATED.code(), ex.getErrorCode());
         });
     }

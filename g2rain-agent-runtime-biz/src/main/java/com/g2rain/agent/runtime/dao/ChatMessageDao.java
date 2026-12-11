@@ -78,6 +78,22 @@ public interface ChatMessageDao {
     List<ChatMessagePo> selectList(ChatMessageSelectDto selectDto);
 
     /**
+     * 会话消息游标分页：取 {@code (created_at_ms, id)} 严格小于游标的最近 {@code size} 条，按时间正序返回。
+     *
+     * @param organId        机构
+     * @param conversationId 会话
+     * @param beforeMs       游标时间；可空为最近一批
+     * @param beforeId       游标行主键；可空
+     * @param size           本批条数
+     * @return 按时间正序的实体列表
+     */
+    List<ChatMessagePo> selectByCursor(@Param("organId") Long organId,
+                                       @Param("conversationId") String conversationId,
+                                       @Param("beforeMs") Long beforeMs,
+                                       @Param("beforeId") Long beforeId,
+                                       @Param("size") int size);
+
+    /**
      * 插入单条记录（忽略数据隔离）
      *
      * @param entity 实体对象

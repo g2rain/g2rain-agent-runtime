@@ -127,6 +127,23 @@ public interface ChatConversationDao {
     List<ChatConversationPo> selectSummaryList(ChatConversationSelectDto selectDto);
 
     /**
+     * 对话客户端会话游标分页：按 {@code last_message_time desc, id desc} 取严格小于游标的前 {@code size} 条；
+     * {@code last_message_time} 为空的不返回。
+     *
+     * @param organId    机构
+     * @param userIds    属主用户 id 集合
+     * @param beforeTime 游标时间；可空为第一页
+     * @param beforeId   游标行主键；可空
+     * @param size       本批条数
+     * @return 实体列表
+     */
+    List<ChatConversationPo> selectSummaryByCursor(@Param("organId") Long organId,
+                                                   @Param("userIds") List<Long> userIds,
+                                                   @Param("beforeTime") LocalDateTime beforeTime,
+                                                   @Param("beforeId") Long beforeId,
+                                                   @Param("size") int size);
+
+    /**
      * 插入单条记录（忽略数据隔离）
      *
      * @param entity 实体对象

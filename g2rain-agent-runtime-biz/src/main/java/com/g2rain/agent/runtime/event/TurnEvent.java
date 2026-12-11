@@ -19,6 +19,7 @@ import java.util.List;
  *   <li>{@link TurnEventType#RESULT}：本轮结果，带 {@code status}、{@code text}；等待用户时另带
  *       {@code actions} 与 {@code haltReason}，有候选答案时带 {@code suggestions}，有附件时带
  *       {@code attachments}。每轮恰好一帧且为最后一帧。</li>
+ *   <li>{@link TurnEventType#GONE}：无可续传事件，仅续传接口发出。</li>
  * </ul>
  *
  * @param type           事件类型
@@ -34,6 +35,7 @@ import java.util.List;
  * @param traceId        本轮追踪号；用于 SSE 路由，并下发给客户端在失败时展示
  * @param haltReason     停顿原因（检查点 HaltReason 名）；仅 RESULT 且 WAITING
  * @param attachments    回复附件；仅 RESULT，无附件时不出现
+ * @param eventId        Redis Stream entry id；写入事件日志后填入，供客户端续传；追加失败时可空
  * @author alpha
  * @since 2026/8/27
  */
@@ -41,5 +43,17 @@ import java.util.List;
 public record TurnEvent(TurnEventType type, @Nullable String conversationId, @Nullable String text, @Nullable TurnStatus status,
                         List<ResumeAction> actions, List<String> suggestions, @Nullable Long createdAtMs,
                         @Nullable Integer elapsedMs, @Nullable String errorCode, @Nullable StepView step,
-                        String traceId, @Nullable String haltReason, @Nullable List<Attachment> attachments) {
+                        String traceId, @Nullable String haltReason, @Nullable List<Attachment> attachments,
+                        @Nullable String eventId) {
+
+    /**
+     * 复制出带事件 id 的实例；其余字段不变。
+     *
+     * @param id Redis Stream entry id
+     * @return 带 {@code eventId} 的新事件
+     */
+    public TurnEvent withEventId(String id) {
+        return new TurnEvent(type, conversationId, text, status, actions, suggestions, createdAtMs, elapsedMs,
+            errorCode, step, traceId, haltReason, attachments, id);
+    }
 }

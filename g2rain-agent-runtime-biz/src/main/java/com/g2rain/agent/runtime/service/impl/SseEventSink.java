@@ -4,6 +4,7 @@ package com.g2rain.agent.runtime.service.impl;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.TurnResult;
+import com.g2rain.agent.runtime.engine.store.TurnEventLog;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.event.EventSink;
 import com.g2rain.agent.runtime.event.TurnEvent;
@@ -15,11 +16,13 @@ import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,11 +32,12 @@ import java.util.function.Function;
 /**
  * 基于 Spring {@link SseEmitter} 的运行事件接收端。
  *
- * <p>以 traceId 维护本进程内的流连接，写出前递增序号写入 SSE {@code id:}，
- * 并把 {@link TurnEventType} 写入 {@code event:}。发出 {@link TurnEventType#RESULT} 后不再推帧。
+ * <p>以 traceId（本轮）或续传专用 id 维护本进程内的流连接。写出前先把事件追加到
+ * {@link TurnEventLog}，SSE {@code id:} 与事件 {@code eventId} 使用 Stream entry id。
+ * 发出 {@link TurnEventType#RESULT} 或 {@link TurnEventType#GONE} 后不再推帧。
  * 每条连接自带一个心跳虚拟线程：空闲满一个间隔就写一行 SSE 注释 {@code : ping}；
  * 连接收口后，心跳线程在下次醒来时退出。心跳不是事件，不占序号。
- * 本类不编排本轮业务，只投递事件。</p>
+ * 本类不编排本轮业务，只投递与续传事件。</p>
  *
  * @author alpha
  * @since 2026/8/21
@@ -49,14 +53,24 @@ public class SseEventSink implements EventSink {
     private static final long DEFAULT_PING_MILLIS = 15_000L;
 
     /**
-     * 进行中的 SSE 会话表，键为 traceId；只保存当前进程内仍可发送的连接。
+     * 续传轮询间隔未配置或非法时的默认值（毫秒）。
+     */
+    private static final long DEFAULT_POLL_MILLIS = 500L;
+
+    /**
+     * 进行中的 SSE 会话表，键为流标识；只保存当前进程内仍可发送的连接。
      */
     private final ConcurrentHashMap<String, StreamSession> sessions = new ConcurrentHashMap<>();
 
     /**
-     * 提供流超时和心跳间隔配置。
+     * 提供流超时、心跳与续传轮询配置。
      */
     private final RuntimeProperties runtimeProperties;
+
+    /**
+     * 本轮事件日志：先追加再发给连接，续传从中补发与跟随。
+     */
+    private final TurnEventLog turnEventLog;
 
     /**
      * 注册一条 SSE 流：绑定 emitter，在虚拟线程中执行 callback。
@@ -101,36 +115,139 @@ public class SseEventSink implements EventSink {
     }
 
     /**
-     * 把事件推到对应 traceId 的 SSE 连接；无会话则静默丢弃。
+     * 续传订阅：校验侧已确认会话归属后调用；不加会话锁。
+     *
+     * <p>无进行中轮次或 Stream 不存在时发 {@link TurnEventType#GONE} 后结束；
+     * 否则补发 {@code lastEventId} 之后的事件，未见 RESULT 时按 pollInterval 轮询跟随。</p>
+     *
+     * @param conversationId 会话 id
+     * @param lastEventId    客户端最后收到的事件 id；可空表示从头
+     * @return 已绑定生命周期回调的 {@link SseEmitter}
+     */
+    public SseEmitter subscribe(String conversationId, @Nullable String lastEventId) {
+        // 续传连接用独立流标识，避免与本轮 traceId 路由冲突
+        String streamId = RuntimeUtils.uuid();
+        Duration timeout = runtimeProperties.getStream().getTimeout();
+        long millis = timeout.isZero() || timeout.isNegative() ? 0L : timeout.toMillis();
+        SseEmitter emitter = new SseEmitter(millis);
+        bind(streamId, emitter);
+        emitter.onCompletion(() -> unbind(streamId));
+        emitter.onError(_ -> unbind(streamId));
+        ContextExecutors.startVirtual(() -> {
+            try {
+                follow(streamId, conversationId, lastEventId);
+            } finally {
+                complete(streamId);
+            }
+        });
+        return emitter;
+    }
+
+    /**
+     * 先追加事件日志，再推到对应 traceId 的 SSE 连接；无会话仍保留日志。
      *
      * @param event 待推送事件
      */
     @Override
     public void accept(@NonNull TurnEvent event) {
-        // 连接关闭或已发出结果帧后丢弃迟到事件，避免继续触碰已经完成的 emitter。
-        String streamId = event.traceId();
-        StreamSession session = sessions.get(streamId);
-        if (Objects.isNull(session) || session.ended.get()) {
+        // 追加失败只记 warn，本条不可续传，仍尽量发给连接
+        String eventId = null;
+        try {
+            eventId = turnEventLog.append(event);
+        } catch (RuntimeException ex) {
+            log.warn("[SSE] append failed traceId={} type={}", event.traceId(), event.type(), ex);
+        }
+        TurnEvent outbound = Strings.isBlank(eventId) ? event : event.withEventId(eventId);
+        // 连接已断开：日志已写，不再触碰 emitter
+        emit(event.traceId(), outbound);
+    }
+
+    /**
+     * 补发与跟随：读活动轮次 → 补发 → 轮询至 RESULT / GONE / 断连。
+     *
+     * @param streamId       本续传连接标识
+     * @param conversationId 会话 id
+     * @param lastEventId    续传起点；可空
+     */
+    @SuppressWarnings("BusyWait")
+    private void follow(String streamId, String conversationId, @Nullable String lastEventId) {
+        String traceId = turnEventLog.activeTrace(conversationId);
+        // 无进行中轮次或 Stream 已淘汰 → GONE
+        if (Strings.isBlank(traceId) || !turnEventLog.exists(traceId)) {
+            emit(streamId, TurnEvents.gone(conversationId));
             return;
         }
+        String cursor = lastEventId;
+        long pollMillis = pollInterval();
+        while (true) {
+            StreamSession session = sessions.get(streamId);
+            // 客户端已断开，退出轮询
+            if (Objects.isNull(session) || session.ended.get()) {
+                return;
+            }
+            // 跟随中 Stream 消失 → GONE
+            if (!turnEventLog.exists(traceId)) {
+                emit(streamId, TurnEvents.gone(conversationId));
+                return;
+            }
+            List<TurnEvent> batch = turnEventLog.after(traceId, cursor);
+            boolean sawResult = false;
+            for (TurnEvent event : batch) {
+                // 写出失败或连接已收口则停止
+                if (!emit(streamId, event)) {
+                    return;
+                }
+                cursor = event.eventId();
+                if (event.type() == TurnEventType.RESULT) {
+                    sawResult = true;
+                    break;
+                }
+            }
+            // RESULT 发完即结束跟随
+            if (sawResult) {
+                return;
+            }
+            try {
+                Thread.sleep(pollMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
 
+    /**
+     * 把事件写到指定流连接；RESULT / GONE 后收口本流。
+     *
+     * @param streamId 流标识
+     * @param event    待发送事件
+     * @return {@code true} 写出成功；连接不存在或写出失败为 {@code false}
+     */
+    private boolean emit(String streamId, TurnEvent event) {
+        StreamSession session = sessions.get(streamId);
+        if (Objects.isNull(session) || session.ended.get()) {
+            return false;
+        }
         try {
-            // 序号在发送前递增，只给数据帧写 id；心跳注释不占号。
-            long sequence = session.sequence.incrementAndGet();
+            // 有日志 id 用 entry id；追加失败时退回连接内序号
+            String sseId = Strings.isNotBlank(event.eventId())
+                ? event.eventId()
+                : String.valueOf(session.sequence.incrementAndGet());
             session.lastEmit.set(System.currentTimeMillis());
             var data = SseEmitter
                 .event()
-                .id(String.valueOf(sequence))
+                .id(sseId)
                 .name(event.type().name())
                 .data(event);
-
             session.emitter.send(data);
-            // 结果帧是业务流的终止标记：之后不再发送数据帧，心跳也随之停止。
-            if (event.type() == TurnEventType.RESULT) {
+            // 结果帧与 GONE 都是业务流终止标记
+            if (event.type() == TurnEventType.RESULT || event.type() == TurnEventType.GONE) {
                 session.close();
             }
+            return true;
         } catch (IOException | IllegalStateException ex) {
             drop(streamId, session, ex);
+            return false;
         }
     }
 
@@ -139,7 +256,7 @@ public class SseEventSink implements EventSink {
      *
      * <p>空标识不建立连接，避免把无法路由的流放入全局会话表。绑定后立即启动本流的心跳线程。</p>
      *
-     * @param streamId 流标识，通常为本轮 traceId
+     * @param streamId 流标识，通常为本轮 traceId 或续传专用 id
      * @param emitter  Spring SSE 发射器
      */
     private void bind(String streamId, SseEmitter emitter) {
@@ -201,6 +318,16 @@ public class SseEventSink implements EventSink {
     private long pingInterval() {
         Duration interval = runtimeProperties.getStream().getPingInterval();
         return interval.isZero() || interval.isNegative() ? DEFAULT_PING_MILLIS : interval.toMillis();
+    }
+
+    /**
+     * 续传轮询间隔；零或负值按默认 500 毫秒。
+     *
+     * @return 间隔毫秒
+     */
+    private long pollInterval() {
+        Duration interval = runtimeProperties.getStream().getPollInterval();
+        return interval.isZero() || interval.isNegative() ? DEFAULT_POLL_MILLIS : interval.toMillis();
     }
 
     /**
@@ -267,7 +394,7 @@ public class SseEventSink implements EventSink {
         private final SseEmitter emitter;
 
         /**
-         * 本连接已发送数据帧序号，从 1 起；写入 SSE {@code id:}。
+         * 本连接已发送数据帧序号，从 1 起；仅追加失败无 eventId 时写入 SSE {@code id:}。
          */
         private final AtomicLong sequence = new AtomicLong(0);
 

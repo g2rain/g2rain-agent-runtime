@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.vo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.g2rain.common.json.AdminCompanyCondition;
 import com.g2rain.common.json.ConditionalJsonIgnore;
@@ -69,9 +70,10 @@ public class ChatConversationVo extends BaseVo {
     private Long stateVersion;
 
     /**
-     * 最近消息时间
+     * 最近消息时间（出参格式：yyyy-MM-dd HH:mm:ss）
      */
-    @Schema(description = "最近消息时间")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Schema(description = "最近消息时间(出参格式:yyyy-MM-dd HH:mm:ss)", example = "2026-01-07 12:00:00")
     private LocalDateTime lastMessageTime;
 
     /**

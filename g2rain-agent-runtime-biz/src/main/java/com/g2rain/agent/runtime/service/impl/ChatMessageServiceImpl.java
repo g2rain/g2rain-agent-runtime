@@ -1,12 +1,5 @@
 package com.g2rain.agent.runtime.service.impl;
 
-import com.g2rain.common.exception.SystemErrorCode;
-import com.g2rain.common.id.IdGenerator;
-import com.g2rain.common.model.PageData;
-import com.g2rain.common.model.PageSelectListDto;
-import com.g2rain.common.utils.Asserts;
-import com.g2rain.common.utils.Moments;
-import com.g2rain.common.validation.Validations;
 import com.g2rain.agent.runtime.converter.ChatMessageConverter;
 import com.g2rain.agent.runtime.dao.ChatMessageDao;
 import com.g2rain.agent.runtime.dao.po.ChatMessagePo;
@@ -14,6 +7,13 @@ import com.g2rain.agent.runtime.dto.ChatMessageDto;
 import com.g2rain.agent.runtime.dto.ChatMessageSelectDto;
 import com.g2rain.agent.runtime.service.ChatMessageService;
 import com.g2rain.agent.runtime.vo.ChatMessageVo;
+import com.g2rain.common.exception.SystemErrorCode;
+import com.g2rain.common.id.IdGenerator;
+import com.g2rain.common.model.PageData;
+import com.g2rain.common.model.PageSelectListDto;
+import com.g2rain.common.utils.Asserts;
+import com.g2rain.common.utils.Moments;
+import com.g2rain.common.validation.Validations;
 import com.g2rain.common.web.PrincipalContextHolder;
 import com.g2rain.mybatis.pagination.PageContext;
 import com.g2rain.mybatis.pagination.model.Page;
@@ -56,9 +56,9 @@ public class ChatMessageServiceImpl implements ChatMessageService {
 
     @Override
     public PageData<ChatMessageVo> selectPage(PageSelectListDto<ChatMessageSelectDto> selectDto) {
-        Page<ChatMessagePo> page = PageContext.of(selectDto.getPageNum(), selectDto.getPageSize(), () -> {
-            chatMessageDao.selectList(selectDto.getQuery());
-        });
+        Page<ChatMessagePo> page = PageContext.of(selectDto.getPageNum(), selectDto.getPageSize(), () ->
+            chatMessageDao.selectList(selectDto.getQuery())
+        );
         List<ChatMessageVo> result = page.getResult()
             .stream()
             .map(ChatMessageConverter.INSTANCE::po2vo)
@@ -75,6 +75,14 @@ public class ChatMessageServiceImpl implements ChatMessageService {
             chatMessageDao.selectList(query)
         );
         return page.getResult()
+            .stream()
+            .map(ChatMessageConverter.INSTANCE::po2vo)
+            .toList();
+    }
+
+    @Override
+    public List<ChatMessageVo> selectByCursor(Long organId, String conversationId, Long beforeMs, Long beforeId, int size) {
+        return chatMessageDao.selectByCursor(organId, conversationId, beforeMs, beforeId, size)
             .stream()
             .map(ChatMessageConverter.INSTANCE::po2vo)
             .toList();

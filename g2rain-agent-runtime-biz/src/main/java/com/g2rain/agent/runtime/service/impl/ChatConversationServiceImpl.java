@@ -105,6 +105,15 @@ public class ChatConversationServiceImpl implements ChatConversationService {
     }
 
     @Override
+    public List<ChatConversationVo> selectSummaryByCursor(Long organId, List<Long> userIds, LocalDateTime beforeTime,
+                                                          Long beforeId, int size) {
+        return chatConversationDao.selectSummaryByCursor(organId, userIds, beforeTime, beforeId, size)
+            .stream()
+            .map(ChatConversationConverter.INSTANCE::po2vo)
+            .toList();
+    }
+
+    @Override
     public PageData<ChatConversationVo> selectSummaryPage(PageSelectListDto<ChatConversationSelectDto> selectDto) {
         Page<ChatConversationPo> page = PageContext.of(selectDto.getPageNum(), selectDto.getPageSize(), () -> {
             chatConversationDao.selectSummaryList(selectDto.getQuery());

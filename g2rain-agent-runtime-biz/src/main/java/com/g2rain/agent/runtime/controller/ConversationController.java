@@ -79,17 +79,33 @@ public class ConversationController {
         return sseEventSink.register(request, conversationService::send);
     }
 
+    @Operation(summary = "SSE 断线续传", description = "按 lastEventId 补发并跟随进行中轮次；无可续传时发 GONE")
+    @GetMapping(path = "/v1/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter resumeStream(
+        @Parameter(description = "会话标识") @RequestParam String conversationId,
+        @Parameter(description = "上次收到的事件 id；不传则从头") @RequestParam(required = false) String lastEventId) {
+        // 与 listMessages 相同的会话归属校验，不加会话锁
+        conversationService.ensureConversationOwned(conversationId);
+        return sseEventSink.subscribe(conversationId, lastEventId);
+    }
+
     @GetMapping("/chat/conversation/list")
-    @Operation(summary = "我的会话列表", description = "按最近消息时间倒序")
-    public Result<List<ChatConversationVo>> listConversations() {
-        return Result.success(conversationService.listConversations());
+    @Operation(summary = "我的会话列表", description = "按最近消息时间倒序的游标分页")
+    public Result<List<ChatConversationVo>> listConversations(
+        @Parameter(description = "游标：上一批最后一条的 lastMessageTime（yyyy-MM-dd HH:mm:ss，原样回传）") @RequestParam(required = false) String beforeTime,
+        @Parameter(description = "游标：上一批最后一条的行主键") @RequestParam(required = false) Long beforeId,
+        @Parameter(description = "每批条数；缺省与上限见配置") @RequestParam(required = false) Integer size) {
+        return Result.success(conversationService.listConversations(beforeTime, beforeId, size));
     }
 
     @GetMapping("/chat/message/list")
-    @Operation(summary = "我的会话消息", description = "会话须属于当前主体，按时间正序")
+    @Operation(summary = "我的会话消息", description = "会话须属于当前主体；游标取更早一批，批内按时间正序")
     public Result<List<ChatMessageVo>> listMessages(
-        @Parameter(description = "会话标识") @RequestParam String conversationId) {
-        return Result.success(conversationService.listMessages(conversationId));
+        @Parameter(description = "会话标识") @RequestParam String conversationId,
+        @Parameter(description = "游标：本批最早一条之前的 createdAtMs") @RequestParam(required = false) Long beforeMs,
+        @Parameter(description = "游标：本批最早一条之前的行主键") @RequestParam(required = false) Long beforeId,
+        @Parameter(description = "每批条数；缺省与上限见配置") @RequestParam(required = false) Integer size) {
+        return Result.success(conversationService.listMessages(conversationId, beforeMs, beforeId, size));
     }
 
     @DeleteMapping("/chat/conversation/{conversationId}")

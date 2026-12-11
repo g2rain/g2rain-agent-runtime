@@ -445,6 +445,34 @@
         <include refid="selectListBody"/>
     </select>
 
+    <!-- 会话消息游标分页：先按时间倒序取最近 size 条，再正序返回 -->
+    <select id="selectByCursor" resultMap="BaseResultMap">
+        SELECT * FROM (
+            SELECT
+            id,
+            create_time, update_time,
+            organ_id, conversation_id, task_id, node_id, round, message_id, channel, model, role, message_type,
+            trace_id, created_at_ms, elapsed_ms, content, attachments,
+            delete_flag,
+            version
+            FROM chat_message
+            WHERE organ_id = #{organId, jdbcType=BIGINT}
+              AND conversation_id = #{conversationId, jdbcType=VARCHAR}
+              AND delete_flag = 0
+            <if test="beforeMs != null">
+                AND (
+                    created_at_ms &lt; #{beforeMs, jdbcType=BIGINT}
+                    <if test="beforeId != null">
+                        OR (created_at_ms = #{beforeMs, jdbcType=BIGINT} AND id &lt; #{beforeId, jdbcType=BIGINT})
+                    </if>
+                )
+            </if>
+            ORDER BY created_at_ms DESC, id DESC
+            LIMIT #{size, jdbcType=INTEGER}
+        ) page
+        ORDER BY created_at_ms ASC, id ASC
+    </select>
+
     <!-- 插入单条记录（忽略数据隔离） -->
     <insert id="insertWithoutIsolation" parameterType="com.g2rain.agent.runtime.dao.po.ChatMessagePo">
         <include refid="insertBody"/>

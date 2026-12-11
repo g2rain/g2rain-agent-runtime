@@ -64,6 +64,11 @@ public class RuntimeProperties {
     private final Stream stream = new Stream();
 
     /**
+     * 会话与消息列表分页
+     */
+    private final Chat chat = new Chat();
+
+    /**
      * 平台身份字段（BasePrincipal 内省 − hidden）
      */
     private final Platform platform = new Platform();
@@ -511,7 +516,7 @@ public class RuntimeProperties {
     }
 
     /**
-     * SSE：超时、心跳、活动合并窗口。
+     * SSE：超时、心跳、事件日志与续传轮询。
      */
     @Getter
     @Setter
@@ -526,6 +531,49 @@ public class RuntimeProperties {
          * 无其它事件时心跳间隔
          */
         private Duration pingInterval = Duration.ofSeconds(15);
+
+        /**
+         * 单轮事件 Stream 条数上限（{@code XADD MAXLEN ~}）
+         */
+        private int maxLen = 2000;
+
+        /**
+         * 写入 RESULT 后事件日志保留时长
+         */
+        private Duration retention = Duration.ofMinutes(10);
+
+        /**
+         * 事件日志与活动轮次的安全过期时间（兜住未写出 RESULT 的宕机）
+         */
+        private Duration maxLifetime = Duration.ofHours(2);
+
+        /**
+         * 续传跟随时轮询间隔
+         */
+        private Duration pollInterval = Duration.ofMillis(500);
+    }
+
+    /**
+     * 对话客户端会话列表与消息的游标分页。
+     */
+    @Getter
+    @Setter
+    public static class Chat {
+
+        /**
+         * 会话列表每批条数缺省值
+         */
+        private int conversationPageSize = 20;
+
+        /**
+         * 会话消息每批条数缺省值
+         */
+        private int messagePageSize = 30;
+
+        /**
+         * 客户端传入 {@code size} 的上限
+         */
+        private int maxPageSize = 100;
     }
 
     /**

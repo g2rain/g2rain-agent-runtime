@@ -1,6 +1,6 @@
 # 对话流式接口规范（SSE）
 
-本文档面向前端，说明如何调用对话接口、如何解析流式事件、如何渲染和回应。前端需处理三种事件：执行步骤 `PROGRESS`、会话标题 `TITLE` 和本轮结果 `RESULT`。
+本文档面向前端，说明如何调用对话接口、如何解析流式事件、如何渲染和回应。前端需处理四种事件：执行步骤 `PROGRESS`、会话标题 `TITLE`、本轮结果 `RESULT`，以及续传收口 `GONE`。
 
 ---
 
@@ -22,6 +22,8 @@
 
 ## 1. 接口
 
+### 1.1 发送本轮
+
 | 项 | 值 |
 |---|---|
 | 方法 | `POST` |
@@ -29,7 +31,18 @@
 | 请求体 | `application/json` |
 | 响应 | `text/event-stream` |
 
-一次请求对应一轮对话。服务端推送若干 `PROGRESS`（每个步骤开始一帧、结束一帧），新建会话时另推一帧 `TITLE`；`PROGRESS` 与 `TITLE` 可在 `RESULT` 之前任意时刻出现，最后推送且只推送一个 `RESULT`，然后关闭连接。
+一次请求对应一轮对话。服务端推送若干 `PROGRESS`（每个步骤开始一帧、结束一帧），新建会话时另推一帧 `TITLE`；`PROGRESS` 与 `TITLE` 可在 `RESULT` 之前任意时刻出现，最后推送且只推送一个 `RESULT`，然后关闭连接。事件 JSON 带 `eventId`（与 SSE `id:` 相同），断线后续传用。
+
+### 1.2 断线续传
+
+| 项 | 值 |
+|---|---|
+| 方法 | `GET` |
+| 路径 | `/v1/chat/stream` |
+| 查询参数 | `conversationId`（必填）、`lastEventId`（可选，不传则从头） |
+| 响应 | `text/event-stream` |
+
+校验会话属于当前主体后，补发 `lastEventId` 之后的事件并跟随至 `RESULT`。无进行中轮次或事件日志已淘汰时发一帧 `GONE` 后结束；客户端应改为加载历史消息。不加会话锁，不重新开一轮。
 
 ---
 
@@ -109,21 +122,22 @@ data: {"type":"RESULT","conversationId":"6e96…","status":"DONE","text":"目前
 
 所有事件共用同一个结构，没有值的字段不会出现在 JSON 中。
 
-| 字段 | 类型 | PROGRESS | RESULT | 说明 |
-|---|---|---|---|---|
-| `type` | String | ✓ | ✓ | `PROGRESS`、`TITLE` 或 `RESULT`，与 `event:` 行相同 |
-| `conversationId` | String | ✓ | ✓ | 会话 ID |
-| `text` | String | | ✓ | `RESULT`：回复正文；`TITLE`：会话标题 |
-| `step` | Object | ✓ | | 执行步骤，见 4.1 |
-| `status` | String | | ✓ | 本轮结果状态，见第 5 节 |
-| `actions` | String[] | | 仅 `WAITING` | 用户可执行的动作，见第 6 节 |
-| `suggestions` | String[] | | 可选 | 候选答案，见第 6 节 |
-| `createdAtMs` | Long | | 有回复时 | 回复的发言时间（epoch ms），与历史消息一致 |
-| `elapsedMs` | Integer | | 有回复时 | 本轮耗时（毫秒），从服务端开始处理本次请求算起，与历史消息一致 |
-| `errorCode` | String | | 仅 `FAILED` | 失败时的业务错误码，如 `agent_runtime.40201`（模型额度不足） |
-| `traceId` | String | ✓ | ✓ | 本轮追踪号；失败时建议展示末 6 位，便于反馈问题时定位日志 |
-| `haltReason` | String | | 仅 `WAITING` | 停顿原因（检查点 `HaltReason` 名），如 `MISSING_INPUT`、`APPROVAL`；其他状态不出现 |
-| `attachments` | Object[] | | 有附件时 | 回复附件，见 4.4；无附件时不出现 |
+| 字段 | 类型 | PROGRESS | RESULT | GONE | 说明 |
+|---|---|---|---|---|---|
+| `type` | String | ✓ | ✓ | ✓ | `PROGRESS`、`TITLE`、`RESULT` 或 `GONE`，与 `event:` 行相同 |
+| `conversationId` | String | ✓ | ✓ | ✓ | 会话 ID |
+| `eventId` | String | ✓ | ✓ | | Redis Stream entry id，与 SSE `id:` 相同；追加失败时可空 |
+| `text` | String | | ✓ | | `RESULT`：回复正文；`TITLE`：会话标题 |
+| `step` | Object | ✓ | | | 执行步骤，见 4.1 |
+| `status` | String | | ✓ | | 本轮结果状态，见第 5 节 |
+| `actions` | String[] | | 仅 `WAITING` | | 用户可执行的动作，见第 6 节 |
+| `suggestions` | String[] | | 可选 | | 候选答案，见第 6 节 |
+| `createdAtMs` | Long | | 有回复时 | | 回复的发言时间（epoch ms），与历史消息一致 |
+| `elapsedMs` | Integer | | 有回复时 | | 本轮耗时（毫秒），从服务端开始处理本次请求算起，与历史消息一致 |
+| `errorCode` | String | | 仅 `FAILED` | | 失败时的业务错误码，如 `agent_runtime.40201`（模型额度不足） |
+| `traceId` | String | ✓ | ✓ | | 本轮追踪号；失败时建议展示末 6 位，便于反馈问题时定位日志 |
+| `haltReason` | String | | 仅 `WAITING` | | 停顿原因（检查点 `HaltReason` 名），如 `MISSING_INPUT`、`APPROVAL`；其他状态不出现 |
+| `attachments` | Object[] | | 有附件时 | | 回复附件，见 4.4；无附件时不出现 |
 
 ### 4.1 PROGRESS：执行步骤
 
@@ -164,7 +178,16 @@ data: {"type":"RESULT","conversationId":"6e96…","status":"DONE","text":"目前
 - 只在标题生成或变化时下发；目前仅在本轮新建会话时开局发一次（标题取首句前 64 字），已有会话的轮次不发。
 - 前端收到后把该会话插到会话列表顶部（或更新已有项的标题），并同步页面标题；无需再拉会话列表。
 
-### 4.3 RESULT：本轮结果
+### 4.3 GONE：无可续传
+
+```json
+{"type":"GONE","conversationId":"6e96…"}
+```
+
+- 仅由续传接口发出：无进行中轮次，或事件日志已过期 / 被淘汰。
+- 收到后结束续传，改为加载该会话历史消息。
+
+### 4.4 RESULT：本轮结果
 
 ```json
 {
@@ -181,9 +204,9 @@ data: {"type":"RESULT","conversationId":"6e96…","status":"DONE","text":"目前
 - `text` 是数字员工的回复，可能包含换行（`\n`），按纯文本渲染。
 - `text`、`createdAtMs`、`elapsedMs` 与历史消息中的记录一致，刷新后显示相同内容。
 - 等待确认这类多次请求的回合，`elapsedMs` 只计算本次请求，不累加用户操作的时间。
-- 有附件时带 `attachments`，字段与历史消息一致，见 4.4。
+- 有附件时带 `attachments`，字段与历史消息一致，见 4.5。
 
-### 4.4 回复附件
+### 4.5 回复附件
 
 ```json
 {
@@ -562,13 +585,36 @@ export async function sendTurn(
 
 ---
 
-## 9. 历史消息
+## 9. 历史消息与会话列表
+
+### 9.1 会话列表（游标分页）
+
+```text
+GET /chat/conversation/list?beforeTime=<yyyy-MM-dd HH:mm:ss>&beforeId=<行主键>&size=<条数>
+```
+
+| 参数 | 说明 |
+|---|---|
+| `beforeTime` / `beforeId` | 可选；上一批最后一条的 `lastMessageTime`（与返回值同格式，如 `2026-01-07 12:00:00`）与行主键；前端原样回传；不传为第一页 |
+| `size` | 可选；缺省 20，上限 100 |
+
+按 `lastMessageTime`、`id` 倒序；本批最后一条作下一页游标；返回条数小于 `size` 即没有更多。尚无消息的会话不进列表。
+
+### 9.2 会话消息（游标分页）
 
 打开已有会话或刷新页面时，通过历史接口加载消息：
 
 ```text
-GET /chat/message/list?conversationId=<会话ID>
+GET /chat/message/list?conversationId=<会话ID>&beforeMs=<epoch ms>&beforeId=<行主键>&size=<条数>
 ```
+
+| 参数 | 说明 |
+|---|---|
+| `conversationId` | 必填 |
+| `beforeMs` / `beforeId` | 可选；本批最早一条之前的游标；不传为最近一批 |
+| `size` | 可选；缺省 30，上限 100 |
+
+取严格早于游标的最近一批，**按时间正序返回**；本批第一条作向上翻页游标；返回条数小于 `size` 即没有更早。
 
 返回 `chat_message` 记录，前端按以下规则展示：
 
@@ -614,11 +660,10 @@ GET /chat/message/list?conversationId=<会话ID>
 | 请求参数不合法（如缺少 `channel`） | HTTP 400，没有事件流 | 提示参数错误 |
 | 同一会话已有请求在处理 | 返回 `RESULT`，`status=FAILED` | 提示稍后再试 |
 | 服务端处理异常 | 返回 `RESULT`，`status=FAILED`，`text` 按失败原因给出说明（见第 11 节），带 `errorCode` | 显示回复与追踪号，提供重试 |
-| 连接在 `RESULT` 前断开 | 流结束但没有 `RESULT` | 重新加载历史消息（第 9 节）；服务端的处理可能已完成 |
+| 连接在 `RESULT` 前断开 | 流结束但没有 `RESULT` | 记住 `conversationId` 与最后 `eventId`，调续传接口（第 1.2 节）；收到 `GONE` 或重试用尽则加载历史消息 |
+| 续传 `GONE` | 一帧 `GONE` 后关流 | 加载历史消息（第 9 节） |
 | 长时间没有事件 | 每 15 秒收到一行 `: ping` | 无需处理；如需超时，建议不低于 120 秒 |
 | 按钮已失效 | 返回"当前没有待确认的操作"或"当前不能执行这个操作" | 显示回复 |
-
-服务端不支持断线续传，不读取 `Last-Event-ID`。
 
 ---
 

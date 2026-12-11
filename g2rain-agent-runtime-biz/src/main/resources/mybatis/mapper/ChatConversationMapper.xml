@@ -487,6 +487,36 @@
         <include refid="dynamicOrderBy"/>
     </select>
 
+    <!-- 对话客户端会话游标分页：不含 session_shared；空 last_message_time 不进列表 -->
+    <select id="selectSummaryByCursor" resultMap="BaseResultMap">
+        SELECT
+        id,
+        create_time, update_time,
+        organ_id, conversation_id, user_id, title, active_task_id, state_version, last_message_time,
+        delete_flag,
+        version
+        FROM chat_conversation
+        WHERE organ_id = #{organId, jdbcType=BIGINT}
+          AND last_message_time IS NOT NULL
+          AND delete_flag = 0
+        <if test="userIds != null and userIds.size() > 0">
+            AND user_id IN
+            <foreach collection="userIds" item="item" open="(" separator="," close=")">
+                #{item, jdbcType=BIGINT}
+            </foreach>
+        </if>
+        <if test="beforeTime != null">
+            AND (
+                last_message_time &lt; #{beforeTime, jdbcType=TIMESTAMP}
+                <if test="beforeId != null">
+                    OR (last_message_time = #{beforeTime, jdbcType=TIMESTAMP} AND id &lt; #{beforeId, jdbcType=BIGINT})
+                </if>
+            )
+        </if>
+        ORDER BY last_message_time DESC, id DESC
+        LIMIT #{size, jdbcType=INTEGER}
+    </select>
+
     <!-- 按会话读摘要与乐观锁版本 -->
     <select id="selectForSummary" resultMap="BaseResultMap">
         SELECT id, organ_id, conversation_id, summary, summary_until_ms, summary_until_message_id, version

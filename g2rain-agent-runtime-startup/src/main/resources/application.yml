@@ -123,6 +123,14 @@ g2rain:
       stream:
         timeout: 0
         ping-interval: 15s
+        max-len: 2000
+        retention: 10m
+        max-lifetime: 2h
+        poll-interval: 500ms
+      chat:
+        conversation-page-size: 20
+        message-page-size: 30
+        max-page-size: 100
 
 management:
   endpoints:

@@ -42,6 +42,18 @@ public interface ChatMessageService {
     List<ChatMessageVo> selectLatest(String conversationId, int limit);
 
     /**
+     * 会话消息游标分页：取严格早于游标的最近一批，按时间正序返回。
+     *
+     * @param organId        机构
+     * @param conversationId 会话
+     * @param beforeMs       游标时间；可空为最近一批
+     * @param beforeId       游标行主键；可空
+     * @param size           本批条数
+     * @return 按时间正序的 VO 列表
+     */
+    List<ChatMessageVo> selectByCursor(Long organId, String conversationId, Long beforeMs, Long beforeId, int size);
+
+    /**
      * 新增或更新数据
      *
      * @param dto 数据传输对象

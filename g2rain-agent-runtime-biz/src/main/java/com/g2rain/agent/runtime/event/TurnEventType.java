@@ -21,5 +21,10 @@ public enum TurnEventType {
     /**
      * 本轮结果：必达，每轮恰好一帧且为最后一帧。
      */
-    RESULT
+    RESULT,
+
+    /**
+     * 无可续传事件：仅由续传接口发出，客户端应重新加载会话消息。
+     */
+    GONE
 }

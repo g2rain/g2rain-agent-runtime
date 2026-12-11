@@ -43,6 +43,19 @@ public interface ChatConversationService {
     List<ChatConversationVo> selectSummaryList(ChatConversationSelectDto selectDto);
 
     /**
+     * 对话客户端会话游标分页（不含 session_shared）。
+     *
+     * @param organId    机构
+     * @param userIds    属主用户 id 集合
+     * @param beforeTime 游标时间；可空为第一页
+     * @param beforeId   游标行主键；可空
+     * @param size       本批条数
+     * @return VO 列表
+     */
+    List<ChatConversationVo> selectSummaryByCursor(Long organId, List<Long> userIds, LocalDateTime beforeTime,
+                                                   Long beforeId, int size);
+
+    /**
      * 摘要分页
      *
      * @param selectDto 分页查询

@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * {@link TurnEvent} 工厂：只产出 PROGRESS 与 RESULT 两种帧。
+ * {@link TurnEvent} 工厂：产出 PROGRESS、TITLE、RESULT 与续传 GONE 帧。
  *
  * @author alpha
  * @since 2026/8/27
@@ -36,7 +36,7 @@ public final class TurnEvents {
      */
     public static TurnEvent progress(TurnScope turn, StepView step) {
         return new TurnEvent(TurnEventType.PROGRESS, turn.conversation().conversationId(), null, null,
-            List.of(), List.of(), null, null, null, step, turn.traceId(), null, null);
+            List.of(), List.of(), null, null, null, step, turn.traceId(), null, null, null);
     }
 
     /**
@@ -48,7 +48,7 @@ public final class TurnEvents {
      */
     public static TurnEvent title(TurnScope turn, String title) {
         return new TurnEvent(TurnEventType.TITLE, turn.conversation().conversationId(), title, null,
-            List.of(), List.of(), null, null, null, null, turn.traceId(), null, null);
+            List.of(), List.of(), null, null, null, null, turn.traceId(), null, null, null);
     }
 
     /**
@@ -74,7 +74,7 @@ public final class TurnEvents {
             Objects.isNull(reply) ? null : reply.getCreatedAt(),
             Objects.isNull(reply) ? null : reply.getElapsedMs(),
             outward == TurnStatus.FAILED ? errorCode : null,
-            null, turn.traceId(), haltReason(turn, outward), attachments);
+            null, turn.traceId(), haltReason(turn, outward), attachments, null);
     }
 
     /**
@@ -89,7 +89,18 @@ public final class TurnEvents {
     public static TurnEvent failed(String traceId, @Nullable String conversationId, String text,
                                    @Nullable String errorCode) {
         return new TurnEvent(TurnEventType.RESULT, conversationId, text, TurnStatus.FAILED, List.of(), List.of(),
-            null, null, errorCode, null, traceId, null, null);
+            null, null, errorCode, null, traceId, null, null, null);
+    }
+
+    /**
+     * 续传无可跟随时的收口帧。
+     *
+     * @param conversationId 会话 ID；可空
+     * @return GONE 帧
+     */
+    public static TurnEvent gone(@Nullable String conversationId) {
+        return new TurnEvent(TurnEventType.GONE, conversationId, null, null, List.of(), List.of(),
+            null, null, null, null, "", null, null, null);
     }
 
     /**

@@ -95,7 +95,19 @@ public enum RedisKeys {
     /**
      * 证据报文正文：超大原始载荷按 payloadId 单独存放。
      */
-    PAYLOAD("g2rain:rt:{%s:%s}:task:%s:payload:%s");
+    PAYLOAD("g2rain:rt:{%s:%s}:task:%s:payload:%s"),
+
+    /**
+     * 本轮 SSE 事件日志 Stream：按 traceId 存本轮全部事件，供断线续传。
+     * <p>例：{@code RedisKeys.EVENTS.format(traceId)}。</p>
+     */
+    EVENTS("g2rain:rt:stream:%s"),
+
+    /**
+     * 会话进行中轮次：值为该会话当前进行中的 traceId，续传时据此定位 Stream。
+     * <p>例：{@code RedisKeys.ACTIVE_TURN.format(conversationId)}。</p>
+     */
+    ACTIVE_TURN("g2rain:rt:active:conv:%s");
 
     /**
      * Redis 键格式模板，含 {@code %s} 占位符，构造后不变。
