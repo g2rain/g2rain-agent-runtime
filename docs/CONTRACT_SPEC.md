@@ -505,7 +505,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | 工具 | 参数 | 作用 |
 |---|---|---|
 | `builtin_node_follow_up` | `question`、`expectedFields?`、`suggestions?` | 向用户追问，节点挂起（`FOLLOW_UP`），停顿原因由 Runtime 判定。有补查待完成时拒绝（`LOOKUP_PENDING`）。有拒绝待用户决定时为 `DENIED`，不校验也不保存 `expectedFields`，挂起后清除拒绝便签。否则追问须有依据（`FOLLOW_UP_UNGROUNDED`）：带 `expectedFields` 时，每个字段须是本技能工具中允许来自 `USER` 的参数，或须来自 `EVIDENCE` 且本节点已有非空的成功查询，最近一次业务调用返回多条候选时为 `AMBIGUOUS`，否则为 `MISSING_INPUT`；不带时，最近一次业务调用返回多条候选为 `AMBIGUOUS`，结果为空或业务失败为 `UNRESOLVED`。只有 `MISSING_INPUT` 的 `expectedFields` 在用户回答后视为来源 `USER`；回答进入历史时带上问题与对应参数；本轮刚回答的问题原样再问时拒绝（`FOLLOW_UP_ANSWERED`） |
-| `builtin_node_approval` | `summary`、`toolName` | 请求用户确认被写入闸门拦下的那次写调用，节点挂起（`APPROVAL`）。未先调用写工具时拒绝（`APPROVAL_NOT_GATED`），工具名与被拦下的不一致时拒绝并给出实际工具名（`APPROVAL_TOOL_MISMATCH`）。只在本节点有被写闸门拦下待确认的写调用时提供给模型 |
+| `builtin_node_approval` | `summary` | 请求用户确认被写入闸门拦下的那次写调用，节点挂起（`APPROVAL`）。未先调用写工具时拒绝（`APPROVAL_NOT_GATED`）。只在本节点有被写闸门拦下待确认的写调用时提供给模型 |
 | `builtin_node_finish` | `output` | 声明完成；有补查待完成时拒绝（`LOOKUP_PENDING`）；通过完成判定（10.2）后节点 `DONE`，写入共享值和实体 |
 | `builtin_node_skip` | `reason` | 查询结果表明本节点的写操作不需要执行时调用；只有节点有完成目标、目标工具尚未成功、本节点已有非空的成功读查询时才可调用；有补查待完成时拒绝（`LOOKUP_PENDING`）；调用后节点 `SKIPPED` |
 | `builtin_node_fail` | `reason` | 声明失败，节点 `FAILED`；有补查待完成（`LOOKUP_PENDING`）或有拒绝待用户决定（`DECISION_PENDING`，须追问用户）时拒绝 |
@@ -567,7 +567,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | 步骤 | 行为 |
 |---|---|
 | 1 | 模型调用写工具 → 写入闸门返回 `APPROVAL_REQUIRED` |
-| 2 | 模型调用 `builtin_node_approval(summary, toolName)` → 待批参数取闸门记下的绑定后参数 → 节点挂起，问题文案 = `summary` + 参数摘要（"标签：值"，敏感参数打码，平台参数不显示） |
+| 2 | 模型调用 `builtin_node_approval(summary)` → 待批参数取闸门记下的绑定后参数 → 节点挂起，问题文案 = `summary` + 参数摘要（"标签：值"，敏感参数打码，平台参数不显示） |
 | 3 | 用户 `CONFIRM` → 校验参数摘要未变 → 执行该写操作（仍经过完整处理链，跳过审批和熔断）→ 节点继续，模型需自行完成 |
 | 3' | 用户 `REJECT` → 不执行该写操作，节点与任务取消，回复说明未执行的操作；`CANCEL` → 任务取消 |
 | 4 | 审批挂起超过 `state.reconfirm-after`（默认 24 小时）后，确认不再直接执行，需要重新确认 |
@@ -692,7 +692,6 @@ Skill 每轮加载时先解析 `skill_contract`，再检查根属性 `version`�
 | `agent_runtime.42243` | `OUTPUT_PATH_INVALID` | 产出键为空 |
 | `agent_runtime.42244` | `OUTPUT_WRITE_FORBIDDEN` | 产出键未声明 |
 | `agent_runtime.42245` | `APPROVAL_NOT_GATED` | 申请确认前没有被写入闸门拦下的写调用 |
-| `agent_runtime.42246` | `APPROVAL_TOOL_MISMATCH` | 申请确认的工具名与被拦下的写工具不一致 |
 | `agent_runtime.42247` | `FOLLOW_UP_ANSWERED` | 本轮刚回答的追问被原样再问（问题与待补参数都相同） |
 | `agent_runtime.42248` | `FOLLOW_UP_UNGROUNDED` | 追问没有依据：待补参数不可追问，或不带待补参数且不在查询为空、业务失败之后 |
 | `agent_runtime.42235` | `EVIDENCE_PATH_INVALID` | 证据 ID 为空 |

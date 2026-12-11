@@ -64,7 +64,7 @@ class NodeNoteRoundTripTest {
     void gatedWrite_roundTrip_readsSame() {
         DefaultNodeScope scope = scope();
         ObjectNode args = JsonNodeFactory.instance.objectNode().put("id", "1");
-        PendingAction written = new PendingAction("save", args, List.of("注意去重"));
+        PendingAction written = new PendingAction("call-1", "save", args, List.of("注意去重"));
         scope.note(NodeNote.GATED_WRITE, written);
 
         DefaultNodeScope loaded = reload(scope);

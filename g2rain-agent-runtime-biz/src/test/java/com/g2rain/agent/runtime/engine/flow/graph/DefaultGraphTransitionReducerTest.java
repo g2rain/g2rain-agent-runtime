@@ -79,7 +79,7 @@ class DefaultGraphTransitionReducerTest {
         TaskGraph graph = graph(node);
 
         ObjectNode args = JsonNodeFactory.instance.objectNode().put("title", "hello");
-        PendingAction pending = new PendingAction("publish", args);
+        PendingAction pending = new PendingAction("call-1", "publish", args);
         TaskCheckpoint checkpoint = approvalCheckpoint("n1", pending);
 
         ToolSpec tool = new ToolSpec();

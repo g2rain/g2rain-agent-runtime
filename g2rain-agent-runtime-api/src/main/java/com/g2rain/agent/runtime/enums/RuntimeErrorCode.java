@@ -272,9 +272,7 @@ public enum RuntimeErrorCode implements ErrorCode {
 
     OUTPUT_WRITE_FORBIDDEN("agent_runtime.42244", ErrorKind.FAILED_PRECONDITION, "禁止写入节点正式产出：{0:path}"),
 
-    APPROVAL_NOT_GATED("agent_runtime.42245", ErrorKind.FAILED_PRECONDITION, "没有被拦下待确认的写调用 [{0:toolName}]"),
-
-    APPROVAL_TOOL_MISMATCH("agent_runtime.42246", ErrorKind.FAILED_PRECONDITION, "待确认的写工具是 [{0:toolName}]，与申请的工具名不一致"),
+    APPROVAL_NOT_GATED("agent_runtime.42245", ErrorKind.FAILED_PRECONDITION, "没有被拦下待确认的写调用"),
 
     FOLLOW_UP_ANSWERED("agent_runtime.42247", ErrorKind.FAILED_PRECONDITION, "用户已回答该追问：{0:answer}"),
 

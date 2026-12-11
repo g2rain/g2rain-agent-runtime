@@ -9,7 +9,7 @@ import com.g2rain.common.exception.BusinessException;
  *
  * <p>与普通业务异常不同，拒绝必须带上下一步，工具调用层据此生成 {@code REJECTED} 观测；
  * 内置工具抛出的其它业务异常一律按执行失败处理。例：
- * {@code throw new ToolRejectedException(RuntimeErrorCode.APPROVAL_NOT_GATED, ModelHint.NEXT_CALL_WRITE.text(), toolName)}。</p>
+ * {@code throw new ToolRejectedException(RuntimeErrorCode.APPROVAL_NOT_GATED, ModelHint.NEXT_CALL_WRITE.text())}。</p>
  *
  * @author alpha
  * @since 2026/10/11

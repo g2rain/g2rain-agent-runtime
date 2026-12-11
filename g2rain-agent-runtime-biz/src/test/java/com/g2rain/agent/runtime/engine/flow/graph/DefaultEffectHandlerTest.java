@@ -64,7 +64,7 @@ class DefaultEffectHandlerTest {
         Skill skill = new Skill("cms.write", null, contract);
 
         ObjectNode args = JsonNodeFactory.instance.objectNode().put("title", "G2rain 2.0");
-        PendingAction pending = new PendingAction("publish", args, List.of("注意去重"));
+        PendingAction pending = new PendingAction("call-1", "publish", args, List.of("注意去重"));
         GraphEffect.SaveSuspend save = new GraphEffect.SaveSuspend(
             "n1", HaltReason.APPROVAL, "发布新版官网文章", pending, null, null);
 

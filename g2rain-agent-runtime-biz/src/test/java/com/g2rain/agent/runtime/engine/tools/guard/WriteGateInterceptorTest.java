@@ -88,8 +88,25 @@ class WriteGateInterceptorTest {
         assertEquals(Outcome.DEFERRED, observation.outcome());
         assertEquals(RuntimeErrorCode.APPROVAL_REQUIRED, observation.errorCode());
         assertEquals(ModelHint.WRITE_NEED_APPROVAL.text(), observation.text());
-        assertEquals(ModelHint.NEXT_APPROVAL.text("tool", "save"), observation.next());
+        assertEquals(ModelHint.NEXT_APPROVAL.text(), observation.next());
         PendingAction pending = (PendingAction) notes.get(NodeNote.GATED_WRITE.wire());
+        assertEquals("call-1", pending.callId());
+        assertEquals("save", pending.toolName());
+    }
+
+    @Test
+    void sameToolRetry_shouldUpdateCallId() {
+        Map<String, Object> notes = new HashMap<>();
+        notes.put(NodeNote.GATED_WRITE.wire(),
+            new PendingAction("call-0", "save", JsonNodeFactory.instance.objectNode()));
+        when(stateFacade.existing(any(), any())).thenReturn(Optional.empty());
+        ToolInvokeRequest request = request(notes, false, writeSpec());
+        when(request.callId()).thenReturn("call-2");
+
+        Observation observation = interceptor.before(request).orElseThrow();
+        assertEquals(Outcome.DEFERRED, observation.outcome());
+        PendingAction pending = (PendingAction) notes.get(NodeNote.GATED_WRITE.wire());
+        assertEquals("call-2", pending.callId());
         assertEquals("save", pending.toolName());
     }
 
@@ -97,7 +114,7 @@ class WriteGateInterceptorTest {
     void pendingOtherTool_shouldRejectGatedWrite() {
         Map<String, Object> notes = new HashMap<>();
         notes.put(NodeNote.GATED_WRITE.wire(),
-            new PendingAction("delete", JsonNodeFactory.instance.objectNode()));
+            new PendingAction("call-del", "delete", JsonNodeFactory.instance.objectNode()));
         when(stateFacade.existing(any(), any())).thenReturn(Optional.empty());
         ToolInvokeRequest request = request(notes, false, writeSpec());
 
@@ -105,7 +122,7 @@ class WriteGateInterceptorTest {
         assertEquals(Outcome.REJECTED, observation.outcome());
         assertEquals(RuntimeErrorCode.GATED_WRITE_PENDING, observation.errorCode());
         assertEquals(ModelHint.WRITE_GATED_PENDING.text("tool", "delete"), observation.text());
-        assertEquals(ModelHint.NEXT_APPROVAL.text("tool", "delete"), observation.next());
+        assertEquals(ModelHint.NEXT_APPROVAL.text(), observation.next());
     }
 
     @Test

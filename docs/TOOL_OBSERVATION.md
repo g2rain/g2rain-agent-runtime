@@ -148,8 +148,8 @@
 
 ### 7.3 具体约定
 
-- 写操作须先确认：原因"该写操作须经用户确认"，下一步给出 `builtin_node_approval` 及被拦下的写工具名。
-- 申请确认的工具名与被拦下的不一致：下一步给出实际被拦下的写工具名（`APPROVAL_TOOL_MISMATCH`）；没有被拦下记录或申请的不是写工具：下一步为先直接调用写工具（`APPROVAL_NOT_GATED`）。
+- 写操作须先确认：原因"该写操作须经用户确认"，下一步为调用 `builtin_node_approval`（summary 说明将要做的事）；待批调用按写闸记下的 callId 绑定。
+- 没有被拦下记录时申请确认：下一步为先直接调用写工具（`APPROVAL_NOT_GATED`）。
 - 已批准的写操作执行失败：`WriteGateInterceptor.after` 把下一步换成"用 builtin_node_follow_up 向用户说明失败原因并询问如何处理；用户不再继续时 builtin_node_fail；不要自行改用其它写操作补救"。批准只针对那一次调用，失败后是否补救、如何补救由用户决定，任务不中断。
 - `builtin_output_set` 被拒：原因写明哪一项不符（键未声明、来源类型不存在或不被接受、缺少 sourceRef、值与来源不一致），下一步写明可用的键、来源类型或取值要求；产出非必填时另提示"也可以不写，直接调用 builtin_node_finish"。
 - 节点提示词（`ReactPrompt`）写明通用规则：工具未成功时按返回中"下一步："之后的内容执行，不换参数反复重试；写工具先直接调用，被拦下后再按提示申请确认。
@@ -171,9 +171,8 @@
 | `engine.tools.guard.*` | 各拦截器按第 5 节归类 |
 | `engine.flow.react.DefaultReActLoop` | 按第 6 节计数；不可见工具归 `REJECTED` |
 | `engine.flow.graph.DefaultNodeRunner` | 回查结果按 `outcome` 判断 |
-| `engine.tools.builtin.ControlBuiltinTools` | 申请确认工具名不一致时返回实际被拦下的工具名 |
-| `enums.ModelHint` | `WRITE_NEED_APPROVAL` 写明下一步与工具名 |
-| `enums.RuntimeErrorCode` | 新增 `APPROVAL_TOOL_MISMATCH`（42246） |
+| `engine.tools.builtin.ControlBuiltinTools` | 申请确认直接取写闸便签，无需工具名 |
+| `enums.ModelHint` | `WRITE_NEED_APPROVAL` / `NEXT_APPROVAL` 写明下一步 |
 | `support.prompt.ReactPrompt` | 补充第 7 节的通用规则 |
 
 第二轮（下一步强制、错误码枚举、阶段提示）：
@@ -189,7 +188,7 @@
 | `engine.tools.builtin.NodeBuiltinTools`、`ControlBuiltinTools`、`engine.state.OutputContractValidator` | 拒绝改抛 `ToolRejectedException`，按具体原因给出下一步 |
 | `engine.flow.react.PhaseHint`、`DefaultPhaseHint` | 改为按契约必填产出提示 |
 | `enums.ModelHint` | 原因文案去掉处理建议；新增 `NEXT_*`、`CATALOG_DENIED`、`BUSINESS_FAILED`、`BUSINESS_FAILED_CODE` |
-| `enums.RuntimeErrorCode` | `APPROVAL_NOT_GATED`、`APPROVAL_TOOL_MISMATCH` 文案只写原因 |
+| `enums.RuntimeErrorCode` | `APPROVAL_NOT_GATED` 文案只写原因 |
 | `domain.tool.Observation` | 原因与下一步分字段保存（`text`、`next`），`message()` 拼接；新增 `withNext` |
 | `engine.tools.guard.WriteGateInterceptor` | 新增 `after`：已批准写操作执行失败时下一步改为追问用户（`ModelHint.NEXT_APPROVED_FAILED`） |
 
@@ -201,16 +200,15 @@
 |---|---|---|
 | 1 | 用户要求建站（写操作），模型直接调用写工具 | TOOL `invoked outcome=DEFERRED`，不出现 REACT `no_tool_calls`；下一轮模型调用 `builtin_node_approval`，节点挂起为 APPROVAL |
 | 2 | 模型先调用 `builtin_node_approval` | TOOL `outcome=REJECTED`，错误码 `APPROVAL_NOT_GATED`，提示先调用写工具；计一次无进展 |
-| 3 | 申请确认时工具名填错 | `outcome=REJECTED`，错误码 `APPROVAL_TOOL_MISMATCH`，提示给出实际被拦下的工具名 |
-| 4 | 用户回答追问后，模型原样再问同一问题 | `outcome=REJECTED`，错误码 `FOLLOW_UP_ANSWERED`，观察带上用户的回答，下一步为按回答继续 |
-| 5 | 模型用追问口头确认写操作，或复述用户原话 | `outcome=REJECTED`，错误码 `FOLLOW_UP_UNGROUNDED`，下一步为直接调用写工具、确认由审批完成 |
-| 6 | 参数来源不符被拦 | `outcome=REJECTED`，计无进展 |
-| 7 | MCP 工具超时 | `outcome=FAILED`，WARN，计无进展 |
-| 8 | 用户确认后执行写操作成功 | `outcome=SUCCESS`，节点继续 |
-| 9 | 查询网站与空间（非必填产出） | 查询后直接 `builtin_node_finish`；节点提示中不出现"写 outputs" |
-| 10 | `builtin_output_set` 被拒 | 消息形如"来源校验失败：…。下一步：…"，非必填产出带"也可以不写"；模型据此结束或修正，不反复重试 |
-| 11 | 确认后写操作业务失败 | 消息"下一步："为向用户说明并询问；模型调用 `builtin_node_follow_up`，不自行发起其它写操作 |
-| 12 | 下游业务失败 | `errorCode=TOOL_BUSINESS_FAILED`，消息含下游错误码与"下一步：" |
+| 3 | 用户回答追问后，模型原样再问同一问题 | `outcome=REJECTED`，错误码 `FOLLOW_UP_ANSWERED`，观察带上用户的回答，下一步为按回答继续 |
+| 4 | 模型用追问口头确认写操作，或复述用户原话 | `outcome=REJECTED`，错误码 `FOLLOW_UP_UNGROUNDED`，下一步为直接调用写工具、确认由审批完成 |
+| 5 | 参数来源不符被拦 | `outcome=REJECTED`，计无进展 |
+| 6 | MCP 工具超时 | `outcome=FAILED`，WARN，计无进展 |
+| 7 | 用户确认后执行写操作成功 | `outcome=SUCCESS`，节点继续；派发 callId 与写闸记下的相同 |
+| 8 | 查询网站与空间（非必填产出） | 查询后直接 `builtin_node_finish`；节点提示中不出现"写 outputs" |
+| 9 | `builtin_output_set` 被拒 | 消息形如"来源校验失败：…。下一步：…"，非必填产出带"也可以不写"；模型据此结束或修正，不反复重试 |
+| 10 | 确认后写操作业务失败 | 消息"下一步："为向用户说明并询问；模型调用 `builtin_node_follow_up`，不自行发起其它写操作 |
+| 11 | 下游业务失败 | `errorCode=TOOL_BUSINESS_FAILED`，消息含下游错误码与"下一步：" |
 
 ---
 

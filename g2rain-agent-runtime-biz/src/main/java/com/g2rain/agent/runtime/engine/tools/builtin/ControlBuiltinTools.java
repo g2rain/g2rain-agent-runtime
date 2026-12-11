@@ -4,8 +4,6 @@ package com.g2rain.agent.runtime.engine.tools.builtin;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
-import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
-import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.task.CheckpointType;
 import com.g2rain.agent.runtime.domain.state.task.HaltReason;
@@ -110,13 +108,11 @@ public class ControlBuiltinTools implements BuiltinTools {
     /**
      * 请求用户批准被写闸拦下的那次写调用。
      *
-     * <p>只接受写闸以 APPROVAL_REQUIRED 拦下、且工具名一致的调用；未经写工具直接申请则拒绝。
-     * 待批动作取闸门记下的绑定后参数与摘要，节点改为挂起（SUSPENDED）并记下审批检查点（APPROVAL）；
-     * 人确认后由运行时派发。
-     * 例：{@code approval("将改订单地址", "order_update", toolContext)}</p>
+     * <p>直接取写闸记下的待批调用；没有便签则拒绝。待批动作取闸门记下的绑定后参数与摘要，
+     * 节点改为挂起（SUSPENDED）并记下审批检查点（APPROVAL）；人确认后由运行时派发。
+     * 例：{@code approval("将改订单地址", toolContext)}</p>
      *
      * @param summary     给人看的审批摘要
-     * @param toolName    被拦下的写工具名
      * @param toolContext Spring AI 工具上下文，内含本节点执行现场
      * @return 控流后的节点状态名与摘要
      */
@@ -128,12 +124,10 @@ public class ControlBuiltinTools implements BuiltinTools {
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.APPROVAL, step = RuntimeMessage.STEP_APPROVAL)
     public NodeActionResult approval(@ToolParam(description = "给人看的摘要") String summary,
-                                     @ToolParam(description = "被拦下的写工具名") String toolName,
                                      ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         summary = RuntimeUtils.unescapeLiteral(summary);
-        requireWriteTool(ctx, toolName);
-        PendingAction gated = gatedWrite(ctx, toolName);
+        PendingAction gated = gatedWrite(ctx);
         ctx.scope().note(NodeNote.GATED_WRITE, null);
         ctx.applyApproval(summary, gated);
         return new NodeActionResult(ctx.getNodeStatus().name(), summary);
@@ -345,38 +339,18 @@ public class ControlBuiltinTools implements BuiltinTools {
     }
 
     /**
-     * 审批只能挂写工具；申请的不是写工具时，按"没有待确认的写调用"拒绝。
-     *
-     * @param ctx      节点执行现场
-     * @param toolName 待审批的工具名
-     */
-    private static void requireWriteTool(ToolExecutionContext ctx, String toolName) {
-        SkillContract contract = ctx.contract();
-        ToolSpec spec = Objects.isNull(contract) ? null : contract.tool(toolName);
-        if (Objects.isNull(spec) || !spec.writes()) {
-            throw new ToolRejectedException(RuntimeErrorCode.APPROVAL_NOT_GATED, ModelHint.NEXT_CALL_WRITE.text(), toolName);
-        }
-    }
-
-    /**
      * 取写闸记下的待批调用。
      *
-     * <p>没有被拦下的记录时提示先调用写工具；有记录但工具名不一致时，提示实际被拦下的工具名。</p>
+     * <p>没有被拦下的记录时提示先调用写工具。</p>
      *
-     * @param ctx      节点执行现场
-     * @param toolName 申请审批的工具名
-     * @return 被拦下的调用（绑定后参数 + 摘要）
+     * @param ctx 节点执行现场
+     * @return 被拦下的调用（callId + 绑定后参数 + 摘要）
      */
-    private static PendingAction gatedWrite(ToolExecutionContext ctx, String toolName) {
+    private static PendingAction gatedWrite(ToolExecutionContext ctx) {
         PendingAction gated = ctx.scope().note(NodeNote.GATED_WRITE);
 
         if (Objects.isNull(gated)) {
-            throw new ToolRejectedException(RuntimeErrorCode.APPROVAL_NOT_GATED, ModelHint.NEXT_CALL_WRITE.text(), toolName);
-        }
-
-        if (!Objects.equals(gated.toolName(), toolName)) {
-            throw new ToolRejectedException(RuntimeErrorCode.APPROVAL_TOOL_MISMATCH,
-                ModelHint.NEXT_APPROVAL_TOOL.text("tool", gated.toolName()), gated.toolName());
+            throw new ToolRejectedException(RuntimeErrorCode.APPROVAL_NOT_GATED, ModelHint.NEXT_CALL_WRITE.text());
         }
 
         return gated;

@@ -4,6 +4,7 @@ import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
+import com.g2rain.agent.runtime.domain.react.ReActLoopContext;
 import com.g2rain.agent.runtime.domain.react.ReActLoopResult;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
@@ -14,16 +15,21 @@ import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.tool.Observation;
+import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
 import com.g2rain.agent.runtime.engine.flow.react.ReActLoop;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.ToolInvoker;
 import com.g2rain.agent.runtime.event.StepEvents;
+import com.g2rain.model.nexus.schema.ChatMessage;
+import com.g2rain.model.nexus.schema.ChatToolCall;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,14 +41,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link DefaultNodeRunner#dispatchPending} 用例 T7。
+ * {@link DefaultNodeRunner#dispatchPending} 用例。
  *
  * @author alpha
  * @since 2026/11/22
  */
 class DefaultNodeRunnerDispatchTest {
 
-    /** T7：一次 proceed 中 nodeToolset.of 只调用一次。 */
+    /** T7：一次 proceed 中 nodeToolset.of 只调用一次；派发复用便签 callId。 */
     @Test
     void t7_dispatchPending_reusesToolsFromProceed() {
         NodeToolset nodeToolset = mock(NodeToolset.class);
@@ -80,7 +86,7 @@ class DefaultNodeRunnerDispatchTest {
         TaskCheckpoint checkpoint = new TaskCheckpoint();
         checkpoint.setNodeId("n1");
         checkpoint.setType(CheckpointType.APPROVAL);
-        checkpoint.setPendingAction(new PendingAction("write", JsonNodeFactory.instance.objectNode()));
+        checkpoint.setPendingAction(new PendingAction("call-gated", "write", JsonNodeFactory.instance.objectNode()));
 
         TaskMetadata meta = new TaskMetadata();
         meta.setTaskId("t1");
@@ -97,6 +103,16 @@ class DefaultNodeRunnerDispatchTest {
 
         assertThat(effects).contains(GraphEffect.MarkNode.of("n1", NodeStatus.DONE));
         verify(nodeToolset, times(1)).of(any(), any());
-        verify(toolInvoker).invoke(any());
+
+        ArgumentCaptor<ToolInvokeRequest> requestCaptor = ArgumentCaptor.forClass(ToolInvokeRequest.class);
+        verify(toolInvoker).invoke(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().callId()).isEqualTo("call-gated");
+
+        ArgumentCaptor<ReActLoopContext> loopCaptor = ArgumentCaptor.forClass(ReActLoopContext.class);
+        verify(reActLoop).run(loopCaptor.capture());
+        List<ChatMessage> history = loopCaptor.getValue().historyMessages();
+        assertThat(history).anyMatch(message -> Objects.nonNull(message.getToolCalls())
+            && message.getToolCalls().stream().map(ChatToolCall::getId).anyMatch("call-gated"::equals));
+        assertThat(history).anyMatch(message -> Objects.equals(message.getToolCallId(), "call-gated"));
     }
 }

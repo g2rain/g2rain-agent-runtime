@@ -123,18 +123,18 @@ public class WriteGateInterceptor implements ToolInterceptor {
                     return Optional.of(Observation.rejected(
                         RuntimeErrorCode.GATED_WRITE_PENDING,
                         ModelHint.WRITE_GATED_PENDING.text("tool", pending.toolName()),
-                        ModelHint.NEXT_APPROVAL.text("tool", pending.toolName())
+                        ModelHint.NEXT_APPROVAL.text()
                     ));
                 }
 
-                // 记下被拦下的调用：审批只认这一次，待批参数取已过绑定与契约校验的值
+                // 记下被拦下的调用（含 callId）：审批只认这一次，改参覆盖时 callId 随之更新
                 request.context().scope().note(NodeNote.GATED_WRITE,
-                    new PendingAction(request.toolName(), args, noticeTexts(request)));
-                // 写调用本身正当，须先由模型申请确认：推迟，并在提示里给出下一步与工具名
+                    new PendingAction(request.callId(), request.toolName(), args, noticeTexts(request)));
+                // 写调用本身正当，须先由模型申请确认：推迟，并在提示里给出下一步
                 return Optional.of(Observation.deferred(
                     RuntimeErrorCode.APPROVAL_REQUIRED,
                     ModelHint.WRITE_NEED_APPROVAL.text(),
-                    ModelHint.NEXT_APPROVAL.text("tool", request.toolName())
+                    ModelHint.NEXT_APPROVAL.text()
                 ));
             }
         }

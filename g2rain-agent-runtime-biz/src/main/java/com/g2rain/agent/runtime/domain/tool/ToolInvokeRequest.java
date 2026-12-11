@@ -112,22 +112,34 @@ public final class ToolInvokeRequest {
     private @Nullable JsonNode workingTree;
 
     /**
-     * 组装调用请求并绑定工具回调。
-     *
-     * <p>构造时生成调用标识、按原文生成指纹，并从当前技能契约解析工具配置。</p>
+     * 组装调用请求并绑定工具回调；调用标识由运行时生成。
      *
      * @param context  执行上下文
      * @param callback 可用工具回调
      * @param args     参数 JSON
      */
     public ToolInvokeRequest(ToolExecutionContext context, ToolCallback callback, String args) {
+        this(context, callback, args, RuntimeUtils.uuid());
+    }
+
+    /**
+     * 组装调用请求并绑定工具回调；指定调用标识。
+     *
+     * <p>审批确认派发时传入被拦下那次的 callId，使拦截记录、调用记录与证据共用同一 id。</p>
+     *
+     * @param context  执行上下文
+     * @param callback 可用工具回调
+     * @param args     参数 JSON
+     * @param callId   本次调用标识
+     */
+    public ToolInvokeRequest(ToolExecutionContext context, ToolCallback callback, String args, String callId) {
         this.context = context;
         this.toolCallback = callback;
         this.toolName = callback.getToolDefinition().name();
         this.contract = skillTool();
         this.rawArguments = args;
         this.rawFingerprint = ToolExecutionContext.fingerprintOf(toolName, args);
-        this.callId = RuntimeUtils.uuid();
+        this.callId = callId;
     }
 
     /**

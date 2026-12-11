@@ -449,16 +449,17 @@ public class DefaultNodeRunner implements NodeRunner {
 
         ToolExecutionContext toolContext = new ToolExecutionContext(frame, node, nodeScope);
         toolContext.markApprovedWrite();
+        // 派发复用被拦下那次的 callId，拦截记录与确认后调用、历史串成一次
+        String callId = pending.callId();
         Observation observation = toolInvoker.invoke(new ToolInvokeRequest(
-            toolContext, toolCallback, args
+            toolContext, toolCallback, args, callId
         ));
 
-        String pendingId = "pending-" + pending.toolName();
         history.add(ChatMessages.assistant()
             .content("")
-            .toolCall(tc -> tc.id(pendingId).function(pending.toolName(), args))
+            .toolCall(tc -> tc.id(callId).function(pending.toolName(), args))
             .build());
-        history.add(ChatMessages.tool(pendingId)
+        history.add(ChatMessages.tool(callId)
             .name(pending.toolName())
             .content(Objects.toString(observation.message(), ""))
             .build());
