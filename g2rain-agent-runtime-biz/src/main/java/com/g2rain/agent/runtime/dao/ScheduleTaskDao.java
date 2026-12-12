@@ -114,6 +114,14 @@ public interface ScheduleTaskDao {
     List<ScheduleTaskPo> selectListWithoutIsolation(ScheduleTaskSelectDto selectDto);
 
     /**
+     * 按 id 更新任务定义字段（含可空的 cron / run_at）；走数据隔离。
+     *
+     * @param entity 含 id 与定义字段
+     * @return 影响行数
+     */
+    int updateDefinition(ScheduleTaskPo entity);
+
+    /**
      * 更新任务状态与暂停原因（忽略数据隔离）；{@code pauseReason} 可为空。
      *
      * @param id          任务 ID

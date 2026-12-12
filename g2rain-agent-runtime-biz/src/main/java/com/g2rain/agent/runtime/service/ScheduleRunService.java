@@ -65,4 +65,27 @@ public interface ScheduleRunService {
      * @return 操作结果（影响行数）
      */
     int delete(Long id);
+
+    /**
+     * 某任务的执行记录分页；任务须属于当前用户。
+     *
+     * @param selectDto 分页入参，query.taskId 必填
+     * @return 分页 VO
+     */
+    PageData<ScheduleRunVo> mine(PageSelectListDto<ScheduleRunSelectDto> selectDto);
+
+    /**
+     * 当前用户全部任务的未读执行记录。
+     *
+     * @return 未读 VO 列表
+     */
+    List<ScheduleRunVo> unread();
+
+    /**
+     * 标记执行记录已读。
+     *
+     * @param id 执行记录主键
+     * @return 影响行数
+     */
+    int read(Long id);
 }

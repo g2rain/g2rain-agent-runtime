@@ -363,7 +363,7 @@ CREATE TABLE `schedule_task` (
     `organ_id` BIGINT NOT NULL COMMENT                                                                  '机构标识',
     `user_id` BIGINT NOT NULL COMMENT                                                                   '创建者用户标识（身份锚点）',
     `passport_id` BIGINT NOT NULL COMMENT                                                               '创建者通行证标识（身份锚点）',
-    `application_code` VARCHAR(64) NOT NULL COMMENT                                                     '创建时的应用编码（身份锚点）',
+    `application_id` BIGINT NOT NULL COMMENT                                                            '创建时的应用标识（身份锚点）',
     `accept_language` VARCHAR(32) DEFAULT NULL COMMENT                                                  '创建时的语言（身份锚点）',
     `time_zone` VARCHAR(64) NOT NULL COMMENT                                                            '执行时区（IANA，取自浏览器）',
     `agent_id` BIGINT NOT NULL COMMENT                                                                  '执行的数字员工',

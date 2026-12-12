@@ -1,21 +1,19 @@
 package com.g2rain.agent.runtime.controller;
 
-import com.g2rain.common.model.PageData;
-import com.g2rain.common.model.PageSelectListDto;
-import com.g2rain.common.model.Result;
 import com.g2rain.agent.runtime.api.ScheduleTaskApi;
 import com.g2rain.agent.runtime.dto.ScheduleTaskAddDto;
 import com.g2rain.agent.runtime.dto.ScheduleTaskDto;
 import com.g2rain.agent.runtime.dto.ScheduleTaskEditDto;
+import com.g2rain.agent.runtime.dto.ScheduleTaskFormDto;
 import com.g2rain.agent.runtime.dto.ScheduleTaskSelectDto;
 import com.g2rain.agent.runtime.service.ScheduleTaskService;
 import com.g2rain.agent.runtime.vo.ScheduleTaskVo;
+import com.g2rain.common.model.PageData;
+import com.g2rain.common.model.PageSelectListDto;
+import com.g2rain.common.model.Result;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.annotation.Resource;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -76,9 +74,38 @@ public class ScheduleTaskController implements ScheduleTaskApi {
         return Result.success(scheduleTaskService.edit(dto));
     }
 
-    @DeleteMapping("/{id}")
-    @Operation(summary = "删除定时任务表记录", description = "根据主键删除定时任务表记录")
-    public Result<Integer> delete(@Parameter(description = "定时任务表标识") @PathVariable Long id) {
+    @Override
+    public Result<List<ScheduleTaskVo>> mine() {
+        return Result.success(scheduleTaskService.mine());
+    }
+
+    @Override
+    public Result<Long> create(ScheduleTaskFormDto form) {
+        return Result.success(scheduleTaskService.create(form));
+    }
+
+    @Override
+    public Result<Long> update(Long id, ScheduleTaskFormDto form) {
+        return Result.success(scheduleTaskService.update(id, form));
+    }
+
+    @Override
+    public Result<Integer> pause(Long id) {
+        return Result.success(scheduleTaskService.pause(id));
+    }
+
+    @Override
+    public Result<Integer> resume(Long id) {
+        return Result.success(scheduleTaskService.resume(id));
+    }
+
+    @Override
+    public Result<Integer> runNow(Long id) {
+        return Result.success(scheduleTaskService.runNow(id));
+    }
+
+    @Override
+    public Result<Integer> delete(Long id) {
         return Result.success(scheduleTaskService.delete(id));
     }
 }

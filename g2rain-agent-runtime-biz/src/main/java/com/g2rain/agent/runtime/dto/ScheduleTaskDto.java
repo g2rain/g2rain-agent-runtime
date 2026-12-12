@@ -49,12 +49,11 @@ public class ScheduleTaskDto extends BaseDto {
     private Long passportId;
 
     /**
-     * 创建时的应用编码（身份锚点）
+     * 创建时的应用标识（身份锚点）
      */
-    @NotBlank(groups = CreateGroup.class)
-    @Size(max = 64)
-    @Schema(description = "创建时的应用编码（身份锚点）（新增必填）", maxLength = 64)
-    private String applicationCode;
+    @NotNull(groups = CreateGroup.class)
+    @Schema(description = "创建时的应用标识（身份锚点）（新增必填）")
+    private Long applicationId;
 
     /**
      * 创建时的语言（身份锚点）

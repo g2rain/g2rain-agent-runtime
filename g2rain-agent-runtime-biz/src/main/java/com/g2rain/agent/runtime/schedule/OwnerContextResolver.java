@@ -88,7 +88,7 @@ public class OwnerContextResolver {
         try {
             // 只有这个调用处在后端上下文里，调度线程本身没有用户上下文
             Result<UserPrincipalVo> result = PrincipalContextHolder.callWith(backend, () ->
-                users.principal(task.getOrganId(), task.getUserId(), task.getApplicationCode()));
+                users.principal(task.getOrganId(), task.getUserId(), task.getApplicationId()));
             return Objects.isNull(result) ? null : result.getData();
         } catch (BusinessException ex) {
             throw ex;

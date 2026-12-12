@@ -81,4 +81,19 @@ public class ScheduleRunController implements ScheduleRunApi {
     public Result<Integer> delete(@Parameter(description = "定时任务执行记录表标识") @PathVariable Long id) {
         return Result.success(scheduleRunService.delete(id));
     }
+
+    @Override
+    public Result<PageData<ScheduleRunVo>> mine(PageSelectListDto<ScheduleRunSelectDto> selectDto) {
+        return Result.successPage(scheduleRunService.mine(selectDto));
+    }
+
+    @Override
+    public Result<List<ScheduleRunVo>> unread() {
+        return Result.success(scheduleRunService.unread());
+    }
+
+    @Override
+    public Result<Integer> read(Long id) {
+        return Result.success(scheduleRunService.read(id));
+    }
 }

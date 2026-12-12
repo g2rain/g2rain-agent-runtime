@@ -194,7 +194,7 @@ public class ScheduleTrigger {
      * @param instant 时刻
      * @return 服务端时区的本地时间
      */
-    static LocalDateTime toLocal(Instant instant) {
+    public static LocalDateTime toLocal(Instant instant) {
         return LocalDateTime.ofInstant(instant.truncatedTo(ChronoUnit.SECONDS), ZoneId.systemDefault());
     }
 }

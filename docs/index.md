@@ -23,7 +23,7 @@
 - [工具结果与进展判定](TOOL_OBSERVATION.md)
 - [执行过程时间线与失败原因透传](design/progress-and-failure.md)（已实施，待联调）
 - [节点写操作范围约束](design/node-write-scope.md)（已实施，联调通过）
-- [定时任务](design/schedule.md)（S2：db-scheduler、身份复核、扫尾与通知口子）
+- [定时任务](design/schedule.md)（S2 执行引擎 + S3 管理接口）
 
 ## 开发与交付
 

@@ -5,6 +5,7 @@ import com.g2rain.common.model.PageSelectListDto;
 import com.g2rain.agent.runtime.dto.ScheduleTaskAddDto;
 import com.g2rain.agent.runtime.dto.ScheduleTaskDto;
 import com.g2rain.agent.runtime.dto.ScheduleTaskEditDto;
+import com.g2rain.agent.runtime.dto.ScheduleTaskFormDto;
 import com.g2rain.agent.runtime.dto.ScheduleTaskSelectDto;
 import com.g2rain.agent.runtime.vo.ScheduleTaskVo;
 
@@ -65,4 +66,52 @@ public interface ScheduleTaskService {
      * @return 操作结果（影响行数）
      */
     int delete(Long id);
+
+    /**
+     * 当前用户的任务，按创建时间倒序。
+     *
+     * @return 任务 VO 列表
+     */
+    List<ScheduleTaskVo> mine();
+
+    /**
+     * 创建定时任务并同步调度实例。
+     *
+     * @param form 表单
+     * @return 新任务主键
+     */
+    Long create(ScheduleTaskFormDto form);
+
+    /**
+     * 修改任务定义；启用中则同步调度实例。
+     *
+     * @param id   任务主键
+     * @param form 表单
+     * @return 任务主键
+     */
+    Long update(Long id, ScheduleTaskFormDto form);
+
+    /**
+     * 暂停任务并取消调度实例。
+     *
+     * @param id 任务主键
+     * @return 影响行数
+     */
+    int pause(Long id);
+
+    /**
+     * 恢复任务并同步调度实例。
+     *
+     * @param id 任务主键
+     * @return 影响行数
+     */
+    int resume(Long id);
+
+    /**
+     * 立即执行（异步受理）。
+     *
+     * @param id 任务主键
+     * @return 受理成功返回 1
+     */
+    int runNow(Long id);
 }

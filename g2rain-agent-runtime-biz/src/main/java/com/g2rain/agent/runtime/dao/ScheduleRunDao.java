@@ -141,11 +141,28 @@ public interface ScheduleRunDao {
     List<ScheduleRunPo> selectStale(@Param("startedBefore") LocalDateTime startedBefore);
 
     /**
-     * 物理删除创建时间早于阈值的执行记录。
+     * 物理删除创建时间早于截止日期的执行记录。
      *
      * @param time 保留起点
      * @return 删除行数
      */
     @IgnoreIsolation
     int deleteBefore(@Param("time") LocalDateTime time);
+
+    /**
+     * 某任务的执行记录，按 fire_at 倒序（走数据隔离，供分页）。
+     *
+     * @param taskId 任务 ID
+     * @return 执行记录列表
+     */
+    List<ScheduleRunPo> selectByTask(@Param("taskId") Long taskId);
+
+    /**
+     * 未读执行记录（含 SKIPPED），按 fire_at 倒序，最多 {@code limit} 条。
+     *
+     * @param taskIds 当前用户的任务 ID 集合
+     * @param limit   条数上限
+     * @return 未读记录
+     */
+    List<ScheduleRunPo> selectUnread(@Param("taskIds") List<Long> taskIds, @Param("limit") int limit);
 }

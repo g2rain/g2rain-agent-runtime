@@ -39,7 +39,7 @@ class OwnerContextResolverTest {
 
     private static final long PASSPORT_ID = 9L;
 
-    private static final String APP_CODE = "desk";
+    private static final long APP_ID = 8801L;
 
     private static final String TRACE_ID = "trace-1";
 
@@ -51,7 +51,7 @@ class OwnerContextResolverTest {
     void mapsPrincipalFields() {
         UserPrincipalVo vo = principal();
         AtomicReference<PrincipalContext> backend = new AtomicReference<>();
-        when(users.principal(eq(ORGAN_ID), eq(USER_ID), eq(APP_CODE))).thenAnswer(invocation -> {
+        when(users.principal(eq(ORGAN_ID), eq(USER_ID), eq(APP_ID))).thenAnswer(invocation -> {
             PrincipalContext current = PrincipalContextHolder.require();
             assertNull(current.getApplicationId());
             assertTrue(current.isBackEnd());
@@ -86,14 +86,14 @@ class OwnerContextResolverTest {
         assertNotNull(owner.getRequestId());
         assertNotNull(owner.getRequestTime());
         assertFalse(owner.isBackEnd());
-        verify(users).principal(ORGAN_ID, USER_ID, APP_CODE);
+        verify(users).principal(ORGAN_ID, USER_ID, APP_ID);
     }
 
     @Test
     void passportMismatch_rejectsAsUserNotExists() {
         UserPrincipalVo vo = principal();
         vo.setPassportId(PASSPORT_ID + 1);
-        when(users.principal(eq(ORGAN_ID), eq(USER_ID), eq(APP_CODE))).thenReturn(Result.success(vo));
+        when(users.principal(eq(ORGAN_ID), eq(USER_ID), eq(APP_ID))).thenReturn(Result.success(vo));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> resolver.resolve(task(PASSPORT_ID), TRACE_ID));
 
@@ -126,7 +126,7 @@ class OwnerContextResolverTest {
         task.setOrganId(ORGAN_ID);
         task.setUserId(USER_ID);
         task.setPassportId(passportId);
-        task.setApplicationCode(APP_CODE);
+        task.setApplicationId(APP_ID);
         task.setAcceptLanguage("ja");
         return task;
     }

@@ -463,4 +463,33 @@
         DELETE FROM schedule_run
         WHERE create_time &lt; #{time, jdbcType=TIMESTAMP}
     </delete>
+
+    <!-- 某任务执行记录，按 fire_at 倒序（隔离） -->
+    <select id="selectByTask" resultMap="BaseResultMap">
+        SELECT
+        id, create_time, update_time,
+        organ_id, task_id, fire_at, status, conversation_id, trace_id, started_at, ended_at, error_code, skip_reason, read_flag,
+        delete_flag, version
+        FROM schedule_run
+        WHERE task_id = #{taskId, jdbcType=BIGINT}
+          AND (delete_flag = 0 OR delete_flag IS NULL)
+        ORDER BY fire_at DESC
+    </select>
+
+    <!-- 未读执行记录，按 fire_at 倒序，带条数上限（隔离） -->
+    <select id="selectUnread" resultMap="BaseResultMap">
+        SELECT
+        id, create_time, update_time,
+        organ_id, task_id, fire_at, status, conversation_id, trace_id, started_at, ended_at, error_code, skip_reason, read_flag,
+        delete_flag, version
+        FROM schedule_run
+        WHERE read_flag = 0
+          AND task_id IN
+          <foreach collection="taskIds" item="item" open="(" separator="," close=")">
+              #{item, jdbcType=BIGINT}
+          </foreach>
+          AND (delete_flag = 0 OR delete_flag IS NULL)
+        ORDER BY fire_at DESC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
 </mapper>

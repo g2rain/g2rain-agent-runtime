@@ -14,7 +14,7 @@
         <result column="organ_id" property="organId" jdbcType="BIGINT"/>
         <result column="user_id" property="userId" jdbcType="BIGINT"/>
         <result column="passport_id" property="passportId" jdbcType="BIGINT"/>
-        <result column="application_code" property="applicationCode" jdbcType="VARCHAR"/>
+        <result column="application_id" property="applicationId" jdbcType="BIGINT"/>
         <result column="accept_language" property="acceptLanguage" jdbcType="VARCHAR"/>
         <result column="time_zone" property="timeZone" jdbcType="VARCHAR"/>
         <result column="agent_id" property="agentId" jdbcType="BIGINT"/>
@@ -72,8 +72,8 @@
                         passport_id
                         <include refid="directionClause"/>
                     </when>
-                    <when test="item.column == 'applicationCode'">
-                        application_code
+                    <when test="item.column == 'applicationId'">
+                        application_id
                         <include refid="directionClause"/>
                     </when>
                     <when test="item.column == 'acceptLanguage'">
@@ -145,7 +145,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, user_id, passport_id, application_code, accept_language, time_zone, agent_id, task_name, schedule_type, cron_expr, run_at, status, pause_reason, next_fire_at, last_fire_at, run_count, prompt, notify_channels,
+        organ_id, user_id, passport_id, application_id, accept_language, time_zone, agent_id, task_name, schedule_type, cron_expr, run_at, status, pause_reason, next_fire_at, last_fire_at, run_count, prompt, notify_channels,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -156,7 +156,7 @@
         <!-- 基础字段值 -->
         #{createTime, jdbcType=TIMESTAMP}, #{updateTime, jdbcType=TIMESTAMP},
         <!-- 业务字段值 -->
-        #{organId, jdbcType=BIGINT}, #{userId, jdbcType=BIGINT}, #{passportId, jdbcType=BIGINT}, #{applicationCode, jdbcType=VARCHAR}, #{acceptLanguage, jdbcType=VARCHAR}, #{timeZone, jdbcType=VARCHAR}, #{agentId, jdbcType=BIGINT}, #{taskName, jdbcType=VARCHAR}, #{scheduleType, jdbcType=VARCHAR}, #{cronExpr, jdbcType=VARCHAR}, #{runAt, jdbcType=TIMESTAMP}, #{status, jdbcType=VARCHAR}, #{pauseReason, jdbcType=VARCHAR}, #{nextFireAt, jdbcType=TIMESTAMP}, #{lastFireAt, jdbcType=TIMESTAMP}, #{runCount, jdbcType=INTEGER}, #{prompt, jdbcType=LONGVARCHAR}, #{notifyChannels, jdbcType=LONGVARCHAR},
+        #{organId, jdbcType=BIGINT}, #{userId, jdbcType=BIGINT}, #{passportId, jdbcType=BIGINT}, #{applicationId, jdbcType=BIGINT}, #{acceptLanguage, jdbcType=VARCHAR}, #{timeZone, jdbcType=VARCHAR}, #{agentId, jdbcType=BIGINT}, #{taskName, jdbcType=VARCHAR}, #{scheduleType, jdbcType=VARCHAR}, #{cronExpr, jdbcType=VARCHAR}, #{runAt, jdbcType=TIMESTAMP}, #{status, jdbcType=VARCHAR}, #{pauseReason, jdbcType=VARCHAR}, #{nextFireAt, jdbcType=TIMESTAMP}, #{lastFireAt, jdbcType=TIMESTAMP}, #{runCount, jdbcType=INTEGER}, #{prompt, jdbcType=LONGVARCHAR}, #{notifyChannels, jdbcType=LONGVARCHAR},
         <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
         0,
         <!-- version字段值（如果存在，设置默认值为0） -->
@@ -182,8 +182,8 @@
             <if test="passportId != null">
                 passport_id = #{passportId, jdbcType=BIGINT},
             </if>
-            <if test="applicationCode != null">
-                application_code = #{applicationCode, jdbcType=VARCHAR},
+            <if test="applicationId != null">
+                application_id = #{applicationId, jdbcType=BIGINT},
             </if>
             <if test="acceptLanguage != null">
                 accept_language = #{acceptLanguage, jdbcType=VARCHAR},
@@ -241,7 +241,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, user_id, passport_id, application_code, accept_language, time_zone, agent_id, task_name, schedule_type, cron_expr, run_at, status, pause_reason, next_fire_at, last_fire_at, run_count, prompt, notify_channels,
+        organ_id, user_id, passport_id, application_id, accept_language, time_zone, agent_id, task_name, schedule_type, cron_expr, run_at, status, pause_reason, next_fire_at, last_fire_at, run_count, prompt, notify_channels,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -260,7 +260,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, user_id, passport_id, application_code, accept_language, time_zone, agent_id, task_name, schedule_type, cron_expr, run_at, status, pause_reason, next_fire_at, last_fire_at, run_count, prompt, notify_channels,
+        organ_id, user_id, passport_id, application_id, accept_language, time_zone, agent_id, task_name, schedule_type, cron_expr, run_at, status, pause_reason, next_fire_at, last_fire_at, run_count, prompt, notify_channels,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -312,8 +312,8 @@
             <if test="passportId != null">
                 AND passport_id = #{passportId, jdbcType=BIGINT}
             </if>
-            <if test="applicationCode != null">
-                AND application_code = #{applicationCode, jdbcType=VARCHAR}
+            <if test="applicationId != null">
+                AND application_id = #{applicationId, jdbcType=BIGINT}
             </if>
             <if test="acceptLanguage != null">
                 AND accept_language = #{acceptLanguage, jdbcType=VARCHAR}
@@ -376,7 +376,7 @@
         <!-- 基础字段 -->
         create_time, update_time,
         <!-- 业务字段 -->
-        organ_id, user_id, passport_id, application_code, accept_language, time_zone, agent_id, task_name, schedule_type, cron_expr, run_at, status, pause_reason, next_fire_at, last_fire_at, run_count, prompt, notify_channels,
+        organ_id, user_id, passport_id, application_id, accept_language, time_zone, agent_id, task_name, schedule_type, cron_expr, run_at, status, pause_reason, next_fire_at, last_fire_at, run_count, prompt, notify_channels,
         <!-- deleteFlag字段（如果存在） -->
         delete_flag,
         <!-- version字段（如果存在） -->
@@ -389,7 +389,7 @@
             <!-- 基础字段值 -->
             #{item.createTime, jdbcType=TIMESTAMP}, #{item.updateTime, jdbcType=TIMESTAMP},
             <!-- 业务字段值 -->
-            #{item.organId, jdbcType=BIGINT}, #{item.userId, jdbcType=BIGINT}, #{item.passportId, jdbcType=BIGINT}, #{item.applicationCode, jdbcType=VARCHAR}, #{item.acceptLanguage, jdbcType=VARCHAR}, #{item.timeZone, jdbcType=VARCHAR}, #{item.agentId, jdbcType=BIGINT}, #{item.taskName, jdbcType=VARCHAR}, #{item.scheduleType, jdbcType=VARCHAR}, #{item.cronExpr, jdbcType=VARCHAR}, #{item.runAt, jdbcType=TIMESTAMP}, #{item.status, jdbcType=VARCHAR}, #{item.pauseReason, jdbcType=VARCHAR}, #{item.nextFireAt, jdbcType=TIMESTAMP}, #{item.lastFireAt, jdbcType=TIMESTAMP}, #{item.runCount, jdbcType=INTEGER}, #{item.prompt, jdbcType=LONGVARCHAR}, #{item.notifyChannels, jdbcType=LONGVARCHAR},
+            #{item.organId, jdbcType=BIGINT}, #{item.userId, jdbcType=BIGINT}, #{item.passportId, jdbcType=BIGINT}, #{item.applicationId, jdbcType=BIGINT}, #{item.acceptLanguage, jdbcType=VARCHAR}, #{item.timeZone, jdbcType=VARCHAR}, #{item.agentId, jdbcType=BIGINT}, #{item.taskName, jdbcType=VARCHAR}, #{item.scheduleType, jdbcType=VARCHAR}, #{item.cronExpr, jdbcType=VARCHAR}, #{item.runAt, jdbcType=TIMESTAMP}, #{item.status, jdbcType=VARCHAR}, #{item.pauseReason, jdbcType=VARCHAR}, #{item.nextFireAt, jdbcType=TIMESTAMP}, #{item.lastFireAt, jdbcType=TIMESTAMP}, #{item.runCount, jdbcType=INTEGER}, #{item.prompt, jdbcType=LONGVARCHAR}, #{item.notifyChannels, jdbcType=LONGVARCHAR},
             <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
             0,
             <!-- version字段值（如果存在，设置默认值为0） -->
@@ -421,8 +421,8 @@
             <if test="passportId != null">
                 passport_id = #{passportId, jdbcType=BIGINT},
             </if>
-            <if test="applicationCode != null">
-                application_code = #{applicationCode, jdbcType=VARCHAR},
+            <if test="applicationId != null">
+                application_id = #{applicationId, jdbcType=BIGINT},
             </if>
             <if test="acceptLanguage != null">
                 accept_language = #{acceptLanguage, jdbcType=VARCHAR},
@@ -513,6 +513,22 @@
     <select id="selectListWithoutIsolation" parameterType="com.g2rain.agent.runtime.dto.ScheduleTaskSelectDto" resultMap="BaseResultMap">
         <include refid="selectListBody"/>
     </select>
+
+    <!-- 更新任务定义；cron_expr / run_at 可写空 -->
+    <update id="updateDefinition" parameterType="com.g2rain.agent.runtime.dao.po.ScheduleTaskPo">
+        UPDATE schedule_task
+        SET agent_id = #{agentId, jdbcType=BIGINT},
+            task_name = #{taskName, jdbcType=VARCHAR},
+            prompt = #{prompt, jdbcType=LONGVARCHAR},
+            schedule_type = #{scheduleType, jdbcType=VARCHAR},
+            cron_expr = #{cronExpr, jdbcType=VARCHAR},
+            run_at = #{runAt, jdbcType=TIMESTAMP},
+            time_zone = #{timeZone, jdbcType=VARCHAR},
+            update_time = NOW(),
+            version = version + 1
+        WHERE id = #{id, jdbcType=BIGINT}
+          AND (delete_flag = 0 OR delete_flag IS NULL)
+    </update>
 
     <!-- 更新状态与暂停原因（忽略数据隔离）；pause_reason 可为空 -->
     <update id="updateStatus">

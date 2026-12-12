@@ -74,7 +74,6 @@ class ScheduleRunnerTest {
 
     private static final long APP_ID = 8801L;
 
-    private static final String APP_CODE = "desk";
 
     private ScheduleTaskDao taskDao;
 
@@ -271,7 +270,7 @@ class ScheduleRunnerTest {
         vo.setApplicationId(APP_ID);
         vo.setUserId(USER_ID);
         vo.setOrganId(ORGAN_ID);
-        when(users.principal(eq(ORGAN_ID), eq(USER_ID), eq(APP_CODE))).thenAnswer(invocation -> {
+        when(users.principal(eq(ORGAN_ID), eq(USER_ID), eq(APP_ID))).thenAnswer(invocation -> {
             PrincipalContext current = PrincipalContextHolder.require();
             assertNull(current.getApplicationId());
             assertTrue(current.isBackEnd());
@@ -293,7 +292,7 @@ class ScheduleRunnerTest {
 
         runner.execute(task, Instant.now());
 
-        verify(users).principal(ORGAN_ID, USER_ID, APP_CODE);
+        verify(users).principal(ORGAN_ID, USER_ID, APP_ID);
         verify(conversationService).send(any());
     }
 
@@ -340,7 +339,7 @@ class ScheduleRunnerTest {
         task.setOrganId(ORGAN_ID);
         task.setUserId(USER_ID);
         task.setPassportId(PASSPORT_ID);
-        task.setApplicationCode(APP_CODE);
+        task.setApplicationId(APP_ID);
         task.setAcceptLanguage("zh-CN");
         task.setTimeZone("Asia/Shanghai");
         task.setAgentId(100L);

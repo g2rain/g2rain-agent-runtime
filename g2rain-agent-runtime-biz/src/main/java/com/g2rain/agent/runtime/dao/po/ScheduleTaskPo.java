@@ -38,9 +38,9 @@ public class ScheduleTaskPo extends BasePo {
     private Long passportId;
 
     /**
-     * 创建时的应用编码（身份锚点）
+     * 创建时的应用标识（身份锚点）
      */
-    private String applicationCode;
+    private Long applicationId;
 
     /**
      * 创建时的语言（身份锚点）
