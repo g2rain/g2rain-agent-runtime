@@ -31,6 +31,10 @@ mybatis:
     cache-enabled: true
     jdbc-type-for-null: NULL
 
+db-scheduler:
+  polling-interval: 15s
+  delay-startup-until-context-ready: true
+
 g2rain:
   springdoc:
     description: 智能体运行时接口文档

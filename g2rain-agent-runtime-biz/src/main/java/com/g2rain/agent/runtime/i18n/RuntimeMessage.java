@@ -94,7 +94,8 @@ public enum RuntimeMessage {
     MODEL_PLAN("model.plan", "规划"),
     MODEL_REACT("model.react", "推理"),
     MODEL_GOAL_GATE("model.goal_gate", "校验"),
-    MODEL_DIALOGUE_SUMMARY("model.dialogue_summary", "会话摘要");
+    MODEL_DIALOGUE_SUMMARY("model.dialogue_summary", "会话摘要"),
+    SCHEDULE_TITLE("schedule.title", "定时 · {task} · {date}");
 
     private final String code;
     private final String zhCn;

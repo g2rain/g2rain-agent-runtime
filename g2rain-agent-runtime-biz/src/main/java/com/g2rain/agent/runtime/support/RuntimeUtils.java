@@ -5,6 +5,7 @@ import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
+import com.g2rain.common.web.ContextKey;
 import com.g2rain.common.web.PrincipalContextHolder;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -42,6 +43,11 @@ public final class RuntimeUtils {
     private static final String ELLIPSIS = "…";
 
     /**
+     * 无人值守标记：定时执行等场景跳过写确认，仅进程内有效。
+     */
+    public static final ContextKey<Boolean> UNATTENDED = ContextKey.of("runtime.unattended", Boolean.class);
+
+    /**
      * JSON 编解码；入参摘要排序走 {@link JsonCodec#sort(byte[])}。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
@@ -51,6 +57,15 @@ public final class RuntimeUtils {
      */
     private RuntimeUtils() {
 
+    }
+
+    /**
+     * 当前请求是否处于无人值守模式（定时执行自动放行写确认）。
+     *
+     * @return 标记为 true 时返回 true
+     */
+    public static boolean unattended() {
+        return Boolean.TRUE.equals(PrincipalContextHolder.getAttribute(UNATTENDED));
     }
 
     /**

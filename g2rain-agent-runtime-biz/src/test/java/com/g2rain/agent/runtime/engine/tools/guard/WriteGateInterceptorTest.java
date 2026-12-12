@@ -20,10 +20,13 @@ import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.ToolSpec;
+import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
+import com.g2rain.common.web.PrincipalContext;
+import com.g2rain.common.web.PrincipalContextHolder;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.tool.ToolCallback;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -34,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -123,6 +127,24 @@ class WriteGateInterceptorTest {
         assertEquals(RuntimeErrorCode.GATED_WRITE_PENDING, observation.errorCode());
         assertEquals(ModelHint.WRITE_GATED_PENDING.text("tool", "delete"), observation.text());
         assertEquals(ModelHint.NEXT_APPROVAL.text(), observation.next());
+    }
+
+    @Test
+    void unattended_shouldPrewriteAndPass() {
+        when(stateFacade.existing(any(), any())).thenReturn(Optional.empty());
+        when(stateFacade.prewrite(any(), any())).thenReturn(new PrewriteResult.Proceed("ev-u"));
+        Map<String, Object> notes = new HashMap<>();
+        ToolInvokeRequest request = request(notes, false, writeSpec());
+        PrincipalContext context = PrincipalContext.of();
+        context.putAttribute(RuntimeUtils.UNATTENDED, true);
+        AtomicReference<Optional<Observation>> held = new AtomicReference<>();
+
+        PrincipalContextHolder.runWith(context, () -> held.set(interceptor.before(request)));
+
+        assertTrue(held.get().isEmpty());
+        assertTrue(notes.isEmpty());
+        verify(stateFacade).prewrite(any(), any());
+        verify(request).evidenceId("ev-u");
     }
 
     @Test

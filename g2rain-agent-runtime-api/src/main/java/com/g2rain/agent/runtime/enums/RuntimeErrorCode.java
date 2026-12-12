@@ -325,7 +325,42 @@ public enum RuntimeErrorCode implements ErrorCode {
     /**
      * 状态层内部错误：调用方违反状态层不变量，例如非写调用走了预写。
      */
-    STATE_INTERNAL("agent_runtime.50013", ErrorKind.INTERNAL, "状态层内部错误：{0:detail}");
+    STATE_INTERNAL("agent_runtime.50013", ErrorKind.INTERNAL, "状态层内部错误：{0:detail}"),
+
+    /**
+     * 周期任务相邻执行间隔短于配置下限。
+     */
+    SCHEDULE_INTERVAL_TOO_SHORT("agent_runtime.40040", ErrorKind.INVALID_ARGUMENT, "执行间隔不能短于 {0:min} 分钟"),
+
+    /**
+     * 当前用户定时任务数已达上限。
+     */
+    SCHEDULE_LIMIT_EXCEEDED("agent_runtime.40202", ErrorKind.QUOTA_EXCEEDED, "定时任务数已达上限 {0:max}"),
+
+    /**
+     * 当前会话身份不允许创建定时任务。
+     */
+    SCHEDULE_SESSION_UNSUPPORTED("agent_runtime.42264", ErrorKind.FAILED_PRECONDITION, "当前身份不能创建定时任务"),
+
+    /**
+     * 指定的数字员工不存在或未启用。
+     */
+    SCHEDULE_AGENT_INVALID("agent_runtime.42265", ErrorKind.FAILED_PRECONDITION, "数字员工不存在或未启用"),
+
+    /**
+     * 连续失败达到上限，任务已自动暂停。
+     */
+    SCHEDULE_FAILURES_EXCEEDED("agent_runtime.42266", ErrorKind.FAILED_PRECONDITION, "连续失败 {0:count} 次，已自动暂停"),
+
+    /**
+     * 执行节点心跳丢失或进程中断。
+     */
+    SCHEDULE_RUN_INTERRUPTED("agent_runtime.50014", ErrorKind.INTERNAL, "执行节点中断"),
+
+    /**
+     * 单次执行超过配置的时长上限。
+     */
+    SCHEDULE_RUN_TIMEOUT("agent_runtime.50402", ErrorKind.TIMEOUT, "执行超过时长上限");
 
     /**
      * 错误码字符串（如 {@code agent_runtime.40401}）；由 {@link #code()} 读出供全局异常处理器消费。

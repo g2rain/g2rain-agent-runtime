@@ -102,7 +102,15 @@
         </dependency>
         <dependency>
             <groupId>com.g2rain</groupId>
+            <artifactId>g2rain-basis-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.g2rain</groupId>
             <artifactId>g2rain-model-nexus-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.github.kagkarlsson</groupId>
+            <artifactId>db-scheduler-spring-boot-4-starter</artifactId>
         </dependency>
         <dependency>
             <groupId>com.g2rain</groupId>

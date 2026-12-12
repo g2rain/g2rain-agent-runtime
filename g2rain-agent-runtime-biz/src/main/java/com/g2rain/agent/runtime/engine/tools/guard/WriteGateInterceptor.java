@@ -20,6 +20,7 @@ import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.enums.ToolStage;
+import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.json.JsonCodec;
@@ -115,7 +116,7 @@ public class WriteGateInterceptor implements ToolInterceptor {
         }
 
         boolean bypass = runtimeProperties.getState().getWriteConfirmBypassTools().contains(request.toolName());
-        if (contract.requiresConfirm() || !bypass) {
+        if ((contract.requiresConfirm() || !bypass) && !RuntimeUtils.unattended()) {
             if (!request.context().approvedWrite()) {
                 // 已有另一个写工具在等确认：一次只申请一个，拒绝本次，先处理待批的那个；同一工具再次调用视为改参，覆盖
                 PendingAction pending = request.context().scope().note(NodeNote.GATED_WRITE);

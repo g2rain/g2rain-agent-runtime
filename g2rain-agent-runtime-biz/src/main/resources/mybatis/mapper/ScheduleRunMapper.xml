@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.g2rain.agent.runtime.dao.ScheduleRunDao">
+    <!-- 通用结果集映射（包含所有字段：主键+基础字段+业务字段） -->
+    <resultMap id="BaseResultMap" type="com.g2rain.agent.runtime.dao.po.ScheduleRunPo">
+        <!-- 主键字段 -->
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <!-- 基础字段（createTime、updateTime） -->
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" jdbcType="TIMESTAMP"/>
+        <!-- 业务字段（其他自定义字段） -->
+        <result column="organ_id" property="organId" jdbcType="BIGINT"/>
+        <result column="task_id" property="taskId" jdbcType="BIGINT"/>
+        <result column="fire_at" property="fireAt" jdbcType="TIMESTAMP"/>
+        <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="conversation_id" property="conversationId" jdbcType="VARCHAR"/>
+        <result column="trace_id" property="traceId" jdbcType="VARCHAR"/>
+        <result column="started_at" property="startedAt" jdbcType="TIMESTAMP"/>
+        <result column="ended_at" property="endedAt" jdbcType="TIMESTAMP"/>
+        <result column="error_code" property="errorCode" jdbcType="VARCHAR"/>
+        <result column="skip_reason" property="skipReason" jdbcType="VARCHAR"/>
+        <result column="read_flag" property="readFlag" jdbcType="TINYINT"/>
+        <!-- deleteFlag字段（如果存在） -->
+        <result column="delete_flag" property="deleteFlag" jdbcType="TINYINT"/>
+        <!-- version字段（如果存在） -->
+        <result column="version" property="version" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <!-- 定义可复用排序方向片段 -->
+    <sql id="directionClause">
+        <choose>
+            <when test="item.direction == 'DESC'">DESC</when>
+            <otherwise>ASC</otherwise>
+        </choose>
+    </sql>
+
+    <!-- 可复用的动态排序 SQL 片段 -->
+    <sql id="dynamicOrderBy">
+        <trim prefix="ORDER BY" suffixOverrides=",">
+            <foreach collection="safeSorts" item="item" separator=",">
+                <choose>
+                    <when test="item.column == 'id'">
+                        id
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'createTime'">
+                        create_time
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'updateTime'">
+                        update_time
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'organId'">
+                        organ_id
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'taskId'">
+                        task_id
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'fireAt'">
+                        fire_at
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'status'">
+                        status
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'conversationId'">
+                        conversation_id
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'traceId'">
+                        trace_id
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'startedAt'">
+                        started_at
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'endedAt'">
+                        ended_at
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'errorCode'">
+                        error_code
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'skipReason'">
+                        skip_reason
+                        <include refid="directionClause"/>
+                    </when>
+                    <when test="item.column == 'readFlag'">
+                        read_flag
+                        <include refid="directionClause"/>
+                    </when>
+                </choose>
+            </foreach>
+        </trim>
+    </sql>
+
+    <!-- insert / insertWithoutIsolation 共用 -->
+    <sql id="insertBody">
+        INSERT INTO schedule_run (
+        <!-- 主键字段（自增主键不包含在插入语句中） -->
+        id,
+        <!-- 基础字段 -->
+        create_time, update_time,
+        <!-- 业务字段 -->
+        organ_id, task_id, fire_at, status, conversation_id, trace_id, started_at, ended_at, error_code, skip_reason, read_flag,
+        <!-- deleteFlag字段（如果存在） -->
+        delete_flag,
+        <!-- version字段（如果存在） -->
+        version
+        ) VALUES (
+        <!-- 主键值（自增主键不包含） -->
+        #{id, jdbcType=BIGINT},
+        <!-- 基础字段值 -->
+        #{createTime, jdbcType=TIMESTAMP}, #{updateTime, jdbcType=TIMESTAMP},
+        <!-- 业务字段值 -->
+        #{organId, jdbcType=BIGINT}, #{taskId, jdbcType=BIGINT}, #{fireAt, jdbcType=TIMESTAMP}, #{status, jdbcType=VARCHAR}, #{conversationId, jdbcType=VARCHAR}, #{traceId, jdbcType=VARCHAR}, #{startedAt, jdbcType=TIMESTAMP}, #{endedAt, jdbcType=TIMESTAMP}, #{errorCode, jdbcType=VARCHAR}, #{skipReason, jdbcType=VARCHAR}, #{readFlag, jdbcType=TINYINT},
+        <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
+        0,
+        <!-- version字段值（如果存在，设置默认值为0） -->
+        0
+        )
+    </sql>
+
+    <!-- update / updateWithoutIsolation 共用 -->
+    <sql id="updateBody">
+        UPDATE schedule_run
+        <set>
+            <!-- 基础字段更新（排除version，version单独处理） -->
+            <if test="updateTime != null">
+                update_time = #{updateTime, jdbcType=TIMESTAMP},
+            </if>
+            <!-- 业务字段更新 -->
+            <if test="organId != null">
+                organ_id = #{organId, jdbcType=BIGINT},
+            </if>
+            <if test="taskId != null">
+                task_id = #{taskId, jdbcType=BIGINT},
+            </if>
+            <if test="fireAt != null">
+                fire_at = #{fireAt, jdbcType=TIMESTAMP},
+            </if>
+            <if test="status != null">
+                status = #{status, jdbcType=VARCHAR},
+            </if>
+            <if test="conversationId != null">
+                conversation_id = #{conversationId, jdbcType=VARCHAR},
+            </if>
+            <if test="traceId != null">
+                trace_id = #{traceId, jdbcType=VARCHAR},
+            </if>
+            <if test="startedAt != null">
+                started_at = #{startedAt, jdbcType=TIMESTAMP},
+            </if>
+            <if test="endedAt != null">
+                ended_at = #{endedAt, jdbcType=TIMESTAMP},
+            </if>
+            <if test="errorCode != null">
+                error_code = #{errorCode, jdbcType=VARCHAR},
+            </if>
+            <if test="skipReason != null">
+                skip_reason = #{skipReason, jdbcType=VARCHAR},
+            </if>
+            <if test="readFlag != null">
+                read_flag = #{readFlag, jdbcType=TINYINT},
+            </if>
+            <!-- version字段更新（如果存在，版本号自增） -->
+            version = version + 1
+        </set>
+        WHERE id = #{id, jdbcType=BIGINT}
+    </sql>
+
+    <!-- selectById / selectByIdWithoutIsolation 共用 -->
+    <sql id="selectByIdBody">
+        SELECT
+        <!-- 主键字段 -->
+        id,
+        <!-- 基础字段 -->
+        create_time, update_time,
+        <!-- 业务字段 -->
+        organ_id, task_id, fire_at, status, conversation_id, trace_id, started_at, ended_at, error_code, skip_reason, read_flag,
+        <!-- deleteFlag字段（如果存在） -->
+        delete_flag,
+        <!-- version字段（如果存在） -->
+        version
+        FROM schedule_run
+        WHERE id = #{id, jdbcType=BIGINT}
+        <!-- 过滤已删除的记录 -->
+        AND (delete_flag = 0 OR delete_flag IS NULL)
+    </sql>
+
+    <!-- selectList / selectListWithoutIsolation 共用 -->
+    <sql id="selectListBody">
+        SELECT
+        <!-- 主键字段 -->
+        id,
+        <!-- 基础字段 -->
+        create_time, update_time,
+        <!-- 业务字段 -->
+        organ_id, task_id, fire_at, status, conversation_id, trace_id, started_at, ended_at, error_code, skip_reason, read_flag,
+        <!-- deleteFlag字段（如果存在） -->
+        delete_flag,
+        <!-- version字段（如果存在） -->
+        version
+        FROM schedule_run
+        <where>
+            <!-- 主键筛选 -->
+            <if test="id != null">
+                AND id = #{id, jdbcType=BIGINT}
+            </if>
+            <if test="ids != null and ids.size() > 0">
+                AND id IN
+                <foreach collection="ids" item="item" open="(" separator="," close=")">
+                    #{item, jdbcType=BIGINT}
+                </foreach>
+            </if>
+            <!-- 基础字段筛选（createTime和updateTime时间筛选） -->
+            <if test="createTime != null">
+                <if test="createTime[0] != '' and (createTime.size() lt 2 or createTime[1] == '')">
+                    AND create_time >= #{createTime[0], jdbcType=TIMESTAMP}
+                </if>
+                <if test="createTime.size() >= 2 and createTime[0] == '' and createTime[1] != ''">
+                    AND create_time &lt;= #{createTime[1], jdbcType=TIMESTAMP}
+                </if>
+                <if test="createTime.size() >= 2 and createTime[0] != '' and createTime[1] != ''">
+                    AND create_time BETWEEN #{createTime[0], jdbcType=TIMESTAMP}
+                    AND #{createTime[1], jdbcType=TIMESTAMP}
+                </if>
+            </if>
+            <if test="updateTime != null">
+                <if test="updateTime[0] != '' and (updateTime.size() lt 2 or updateTime[1] == '')">
+                    AND update_time >= #{updateTime[0], jdbcType=TIMESTAMP}
+                </if>
+                <if test="updateTime.size() >= 2 and updateTime[0] == '' and updateTime[1] != ''">
+                    AND update_time &lt;= #{updateTime[1], jdbcType=TIMESTAMP}
+                </if>
+                <if test="updateTime.size() >= 2 and updateTime[0] != '' and updateTime[1] != ''">
+                    AND update_time BETWEEN #{updateTime[0], jdbcType=TIMESTAMP}
+                    AND #{updateTime[1], jdbcType=TIMESTAMP}
+                </if>
+            </if>
+            <!-- 业务字段筛选 -->
+            <if test="organId != null">
+                AND organ_id = #{organId, jdbcType=BIGINT}
+            </if>
+            <if test="taskId != null">
+                AND task_id = #{taskId, jdbcType=BIGINT}
+            </if>
+            <if test="fireAt != null">
+                AND fire_at = #{fireAt, jdbcType=TIMESTAMP}
+            </if>
+            <if test="status != null">
+                AND status = #{status, jdbcType=VARCHAR}
+            </if>
+            <if test="conversationId != null">
+                AND conversation_id = #{conversationId, jdbcType=VARCHAR}
+            </if>
+            <if test="traceId != null">
+                AND trace_id = #{traceId, jdbcType=VARCHAR}
+            </if>
+            <if test="startedAt != null">
+                AND started_at = #{startedAt, jdbcType=TIMESTAMP}
+            </if>
+            <if test="endedAt != null">
+                AND ended_at = #{endedAt, jdbcType=TIMESTAMP}
+            </if>
+            <if test="errorCode != null">
+                AND error_code = #{errorCode, jdbcType=VARCHAR}
+            </if>
+            <if test="skipReason != null">
+                AND skip_reason = #{skipReason, jdbcType=VARCHAR}
+            </if>
+            <if test="readFlag != null">
+                AND read_flag = #{readFlag, jdbcType=TINYINT}
+            </if>
+            <!-- 过滤已删除的记录 -->
+            AND (delete_flag = 0 OR delete_flag IS NULL)
+        </where>
+        <include refid="dynamicOrderBy"/>
+    </sql>
+
+    <!-- 插入单条记录 -->
+    <insert id="insert" parameterType="com.g2rain.agent.runtime.dao.po.ScheduleRunPo">
+        <include refid="insertBody"/>
+    </insert>
+
+    <!-- 批量插入记录 -->
+    <insert id="insertMultiple" parameterType="java.util.List">
+        INSERT INTO schedule_run (
+        <!-- 主键字段（自增主键不包含） -->
+        id,
+        <!-- 基础字段 -->
+        create_time, update_time,
+        <!-- 业务字段 -->
+        organ_id, task_id, fire_at, status, conversation_id, trace_id, started_at, ended_at, error_code, skip_reason, read_flag,
+        <!-- deleteFlag字段（如果存在） -->
+        delete_flag,
+        <!-- version字段（如果存在） -->
+        version
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (
+            <!-- 主键值（自增主键不包含） -->
+            #{item.id, jdbcType=BIGINT},
+            <!-- 基础字段值 -->
+            #{item.createTime, jdbcType=TIMESTAMP}, #{item.updateTime, jdbcType=TIMESTAMP},
+            <!-- 业务字段值 -->
+            #{item.organId, jdbcType=BIGINT}, #{item.taskId, jdbcType=BIGINT}, #{item.fireAt, jdbcType=TIMESTAMP}, #{item.status, jdbcType=VARCHAR}, #{item.conversationId, jdbcType=VARCHAR}, #{item.traceId, jdbcType=VARCHAR}, #{item.startedAt, jdbcType=TIMESTAMP}, #{item.endedAt, jdbcType=TIMESTAMP}, #{item.errorCode, jdbcType=VARCHAR}, #{item.skipReason, jdbcType=VARCHAR}, #{item.readFlag, jdbcType=TINYINT},
+            <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
+            0,
+            <!-- version字段值（如果存在，设置默认值为0） -->
+            0
+            )
+        </foreach>
+    </insert>
+
+    <!-- 根据 ID 更新记录（包含基础字段和业务字段） -->
+    <update id="update" parameterType="com.g2rain.agent.runtime.dao.po.ScheduleRunPo">
+        <include refid="updateBody"/>
+    </update>
+
+    <!-- 根据 ID 和 Version 更新记录（乐观锁更新，包含基础字段和业务字段） -->
+    <update id="updateByVersion" parameterType="com.g2rain.agent.runtime.dao.po.ScheduleRunPo">
+        UPDATE schedule_run
+        <set>
+            <!-- 基础字段更新（排除version，version单独处理） -->
+            <if test="updateTime != null">
+                update_time = #{updateTime, jdbcType=TIMESTAMP},
+            </if>
+            <!-- 业务字段更新 -->
+            <if test="organId != null">
+                organ_id = #{organId, jdbcType=BIGINT},
+            </if>
+            <if test="taskId != null">
+                task_id = #{taskId, jdbcType=BIGINT},
+            </if>
+            <if test="fireAt != null">
+                fire_at = #{fireAt, jdbcType=TIMESTAMP},
+            </if>
+            <if test="status != null">
+                status = #{status, jdbcType=VARCHAR},
+            </if>
+            <if test="conversationId != null">
+                conversation_id = #{conversationId, jdbcType=VARCHAR},
+            </if>
+            <if test="traceId != null">
+                trace_id = #{traceId, jdbcType=VARCHAR},
+            </if>
+            <if test="startedAt != null">
+                started_at = #{startedAt, jdbcType=TIMESTAMP},
+            </if>
+            <if test="endedAt != null">
+                ended_at = #{endedAt, jdbcType=TIMESTAMP},
+            </if>
+            <if test="errorCode != null">
+                error_code = #{errorCode, jdbcType=VARCHAR},
+            </if>
+            <if test="skipReason != null">
+                skip_reason = #{skipReason, jdbcType=VARCHAR},
+            </if>
+            <if test="readFlag != null">
+                read_flag = #{readFlag, jdbcType=TINYINT},
+            </if>
+            <!-- version字段更新（乐观锁版本号自增） -->
+            version = version + 1
+        </set>
+        WHERE id = #{id, jdbcType=BIGINT}
+        AND version = #{version, jdbcType=INTEGER}
+    </update>
+
+    <!-- 根据 ID 删除记录（逻辑删除：将delete_flag设置为true） -->
+    <update id="delete" parameterType="Long">
+        UPDATE schedule_run
+        <set>
+            delete_flag = 1, version = version + 1
+        </set>
+        WHERE id = #{id, jdbcType=BIGINT}
+        <!-- 只删除未删除的记录 -->
+        AND (delete_flag = 0 OR delete_flag IS NULL)
+    </update>
+
+    <!-- 根据 ID 查询记录（查询所有字段） -->
+    <select id="selectById" parameterType="Long" resultMap="BaseResultMap">
+        <include refid="selectByIdBody"/>
+    </select>
+
+    <!-- 根据 SelectDto 条件查询列表 -->
+    <select id="selectList" parameterType="com.g2rain.agent.runtime.dto.ScheduleRunSelectDto" resultMap="BaseResultMap">
+        <include refid="selectListBody"/>
+    </select>
+
+    <!-- 插入单条记录（忽略数据隔离） -->
+    <insert id="insertWithoutIsolation" parameterType="com.g2rain.agent.runtime.dao.po.ScheduleRunPo">
+        <include refid="insertBody"/>
+    </insert>
+
+    <!-- 根据 ID 更新记录（忽略数据隔离） -->
+    <update id="updateWithoutIsolation" parameterType="com.g2rain.agent.runtime.dao.po.ScheduleRunPo">
+        <include refid="updateBody"/>
+    </update>
+
+    <!-- 根据 ID 查询记录（忽略数据隔离） -->
+    <select id="selectByIdWithoutIsolation" parameterType="Long" resultMap="BaseResultMap">
+        <include refid="selectByIdBody"/>
+    </select>
+
+    <!-- 根据 SelectDto 条件查询列表（忽略数据隔离） -->
+    <select id="selectListWithoutIsolation" parameterType="com.g2rain.agent.runtime.dto.ScheduleRunSelectDto" resultMap="BaseResultMap">
+        <include refid="selectListBody"/>
+    </select>
+
+    <!-- 收口仍为 RUNNING 的执行记录；条件 status = 'RUNNING' -->
+    <update id="finishRunning" parameterType="com.g2rain.agent.runtime.dao.po.ScheduleRunPo">
+        UPDATE schedule_run
+        SET status = #{status, jdbcType=VARCHAR},
+            ended_at = #{endedAt, jdbcType=TIMESTAMP},
+            conversation_id = #{conversationId, jdbcType=VARCHAR},
+            trace_id = #{traceId, jdbcType=VARCHAR},
+            error_code = #{errorCode, jdbcType=VARCHAR},
+            skip_reason = #{skipReason, jdbcType=VARCHAR},
+            update_time = NOW(),
+            version = version + 1
+        WHERE id = #{id, jdbcType=BIGINT}
+          AND status = 'RUNNING'
+          AND (delete_flag = 0 OR delete_flag IS NULL)
+    </update>
+
+    <!-- 最近已结算记录（非 SKIPPED、非 RUNNING），按 fire_at 倒序 -->
+    <select id="selectLatestSettled" resultMap="BaseResultMap">
+        SELECT
+        id, create_time, update_time,
+        organ_id, task_id, fire_at, status, conversation_id, trace_id, started_at, ended_at, error_code, skip_reason, read_flag,
+        delete_flag, version
+        FROM schedule_run
+        WHERE task_id = #{taskId, jdbcType=BIGINT}
+          AND status NOT IN ('SKIPPED', 'RUNNING')
+          AND (delete_flag = 0 OR delete_flag IS NULL)
+        ORDER BY fire_at DESC
+        LIMIT #{limit, jdbcType=INTEGER}
+    </select>
+
+    <!-- 超时仍 RUNNING 的记录 -->
+    <select id="selectStale" resultMap="BaseResultMap">
+        SELECT
+        id, create_time, update_time,
+        organ_id, task_id, fire_at, status, conversation_id, trace_id, started_at, ended_at, error_code, skip_reason, read_flag,
+        delete_flag, version
+        FROM schedule_run
+        WHERE status = 'RUNNING'
+          AND started_at &lt; #{startedBefore, jdbcType=TIMESTAMP}
+          AND (delete_flag = 0 OR delete_flag IS NULL)
+    </select>
+
+    <!-- 物理删除保留期之前的执行记录 -->
+    <delete id="deleteBefore">
+        DELETE FROM schedule_run
+        WHERE create_time &lt; #{time, jdbcType=TIMESTAMP}
+    </delete>
+</mapper>

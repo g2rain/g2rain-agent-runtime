@@ -144,8 +144,9 @@ public class TurnSessionHydrate {
         String conversationId = request.getConversationId();
         SessionKeys keys = new SessionKeys(organId, conversationId);
         FenceLoad fenceLoad = loadFence(keys, conversationId, userId, owner);
+        String titleHint = Strings.isNotBlank(request.getTitle()) ? request.getTitle() : request.getUserInput();
         String createdTitle = Objects.isNull(fenceLoad.row())
-            ? conversations.create(conversationId, user, request.getUserInput())
+            ? conversations.create(conversationId, user, titleHint)
             : null;
         DialogueLoad dialogueLoad = loadDialogue(keys, conversationId, fenceLoad.row());
         TaskGroupLoad groupLoad = loadTaskGroup(keys, fenceLoad.fence(), conversationId);

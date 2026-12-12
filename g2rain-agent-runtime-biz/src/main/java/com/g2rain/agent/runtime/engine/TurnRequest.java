@@ -92,6 +92,13 @@ public final class TurnRequest {
     private String userInput;
 
     /**
+     * 新会话的标题；为空取用户输入。
+     */
+    @Nullable
+    @Schema(description = "新会话的标题；为空取用户输入", example = "定时 · 日报 · 2026-12-12")
+    private String title;
+
+    /**
      * 挂起恢复动作；为空表示本轮不是结构化恢复请求。
      * <p>
      * 节点挂起后用户选择如何继续：{@link ResumeAction#REPLY} 文字回复、

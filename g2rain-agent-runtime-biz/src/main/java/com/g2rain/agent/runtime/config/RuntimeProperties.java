@@ -84,6 +84,11 @@ public class RuntimeProperties {
     private final AttachmentLimits attachment = new AttachmentLimits();
 
     /**
+     * 定时任务：人数上限、间隔、宽限、扫尾与未读条数。
+     */
+    private final Schedule schedule = new Schedule();
+
+    /**
      * 缺省时区（IANA，如 {@code Asia/Shanghai}）。请求未带 timeZone 或不合法时使用。缺省为服务器时区。
      */
     @Setter
@@ -589,6 +594,54 @@ public class RuntimeProperties {
         private Set<String> exposed = new LinkedHashSet<>(Set.of(
             "userId", "memberId", "name", "organId", "organName", "organType", "deptPath"
         ));
+    }
+
+    /**
+     * 定时任务执行与扫尾参数。
+     */
+    @Getter
+    @Setter
+    public static class Schedule {
+
+        /**
+         * 每人 ACTIVE + PAUSED 任务数上限
+         */
+        private int maxTasksPerUser = 20;
+
+        /**
+         * 周期任务相邻两次执行的最小间隔（后端兜底）
+         */
+        private Duration minInterval = Duration.ofHours(1);
+
+        /**
+         * 补跑宽限期；超过则记为 MISSED
+         */
+        private Duration misfireGrace = Duration.ofMinutes(10);
+
+        /**
+         * RUNNING 超过此时长即判挂死
+         */
+        private Duration runTimeout = Duration.ofMinutes(30);
+
+        /**
+         * 最近连续失败达到即自动暂停
+         */
+        private int maxConsecutiveFailures = 3;
+
+        /**
+         * 执行记录保留期
+         */
+        private Duration runRetention = Duration.ofDays(90);
+
+        /**
+         * 扫尾作业间隔
+         */
+        private Duration sweepInterval = Duration.ofMinutes(5);
+
+        /**
+         * 未读执行记录一次最多返回条数
+         */
+        private int unreadMax = 100;
     }
 
     /**
