@@ -5,7 +5,7 @@ import com.g2rain.agent.runtime.support.OriginResolver;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.common.web.PrincipalContext;
 import com.g2rain.common.web.PrincipalContextHolder;
-import com.g2rain.web.client.PrincipalHeaderInterceptor;
+import com.g2rain.http.PrincipalHeaderInterceptor;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;

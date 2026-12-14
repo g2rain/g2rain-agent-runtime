@@ -1,9 +1,12 @@
 package com.g2rain.agent.runtime;
 
 
+import com.g2rain.agent.runtime.client.AgentProfileClient;
+import com.g2rain.agent.runtime.client.RuntimeMessageClient;
+import com.g2rain.agent.runtime.client.UserInternalClient;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.cloud.openfeign.EnableFeignClients;
+import org.springframework.web.service.registry.ImportHttpServices;
 
 /**
  * Application（Runtime 启动类）= g2rain-agent-runtime 模块的 Spring Boot 入口，扫描并装配对话执行全链路组件。
@@ -15,7 +18,9 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
  * @author alpha
  * @since 2026/8/21
  */
-@EnableFeignClients
+@ImportHttpServices(group = "g2rain-basis", types = UserInternalClient.class)
+@ImportHttpServices(group = "g2rain-agent-studio", types = AgentProfileClient.class)
+@ImportHttpServices(group = "g2rain-infra", types = RuntimeMessageClient.class)
 @SpringBootApplication
 public class Application {
 

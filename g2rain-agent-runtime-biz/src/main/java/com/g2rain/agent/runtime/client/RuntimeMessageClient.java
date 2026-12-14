@@ -1,9 +1,9 @@
 package com.g2rain.agent.runtime.client;
 
 import com.g2rain.infra.api.I18nMessageApi;
-import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.service.annotation.HttpExchange;
 
-@FeignClient(name = "g2rain-infra", contextId = "runtimeMessageClient", path = "/i18n_message")
+@HttpExchange("/i18n_message")
 public interface RuntimeMessageClient extends I18nMessageApi {
 
 }

@@ -10,11 +10,11 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.service.annotation.DeleteExchange;
+import org.springframework.web.service.annotation.GetExchange;
+import org.springframework.web.service.annotation.PostExchange;
 
 import java.util.List;
 
@@ -34,7 +34,7 @@ public interface ScheduleTaskApi {
      * @param selectDto 查询条件 DTO
      * @return 数据列表
      */
-    @GetMapping("/list")
+    @GetExchange("/list")
     @Operation(summary = "查询定时任务表列表", description = "根据查询条件返回定时任务表列表")
     Result<List<ScheduleTaskVo>> selectList(ScheduleTaskSelectDto selectDto);
 
@@ -44,7 +44,7 @@ public interface ScheduleTaskApi {
      * @param selectDto 查询条件DTO（包含分页参数）
      * @return 分页数据
      */
-    @GetMapping("/page")
+    @GetExchange("/page")
     @Operation(summary = "分页查询定时任务表列表", description = "分页查询定时任务表列表")
     Result<PageData<ScheduleTaskVo>> selectPage(PageSelectListDto<ScheduleTaskSelectDto> selectDto);
 
@@ -53,7 +53,7 @@ public interface ScheduleTaskApi {
      *
      * @return 任务列表
      */
-    @GetMapping("/mine")
+    @GetExchange("/mine")
     @Operation(summary = "我的定时任务", description = "返回当前用户的定时任务，按创建时间倒序")
     Result<List<ScheduleTaskVo>> mine();
 
@@ -63,7 +63,7 @@ public interface ScheduleTaskApi {
      * @param form 表单
      * @return 新任务主键
      */
-    @PostMapping("/create")
+    @PostExchange("/create")
     @Operation(summary = "创建定时任务", description = "身份锚点取自当前上下文；创建后同步调度实例")
     Result<Long> create(@RequestBody @Validated ScheduleTaskFormDto form);
 
@@ -74,7 +74,7 @@ public interface ScheduleTaskApi {
      * @param form 表单
      * @return 任务主键
      */
-    @PostMapping("/{id}/update")
+    @PostExchange("/{id}/update")
     @Operation(summary = "修改定时任务定义", description = "改定义不改状态；启用中则同步调度实例")
     Result<Long> update(@Parameter(description = "任务标识") @PathVariable Long id,
                         @RequestBody @Validated ScheduleTaskFormDto form);
@@ -85,7 +85,7 @@ public interface ScheduleTaskApi {
      * @param id 任务主键
      * @return 影响行数
      */
-    @PostMapping("/{id}/pause")
+    @PostExchange("/{id}/pause")
     @Operation(summary = "暂停定时任务", description = "启用 → 暂停，并取消调度实例")
     Result<Integer> pause(@Parameter(description = "任务标识") @PathVariable Long id);
 
@@ -95,7 +95,7 @@ public interface ScheduleTaskApi {
      * @param id 任务主键
      * @return 影响行数
      */
-    @PostMapping("/{id}/resume")
+    @PostExchange("/{id}/resume")
     @Operation(summary = "恢复定时任务", description = "暂停或结束 → 启用；仅一次且时间已过则拒绝")
     Result<Integer> resume(@Parameter(description = "任务标识") @PathVariable Long id);
 
@@ -105,7 +105,7 @@ public interface ScheduleTaskApi {
      * @param id 任务主键
      * @return 受理成功返回 1
      */
-    @PostMapping("/{id}/run_now")
+    @PostExchange("/{id}/run_now")
     @Operation(summary = "立即执行定时任务", description = "异步执行，不影响周期；任何状态都可")
     Result<Integer> runNow(@Parameter(description = "任务标识") @PathVariable Long id);
 
@@ -115,7 +115,7 @@ public interface ScheduleTaskApi {
      * @param id 任务主键
      * @return 影响行数
      */
-    @DeleteMapping("/{id}")
+    @DeleteExchange("/{id}")
     @Operation(summary = "删除定时任务", description = "本人校验后逻辑删除并取消调度实例；执行记录保留到保留期")
     Result<Integer> delete(@Parameter(description = "任务标识") @PathVariable Long id);
 }

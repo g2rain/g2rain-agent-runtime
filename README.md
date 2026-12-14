@@ -64,7 +64,7 @@ flowchart LR
 | --- | --- |
 | 运行时 | Java 25、Spring Boot 4.1.2、Spring Cloud 2025.1.4、Spring AI 2.0.2 |
 | 数据访问与状态 | MyBatis、MySQL、Redis、Redisson |
-| 平台集成 | Nacos、OpenFeign、MCP SDK、Agent Studio、Model Nexus、MCP Registry |
+| 平台集成 | Nacos、HTTP Service、MCP SDK、Agent Studio、Model Nexus、MCP Registry |
 | API 与文档 | Spring Web、Jakarta Validation、OpenAPI、SSE |
 | 构建与部署 | Maven、Jib、Docker |
 | 测试 | JUnit 5、Spring Boot Test |

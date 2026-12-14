@@ -1,7 +1,7 @@
 package com.g2rain.agent.runtime.client;
 
 import com.g2rain.basis.api.UserInternalApi;
-import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.service.annotation.HttpExchange;
 
 /**
  * Basis 用户内部接口 Feign 客户端。
@@ -12,7 +12,7 @@ import org.springframework.cloud.openfeign.FeignClient;
  * @author alpha
  * @since 2026/12/12
  */
-@FeignClient(name = "g2rain-basis", contextId = "userInternalClient", path = "/internal/user")
+@HttpExchange("/internal/user")
 public interface UserInternalClient extends UserInternalApi {
 
 }
