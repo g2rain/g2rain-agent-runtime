@@ -88,12 +88,26 @@ public record ReActLoopContext(GraphFrame frame, TaskNode node, NodeScope scope,
     }
 
     /**
-     * 技能列表中标记为可委派的技能键列表。
+     * 技能列表中标记为可委派的技能列表。
      *
-     * @return 可委派 skillKey；没有则为空列表
+     * @return 可委派技能；没有则为空列表
      */
-    public List<String> delegatableSkillKeys() {
-        return delegatableSkillKeys(frame);
+    public List<Skill> delegatableSkills() {
+        return delegatableSkills(frame);
+    }
+
+    /**
+     * 从图帧技能列表算出可委派技能（唯一计算点，供 ReAct 与工具上下文共用）。
+     *
+     * @param frame 图帧
+     * @return 可委派技能；没有则为空列表
+     */
+    public static List<Skill> delegatableSkills(GraphFrame frame) {
+        return frame.skills().stream()
+            .filter(s -> Objects.nonNull(s.contract()))
+            .filter(s -> s.contract().isDelegatable())
+            .filter(s -> Strings.isNotBlank(s.skillKey()))
+            .toList();
     }
 
     /**
@@ -103,12 +117,7 @@ public record ReActLoopContext(GraphFrame frame, TaskNode node, NodeScope scope,
      * @return 可委派 skillKey；没有则为空列表
      */
     public static List<String> delegatableSkillKeys(GraphFrame frame) {
-        return frame.skills().stream()
-            .filter(s -> Objects.nonNull(s.contract()))
-            .filter(s -> s.contract().isDelegatable())
-            .map(Skill::skillKey)
-            .filter(Strings::isNotBlank)
-            .toList();
+        return delegatableSkills(frame).stream().map(Skill::skillKey).toList();
     }
 
     /**

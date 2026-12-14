@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
+import com.g2rain.model.nexus.enums.MessageRole;
 import com.g2rain.model.nexus.schema.ChatMessage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -121,9 +123,11 @@ class DefaultPromptAssemblerBudgetTest {
             null, null, null, null, null, null, null, null, false, List.of());
 
         ChatCompletionRequest completion = assembler.assemble(request);
+        // system 也带 </tag>，按角色取首条 user
         return completion.getMessages().stream()
+            .filter(message -> message.getRole() == MessageRole.USER)
             .map(ChatMessage::getContent)
-            .filter(content -> content != null && content.contains("</"))
+            .filter(Objects::nonNull)
             .findFirst()
             .orElse("");
     }

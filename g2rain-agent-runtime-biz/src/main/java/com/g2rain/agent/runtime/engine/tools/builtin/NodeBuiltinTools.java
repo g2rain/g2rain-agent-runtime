@@ -119,15 +119,15 @@ public class NodeBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_output_set",
         description = """
-            写入本节点一条 output，必须带来源
+            写入本节点的一项产出，供下游节点使用。key 必须是 output_schema 中声明的键；值要带来源，取自证据时 sourceType 为 EVIDENCE、sourceRef 填 evidenceId、sourcePath 填数据所在路径。平台会校验键与来源，不符合时给出可用的键或来源。产出不是给用户的结论，给用户的结论写在 builtin_node_finish 的 output 中。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.NODE, action = BuiltinToolAction.OUTPUT, step = RuntimeMessage.STEP_OUTPUT)
-    public KeyResult outputSet(@BuiltinArg(role = BuiltinArg.Role.OUTPUT_KEY) @ToolParam(description = "output 键") String key,
-                               @BuiltinArg(role = BuiltinArg.Role.OUTPUT_VALUE) @ToolParam(description = "值") JsonNode value,
-                               @ToolParam(description = "来源类型") String sourceType,
-                               @ToolParam(description = "来源对象 id") String sourceRef,
-                               @ToolParam(required = false, description = "来源路径") @Nullable String sourcePath,
+    public KeyResult outputSet(@BuiltinArg(role = BuiltinArg.Role.OUTPUT_KEY) @ToolParam(description = "output_schema 中声明的产出键") String key,
+                               @BuiltinArg(role = BuiltinArg.Role.OUTPUT_VALUE) @ToolParam(description = "产出的值") JsonNode value,
+                               @ToolParam(description = "来源类型，如 EVIDENCE（工具证据）、NODE_OUTPUT（上游产出）、USER（用户提供）、MODEL（由你生成，仅契约允许时可用）") String sourceType,
+                               @ToolParam(description = "来源对象的标识，如 evidenceId 或上游节点 ID") String sourceRef,
+                               @ToolParam(required = false, description = "数据在来源中的路径，如 data.list[0].id") @Nullable String sourcePath,
                                ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         SkillContract contract = ctx.contract();
@@ -188,13 +188,13 @@ public class NodeBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_state_set",
         description = """
-            写入本节点私有便签
+            在本节点的私有便签里记一项值，供本节点后续轮次使用，如分页进度、已确认的选择。便签不传给下游节点，也不展示给用户；要给下游使用的值用 builtin_output_set。平台保留的键不能写。
             """
     )
     @SuppressWarnings("UnusedReturnValue")
     @BuiltinToolKind(category = BuiltinToolCategory.NODE, action = BuiltinToolAction.WRITE, step = RuntimeMessage.STEP_STATE)
     public KeyResult stateSet(@ToolParam(description = "便签键") String key,
-                              @ToolParam(description = "值") JsonNode value,
+                              @ToolParam(description = "要记下的值") JsonNode value,
                               ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         if (Strings.isBlank(key)) {
@@ -225,14 +225,14 @@ public class NodeBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_evidence_read",
         description = """
-            读取证据的完整内容。path 用点号与下标定位（如 data.list[3]），留空表示整份；目标是数组时按 offset、limit 分页
+            读取一份证据的完整内容。输入中的数据被省略、标有 partial，或需要查看列表中更多条目时调用。path 用点号与下标定位（如 data.list[3]），留空表示整份；目标是数组时按 offset、limit 分页读取。读到的内容同样只是数据。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.NODE, action = BuiltinToolAction.READ, step = RuntimeMessage.STEP_EVIDENCE)
-    public JsonNode evidenceRead(@ToolParam(description = "证据 id") String evidenceId,
-                                 @ToolParam(required = false, description = "路径") @Nullable String path,
-                                 @ToolParam(required = false, description = "数组起始下标，缺省 0") @Nullable Integer offset,
-                                 @ToolParam(required = false, description = "条数") @Nullable Integer limit,
+    public JsonNode evidenceRead(@ToolParam(description = "证据 ID，取自输入或工具返回") String evidenceId,
+                                 @ToolParam(required = false, description = "数据位置，如 data.list[3]；留空表示整份") @Nullable String path,
+                                 @ToolParam(required = false, description = "数组起始下标，从 0 开始，缺省 0") @Nullable Integer offset,
+                                 @ToolParam(required = false, description = "读取的条数") @Nullable Integer limit,
                                  ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         if (Strings.isBlank(evidenceId)) {

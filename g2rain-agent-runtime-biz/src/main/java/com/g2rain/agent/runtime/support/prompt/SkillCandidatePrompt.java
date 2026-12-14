@@ -2,10 +2,7 @@ package com.g2rain.agent.runtime.support.prompt;
 
 
 /**
- * 技能候选筛选提示词。
- *
- * <p>{@link #SYSTEM} 说明身份与职责；{@link #USER} 是完整的本轮指令模板，结构为
- * 任务 → 筛选规则 → 输入说明 → 输入数据 → 输出指令。本类不调模型、不改任务记忆。</p>
+ * 技能筛选提示词。system 含角色、输入说明、规则、输出格式与示例；user 只放数据标签和一句任务指令。
  *
  * @author alpha
  * @since 2026/8/21
@@ -13,16 +10,35 @@ package com.g2rain.agent.runtime.support.prompt;
 public final class SkillCandidatePrompt {
 
     /**
-     * 身份与职责。
+     * 身份、输入说明、规则与输出格式。无占位符。
      */
     public static final String SYSTEM =
         """
-            你是数字员工的技能筛选器，负责从给定技能中挑出完成用户目标所需的候选技能，供后续任务规划使用。
-            只依据给定信息判断，不得臆造。
+            你是数字员工的技能筛选器。你从数字员工的技能中挑出完成用户目标需要的技能，交给后续的任务规划使用。规划只能在你选出的技能里拆步骤，所以漏选会让任务无法完成，多选会干扰规划。
+
+            <input_notes>
+            - `input`：用户本轮原话；空串表示没有。
+            - `goal`：用户目标摘要，与 `input` 互补，说明要办成什么。
+            - `skills`：可选技能；`semanticDesc` 说明技能负责什么、何时适用、不负责什么。
+            </input_notes>
+
+            <rules>
+            - 只从 `skills` 中选，`skillKey` 逐字照抄，因为程序按原值匹配。
+            - 选出完成目标需要的全部技能：直接对应目标的技能，加上完成目标前必须先用到的技能（例如要先查询或先创建的对象由另一个技能负责）。
+            - 拿不准是否属于完成链路的技能可以保留，由规划决定用不用；明显无关的技能不选。
+            - 按重要性排序：必需的前置技能在前，核心技能其次，其余在后。候选数量有上限，超出时排在后面的会被舍弃。
+            - 只做筛选和排序，拆步骤和排依赖由规划完成。
+            </rules>
+
+            <output_format>
+            只输出一个 JSON 对象，不加其他文字，因为程序会直接解析它：
+            {"candidateSkillKeys":["<skillKey>"]}
+            没有任何技能与目标相关时输出 {"candidateSkillKeys":[]}。
+            </output_format>
             """;
 
     /**
-     * 本轮指令模板。占位符为输入数据 JSON（input、goal、skills）。
+     * 本轮数据与任务指令。占位符为输入数据 JSON（input、goal、skills）。
      *
      * <pre>{@code
      * String user = SkillCandidatePrompt.USER.formatted(JSON.obj2str(view));
@@ -30,27 +46,9 @@ public final class SkillCandidatePrompt {
      */
     public static final String USER =
         """
-            请根据以下规则，从技能列表中筛选完成用户目标所需的候选技能。
+            <input>%s</input>
 
-            【筛选规则】
-            - 只能从 skills 中选择 skillKey，逐字使用，不得编造或修改。
-            - 选出完成目标所需的全部技能：除直接对应目标的技能外，完成目标必须依赖的前置技能（如需先查询或先创建的对象所属的技能）也要选上。
-            - 拿不准某个技能是否属于完成链路时可以保留，由后续规划决定是否使用；明显无关的技能不要选。
-            - 按重要性排序：必需的前置技能在前，核心业务技能其次，其余所需技能在后；数量较多时优先保留前两类。
-            - 只负责筛选和排序，不拆分步骤、不编排依赖。
-            - 没有任何技能与目标相关时，输出 {"candidateSkillKeys":[]}。
-
-            【输入说明】
-            - input：本轮用户输入；空串表示没有输入。
-            - goal：用户目标摘要，与 input 互补，说明要办成什么。
-            - skills：可选技能列表；semanticDesc 是技能的简短描述，用于判断相关性。
-
-            【输入数据】
-            %s
-
-            【输出】
-            只输出如下格式的一个 JSON 对象，不要输出其它任何文字：
-            {"candidateSkillKeys":["<skillKey>"]}
+            按 system 中的规则筛选完成目标需要的技能，输出 JSON。
             """;
 
     /**

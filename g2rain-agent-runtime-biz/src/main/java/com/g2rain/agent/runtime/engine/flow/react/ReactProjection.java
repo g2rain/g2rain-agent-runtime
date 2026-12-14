@@ -46,36 +46,6 @@ public final class ReactProjection {
     public enum BlockTag {
 
         /**
-         * 节点目标。固定说明，不计入预算。
-         */
-        NODE_GOAL("node_goal"),
-
-        /**
-         * 任务内步骤。固定说明，不计入预算。
-         */
-        TASK_PLAN("task_plan"),
-
-        /**
-         * 委派结果。一次性便签，不计入预算。
-         */
-        DELEGATE_RESULT("delegate_result"),
-
-        /**
-         * 输入契约。固定说明，不计入预算。
-         */
-        INPUT_SCHEMA("input_schema"),
-
-        /**
-         * 工具目录。固定说明，不计入预算。
-         */
-        TOOL_CATALOG("tool_catalog"),
-
-        /**
-         * 能力用法。固定说明，不计入预算。
-         */
-        CAPABILITY_GUIDE("capability_guide"),
-
-        /**
          * 本节点证据摘要。根数组可裁。
          */
         EVIDENCE_DIGEST("evidence_digest", true),
@@ -84,11 +54,6 @@ public final class ReactProjection {
          * 上游查询结果。根数组可裁。
          */
         UPSTREAM_EVIDENCE("upstream_evidence", true),
-
-        /**
-         * 输出契约。固定说明，不计入预算。
-         */
-        OUTPUT_SCHEMA("output_schema"),
 
         /**
          * 依赖节点产出。根数组可裁。
@@ -103,7 +68,42 @@ public final class ReactProjection {
         /**
          * 任务前情。按 {@code tasks}、{@code entities} 裁。
          */
-        PRIOR("prior", true, "tasks", "entities");
+        PRIOR("prior", true, "tasks", "entities"),
+
+        /**
+         * 委派结果。一次性便签，不计入预算。
+         */
+        DELEGATE_RESULT("delegate_result"),
+
+        /**
+         * 输入契约。固定说明，不计入预算。
+         */
+        INPUT_SCHEMA("input_schema"),
+
+        /**
+         * 输出契约。固定说明，不计入预算。
+         */
+        OUTPUT_SCHEMA("output_schema"),
+
+        /**
+         * 工具目录。固定说明，不计入预算。
+         */
+        TOOL_CATALOG("tool_catalog"),
+
+        /**
+         * 能力用法。固定说明，不计入预算。
+         */
+        CAPABILITY_GUIDE("capability_guide"),
+
+        /**
+         * 任务内步骤。固定说明，不计入预算。
+         */
+        TASK_PLAN("task_plan"),
+
+        /**
+         * 节点目标。固定说明，不计入预算。
+         */
+        NODE_GOAL("node_goal");
 
         /**
          * 提示词里的标签名。

@@ -49,7 +49,7 @@ public class SessionBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_session_info",
         description = """
-            查看当前会话与节点状态
+            查看当前会话 ID、节点 ID 与节点状态。一般用不到，只在需要核对自己所处的会话或节点时调用。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.SESSION, action = BuiltinToolAction.READ, step = RuntimeMessage.STEP_SESSION)
@@ -71,13 +71,13 @@ public class SessionBuiltinTools implements BuiltinTools {
      * @return 本页命中与说明
      */
     @Tool(name = "builtin_dialogue_search", description = """
-        在历史对话中按关键词查找原文。关键词以空格分隔，需全部命中，每个至少两个字。用户提到之前聊过的内容而当前上下文里没有时使用；结果只用于理解上下文，业务数据要重新查询
+        在历史对话中按关键词查找原文。用户提到更早聊过、但当前上下文里没有的内容时调用。结果只用于理解上下文，其中的业务数据可能已经过时，需要时重新查询。
         """)
     @BuiltinToolKind(category = BuiltinToolCategory.NODE, action = BuiltinToolAction.READ, step = RuntimeMessage.STEP_DIALOGUE)
-    public DialogueSearch.View dialogueSearch(@ToolParam(description = "关键词，空格分隔，需全部命中，每个至少两个字") String keywords,
-                                              @ToolParam(required = false, description = "CONVERSATION 本会话（缺省）/ MINE 我的全部会话") @Nullable String scope,
-                                              @ToolParam(required = false, description = "起始日期 yyyy-MM-dd") @Nullable String since,
-                                              @ToolParam(required = false, description = "结束日期 yyyy-MM-dd（含）") @Nullable String until,
+    public DialogueSearch.View dialogueSearch(@ToolParam(description = "关键词，以空格分隔，需全部命中，每个至少两个字") String keywords,
+                                              @ToolParam(required = false, description = "查找范围：CONVERSATION 为本会话（缺省），MINE 为我的全部会话") @Nullable String scope,
+                                              @ToolParam(required = false, description = "起始日期，格式 yyyy-MM-dd") @Nullable String since,
+                                              @ToolParam(required = false, description = "结束日期（含），格式 yyyy-MM-dd") @Nullable String until,
                                               @ToolParam(required = false, description = "页码，从 1 开始") @Nullable Integer page,
                                               ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);

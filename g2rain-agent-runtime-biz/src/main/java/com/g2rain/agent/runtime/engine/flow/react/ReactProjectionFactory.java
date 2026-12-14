@@ -95,27 +95,27 @@ public class ReactProjectionFactory {
     }
 
     /**
-     * 按固定优先级生成投影块；没有内容的块直接省略。
+     * 按『数据在前、说明在后』生成投影块；计入预算的数据块之间的先后即超预算时的保留优先级（越靠前越优先保留）。没有内容的块直接省略。
      *
      * @param request 组装入参
      * @return 非空投影块
      */
     public List<ReactProjection.TaggedBlock> blocks(PromptAssembleRequest request) {
         List<ReactProjection.TaggedBlock> blocks = new ArrayList<>();
-        add(blocks, ReactProjection.BlockTag.NODE_GOAL, nodeGoal(request));
-        add(blocks, ReactProjection.BlockTag.TASK_PLAN, taskPlan(request));
-        // 委派结果是一次性便签且体积很小，不计入预算，始终送达
-        add(blocks, ReactProjection.BlockTag.DELEGATE_RESULT, delegateResult(request));
-        add(blocks, ReactProjection.BlockTag.INPUT_SCHEMA, inputSchema(request));
-        add(blocks, ReactProjection.BlockTag.TOOL_CATALOG,
-            ToolCatalogProjector.of(request.toolCallbacks(), request.contract()));
-        add(blocks, ReactProjection.BlockTag.CAPABILITY_GUIDE, capabilityGuide(request));
         add(blocks, ReactProjection.BlockTag.EVIDENCE_DIGEST, evidenceDigest(request));
         add(blocks, ReactProjection.BlockTag.UPSTREAM_EVIDENCE, upstreamEvidence(request));
-        add(blocks, ReactProjection.BlockTag.OUTPUT_SCHEMA, outputSchema(request));
         add(blocks, ReactProjection.BlockTag.DEPENDENCY_OUTPUTS, dependencyOutputs(request));
         add(blocks, ReactProjection.BlockTag.SHARED, shared(request));
         add(blocks, ReactProjection.BlockTag.PRIOR, prior(request));
+        // 委派结果是一次性便签且体积很小，不计入预算，始终送达
+        add(blocks, ReactProjection.BlockTag.DELEGATE_RESULT, delegateResult(request));
+        add(blocks, ReactProjection.BlockTag.INPUT_SCHEMA, inputSchema(request));
+        add(blocks, ReactProjection.BlockTag.OUTPUT_SCHEMA, outputSchema(request));
+        add(blocks, ReactProjection.BlockTag.TOOL_CATALOG,
+            ToolCatalogProjector.of(request.toolCallbacks(), request.contract()));
+        add(blocks, ReactProjection.BlockTag.CAPABILITY_GUIDE, capabilityGuide(request));
+        add(blocks, ReactProjection.BlockTag.TASK_PLAN, taskPlan(request));
+        add(blocks, ReactProjection.BlockTag.NODE_GOAL, nodeGoal(request));
         return blocks;
     }
 

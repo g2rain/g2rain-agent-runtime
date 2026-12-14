@@ -20,7 +20,7 @@ import java.util.Objects;
  *
  * <p>由 {@link DefaultTurnDispatcher} 在分类前组装，经
  * {@link com.g2rain.agent.runtime.support.prompt.IntentPrompt#USER} 渲染：{@code scene} 与 {@code userInput}
- * 各占独立段落，其余字段序列化为【会话上下文】JSON（空值不输出）。字段只给分类所需摘要，不塞完整证据。</p>
+ * 分别放入 {@code <scene>}、{@code <user_input>}，其余字段序列化为 {@code <context>} 中的 JSON（空值不输出）。字段只给分类所需摘要，不塞完整证据。</p>
  *
  * <pre>
  * agentLocked — 是否已指定数字员工；为 true 时候选只有该员工，不允许换人。

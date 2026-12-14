@@ -35,16 +35,14 @@
 
 ### 1.1 数据来源
 
-Skill 配置在 agent-studio 的四张表中，Runtime 每轮通过 studio 接口加载。
+Skill 配置在 agent-studio 的两张表中，Runtime 每轮通过 studio 接口加载。
 
 | 表 | 关键字段 | 作用 |
 |---|---|---|
 | `agent_profile` | `agent_code`、`agent_name`、`identity_desc`、`mission_desc`、`boundary_desc`、`style_desc`、`principle_desc`、`status` | 数字员工：身份、职责、边界、风格、原则 |
-| `skill_profile` | `skill_key`、`skill_name`、`semantic_desc`、`skill_manual`、`skill_contract`、`status` | 技能：说明、操作手册、契约 |
-| `agent_skill_binding` | `agent_id`、`skill_id`、`enabled_flag` | 数字员工拥有哪些技能 |
-| `skill_tool_binding` | `skill_id`、`tool_name`、`enabled_flag` | 技能可以调用哪些业务工具（即 `toolNames`） |
+| `skill_profile` | `agent_id`、`skill_key`、`skill_name`、`semantic_desc`、`skill_manual`、`skill_contract`、`status` | 技能：所属数字员工、说明、操作手册、契约；可调用的业务工具即契约 `tools` 的键（见 1.3） |
 
-只有 `status=ACTIVE` 的 Skill、`enabled_flag=1` 的绑定会被加载。
+只有 `status=ACTIVE` 的数字员工与 Skill 会被加载。`semantic_desc`、`skill_manual` 与画像的写法见 [SKILL_GUIDE.md](SKILL_GUIDE.md) 第 3 节。
 
 ### 1.2 各字段的用途
 

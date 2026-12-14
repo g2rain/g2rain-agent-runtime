@@ -4,6 +4,7 @@ package com.g2rain.agent.runtime.engine.flow.react;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
+import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.domain.react.ReActLoopContext;
@@ -792,11 +793,17 @@ public class DefaultReActLoop implements ReActLoop {
      */
     private static @Nullable String delegateCatalogOf(ReActLoopContext context, List<ToolCallback> offered) {
         boolean delegable = ToolCallbacks.offers(offered, BuiltinToolAction.DELEGATE);
-        if (!delegable || Collections.isEmpty(context.delegatableSkillKeys())) {
+        List<Skill> skills = context.delegatableSkills();
+        if (!delegable || Collections.isEmpty(skills)) {
             return null;
         }
 
-        return ModelHint.DELEGATE_CATALOG.text("skills", String.join(", ", context.delegatableSkillKeys()));
+        List<String> lines = skills.stream()
+            .map(skill -> ModelHint.DELEGATE_SKILL.text(
+                "key", skill.skillKey(),
+                "desc", Strings.defaultIfBlank(skill.semanticDesc(), Strings.defaultIfBlank(skill.skillName(), ""))))
+            .toList();
+        return ModelHint.DELEGATE_CATALOG.text("skills", String.join("\n", lines));
     }
 
     /**

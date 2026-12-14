@@ -79,8 +79,8 @@ class PlanDrafterTest {
         ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
         verify(gateway).chatObject(any(), any(), captor.capture(), any());
         String user = captor.getValue().getMessages().get(1).getContent();
-        int from = user.indexOf("【输入数据】") + "【输入数据】".length();
-        int to = user.indexOf("【输出】");
+        int from = user.indexOf("<input>") + "<input>".length();
+        int to = user.indexOf("</input>");
         return JsonCodecFactory.instance().str2node(user.substring(from, to).trim());
     }
 

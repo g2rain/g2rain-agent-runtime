@@ -81,14 +81,14 @@ public class ControlBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_node_follow_up",
         description = """
-            向用户追问 (含补参), 节点挂起, 等人回复后续跑
+            向用户提问并挂起本节点，用户回复后从这里继续。缺少只有用户能提供的信息（如名称、正文、要选哪一个）时调用；能通过查询得到的信息不问。写操作是否执行由平台的确认流程处理，不用它口头确认。question 是给用户看的问题；有待补的参数时在 expectedFields 列出参数名；有可选项时放进 suggestions，用户可以直接点选。
             """
     )
     @SuppressWarnings("UnusedReturnValue")
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.ASK, step = RuntimeMessage.STEP_ASK)
-    public NodeActionResult followUp(@BuiltinArg(role = BuiltinArg.Role.QUESTION) @ToolParam(description = "追问文案") String question,
-                                     @BuiltinArg(role = BuiltinArg.Role.FIELDS) @ToolParam(required = false, description = "待补参数名") @Nullable List<String> expectedFields,
-                                     @ToolParam(required = false, description = "快捷气泡建议") @Nullable List<String> suggestions,
+    public NodeActionResult followUp(@BuiltinArg(role = BuiltinArg.Role.QUESTION) @ToolParam(description = "给用户看的问题") String question,
+                                     @BuiltinArg(role = BuiltinArg.Role.FIELDS) @ToolParam(required = false, description = "问题要补的参数名") @Nullable List<String> expectedFields,
+                                     @ToolParam(required = false, description = "供用户直接点选的候选回答") @Nullable List<String> suggestions,
                                      ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         // 模型偶尔把换行多转义一次，面向用户的文案先还原
@@ -119,11 +119,11 @@ public class ControlBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_node_approval",
         description = """
-            写工具被拦下要求确认后调用: 请求用户批准该次调用, 节点挂起, 人确认后 Runtime 派发
+            申请用户批准刚被平台拦下的写操作，节点挂起，用户批准后由平台执行该次调用。只在调用写工具后平台返回需要确认时使用；调用写工具之前不提前申请。summary 用一句话说明将要做的事，展示在确认卡片上。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.APPROVAL, step = RuntimeMessage.STEP_APPROVAL)
-    public NodeActionResult approval(@ToolParam(description = "给人看的摘要") String summary,
+    public NodeActionResult approval(@ToolParam(description = "一句话说明将要做的事，展示给用户确认") String summary,
                                      ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         summary = RuntimeUtils.unescapeLiteral(summary);
@@ -148,12 +148,12 @@ public class ControlBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_node_delegate",
         description = """
-            委派前置步骤：插入前置节点先执行，当前步骤进入等待，前置完成后唤醒继续
+            把一个独立的前置步骤交给另一个技能先完成：插入前置节点，本节点等待，前置节点完成后本节点继续，并能读取它的结果。本节点需要的数据由另一个技能负责、且本节点的工具查不到时调用。skillKey 只能取 node_goal 的 delegateCatalog 中列出的技能；失败、取消或跳过的委派不能原样再发起。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.DELEGATE, step = RuntimeMessage.STEP_DELEGATE)
-    public NodeActionResult delegate(@BuiltinArg(role = BuiltinArg.Role.SUBJECT) @ToolParam(description = "前置步骤技能键") String skillKey,
-                                     @ToolParam(required = false, description = "前置步骤说明") @Nullable String objective,
+    public NodeActionResult delegate(@BuiltinArg(role = BuiltinArg.Role.SUBJECT) @ToolParam(description = "要委派的技能键，取自 delegateCatalog") String skillKey,
+                                     @ToolParam(required = false, description = "前置步骤要完成什么，一句话") @Nullable String objective,
                                      ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         delegate(ctx, skillKey, objective);
@@ -175,12 +175,12 @@ public class ControlBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_node_finish",
         description = """
-            本节点完成, 结束本节点循环。output 写给用户看的结论：判断、汇总、需要注意的点，禁止空。列表或明细不要逐条写进 output，用 tables 引用对应证据和路径。
+            结束本节点并标记完成。节点目标已达成时调用；平台会检查完成条件（如完成目标是否已调用成功），不满足时拒绝并给出下一步。output 写给用户看的结论：判断、汇总、需要注意的点，不能为空。列表或明细不逐条写进 output，而是用 tables 引用对应的证据，系统会把完整数据作为表格附在答复后面，这样数据不会因为你看到的是省略过的内容而出错。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.FINISH, step = RuntimeMessage.STEP_FINISH)
-    public NodeActionResult finish(@ToolParam(description = "节点正式产出：判断、汇总、需要注意的点") String output,
-                                   @ToolParam(required = false, description = "列表或明细数据：引用证据，系统会把完整数据作为表格附在答复后")
+    public NodeActionResult finish(@ToolParam(description = "给用户看的结论：判断、汇总、需要注意的点") String output,
+                                   @ToolParam(required = false, description = "作为表格附在答复后的数据，每项给出证据 evidenceId、数据所在的 path 与表格标题 title")
                                    @Nullable List<TableRef> tables,
                                    ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
@@ -203,11 +203,11 @@ public class ControlBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_node_skip",
         description = """
-            查询结果表明本节点的写操作不需要执行（如对象已存在）时调用: 结束本节点循环并标记跳过。reason 写明依据。
+            结束本节点并标记跳过。只用于有完成目标的节点：查询结果表明这个写操作不需要执行（如要创建的对象已存在）时调用。要有本节点或上游节点成功且非空的查询结果作为依据，否则会被拒绝。reason 写明依据，会展示给用户。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.SKIP, step = RuntimeMessage.STEP_SKIP)
-    public NodeActionResult skip(@ToolParam(description = "不需要执行的原因") String reason, ToolContext toolContext) {
+    public NodeActionResult skip(@ToolParam(description = "不需要执行的依据，展示给用户") String reason, ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         reason = RuntimeUtils.unescapeLiteral(reason);
         HaltResolver.requireNoLookup(ctx);
@@ -231,11 +231,11 @@ public class ControlBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_node_fail",
         description = """
-            本节点失败: 结束本节点循环并标记失败
+            结束本节点并标记失败。节点目标无法完成、用户也无法通过补充信息解决时调用，例如业务系统返回无法补救的错误、前置对象不存在且本技能不能创建。能由用户补充或选择解决的情况用 builtin_node_follow_up。reason 写原因和用户可以怎么做，会展示给用户。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.FAIL, step = RuntimeMessage.STEP_FAIL)
-    public NodeActionResult fail(@ToolParam(description = "失败原因") String reason, ToolContext toolContext) {
+    public NodeActionResult fail(@ToolParam(description = "失败原因和用户可以怎么做，展示给用户") String reason, ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);
         reason = RuntimeUtils.unescapeLiteral(reason);
         HaltResolver.requireNoLookup(ctx);
@@ -262,6 +262,21 @@ public class ControlBuiltinTools implements BuiltinTools {
      * @param objective 子目标说明；可空
      */
     private void delegate(ToolExecutionContext ctx, String skillKey, @Nullable String objective) {
+        TaskNode child = insertDelegateChild(ctx, skillKey, objective);
+        // 记下在等的子节点，父节点进入等待委派
+        ctx.scope().note(NodeNote.AWAITING, child.getNodeId());
+        ctx.applyWaitingDelegate();
+    }
+
+    /**
+     * 校验委派条件后插入前置子节点。
+     *
+     * @param ctx       节点执行现场
+     * @param skillKey  子步骤技能键
+     * @param objective 子目标说明；可空
+     * @return 新插入的子节点
+     */
+    private TaskNode insertDelegateChild(ToolExecutionContext ctx, String skillKey, @Nullable String objective) {
         List<String> catalog = ctx.getDelegatableSkillKeys();
         String catalogHint = ModelHint.NEXT_DELEGATE.text("skills", String.join("、", catalog));
         if (Strings.isBlank(skillKey)) {
@@ -287,10 +302,7 @@ public class ControlBuiltinTools implements BuiltinTools {
             throw new ToolRejectedException(RuntimeErrorCode.DELEGATE_REPEATED, ModelHint.NEXT_NO_DELEGATE.text(), skillKey);
         }
 
-        TaskNode child = graph.delegate(parent.getNodeId(), skillKey, objective);
-        // 记下在等的子节点，父节点进入等待委派
-        ctx.scope().note(NodeNote.AWAITING, child.getNodeId());
-        ctx.applyWaitingDelegate();
+        return graph.delegate(parent.getNodeId(), skillKey, objective);
     }
 
     /**
