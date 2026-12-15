@@ -136,7 +136,7 @@ class DefaultReActLoopOverflowTest {
         DefaultNodeScope scope = new DefaultNodeScope(turn, "n1", Map.of(), Map.of(), Map.of(), new ArrayList<>(),
             new ArrayList<>(), 0, 0L);
         TurnScope turnView = turn;
-        GraphFrame frame = new GraphFrame(turnView, List.of(), null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turnView, List.of(), null, null, null, null, null, null);
         return new ReActLoopContext(frame, node, scope, new ArrayList<>(), List.of());
     }
 

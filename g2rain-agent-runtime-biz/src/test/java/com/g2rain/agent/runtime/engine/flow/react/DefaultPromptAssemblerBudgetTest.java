@@ -120,7 +120,7 @@ class DefaultPromptAssemblerBudgetTest {
         when(turn.zone()).thenReturn(ZoneId.systemDefault());
         when(node.turn()).thenReturn(turn);
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),
-            null, null, null, null, null, null, null, null, false, List.of());
+            null, null, null, null, null, null, null, null, false, List.of(), null);
 
         ChatCompletionRequest completion = assembler.assemble(request);
         // system 也带 </tag>，按角色取首条 user

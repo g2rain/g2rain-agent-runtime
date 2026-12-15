@@ -16,6 +16,7 @@ import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
+import com.g2rain.common.model.Result;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.dto.EmbeddingsRequest;
 import com.g2rain.model.nexus.enums.NexusErrorCode;
@@ -27,9 +28,11 @@ import com.g2rain.model.nexus.schema.ChatToolCall;
 import com.g2rain.model.nexus.support.OpenAiChatClientConverter;
 import com.g2rain.model.nexus.vo.ChatCompletionResponse;
 import com.g2rain.model.nexus.vo.EmbeddingsResponse;
+import com.g2rain.model.nexus.vo.ModelCapabilityVo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -169,14 +172,17 @@ public class DefaultModelGateway implements ModelGateway {
      * @return 聊天补全响应
      */
     @Override
-    public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request,
-                                       @Nullable Integer estimatedInputTokens) {
+    public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request, @Nullable Integer estimatedInputTokens) {
         long start = System.nanoTime();
         // 模型步骤只显示用途与耗时，不显示模型名与 token 用量
         String stepId = stepEvents.start(StepStage.MODEL, use.message().text());
         // 本轮指定了模型才写入，未指定保持请求原值
         if (Strings.isNotBlank(model)) {
             request.setModel(model.trim());
+        }
+        // 请求未带 temperature 时填配置缺省值；不传 max_tokens / 思考参数
+        if (Objects.isNull(request.getTemperature())) {
+            request.setTemperature(runtimeProperties.getModel().getTemperature());
         }
         // 调用方已有估算值则复用，否则发请求前估算整个请求（消息 + 工具定义）
         int estimated = Objects.nonNull(estimatedInputTokens) ? estimatedInputTokens : estimatedInputOf(request);
@@ -278,6 +284,52 @@ public class DefaultModelGateway implements ModelGateway {
     public EmbeddingsResponse embed(EmbeddingsRequest request) {
         // POST /v1/embeddings
         return exchange("/v1/embeddings", request, EmbeddingsResponse.class);
+    }
+
+    /**
+     * 查能力列表并匹配本轮模型；失败或无匹配返回 {@code null}，失败记 warn。
+     *
+     * @param model 本轮模型名；为空取默认
+     * @return 匹配到的能力；否则 {@code null}
+     */
+    @Override
+    public @Nullable ModelCapabilityVo capability(@Nullable String model) {
+        try {
+            Result<List<ModelCapabilityVo>> result = modelRestClient.get()
+                .uri("/model_service_profile/capabilities")
+                .accept(MediaType.APPLICATION_JSON)
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {
+                });
+            // 远程失败或空列表：本轮预算回落配置
+            if (Objects.isNull(result) || !result.isSuccess() || Collections.isEmpty(result.getData())) {
+                log.warn("模型能力查询失败或为空 success={}",
+                    Objects.isNull(result) ? null : result.isSuccess());
+                return null;
+            }
+
+            List<ModelCapabilityVo> list = result.getData();
+            if (Strings.isNotBlank(model)) {
+                String wanted = model.trim();
+                for (ModelCapabilityVo item : list) {
+                    if (Objects.equals(wanted, item.getModelName())) {
+                        return item;
+                    }
+                }
+                return null;
+            }
+
+            for (ModelCapabilityVo item : list) {
+                if (Boolean.TRUE.equals(item.getDefaultFlag())) {
+                    return item;
+                }
+            }
+            return null;
+        } catch (Exception ex) {
+            // 任意出站故障：不拖垮本轮对话，预算回落配置
+            log.warn("模型能力查询失败", ex);
+            return null;
+        }
     }
 
     /**

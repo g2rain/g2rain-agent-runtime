@@ -217,7 +217,7 @@ public class DefaultReActLoop implements ReActLoop {
             context.skillManual(), context.node().getObjective(), userGoalOf(context),
             delegateCatalogOf(context, offered), context.frame().profileText(), platform,
             context.contract(), Strings.blankToNull(context.node().getTarget()), context.node().isTargetClaimed(),
-            upstream
+            upstream, context.frame().capability()
         );
         PromptAssembler.Round prepared = promptAssembler.prepare(draft);
         PromptBudget budget = prepared.budget();

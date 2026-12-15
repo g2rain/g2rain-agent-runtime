@@ -18,8 +18,10 @@ import com.g2rain.model.nexus.schema.ChatTool;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
 import com.g2rain.model.nexus.support.ChatMessages;
 import com.g2rain.model.nexus.support.ChatTools;
+import com.g2rain.model.nexus.vo.ModelCapabilityVo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * DefaultPromptAssembler：把当前节点现场组装成 ReAct 模型请求。
@@ -154,11 +157,37 @@ public class DefaultPromptAssembler implements PromptAssembler {
         List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
         List<ChatTool> tools = toChatTools(request.toolCallbacks());
         int fixed = fixedTokens(system, blocks, tools);
-        RuntimeProperties.Capacity capacity = runtimeProperties.getCapacity();
+        RuntimeProperties.Capacity capacity = resolveCapacity(runtimeProperties.getCapacity(), request.capability());
         RuntimeProperties.BudgetRatio ratio = runtimeProperties.getReact().getBudgetRatio();
         PromptBudget budget = PromptBudget.of(fixed, capacity, ratio);
         int rest = PromptBudget.rest(fixed, capacity, ratio);
-        return new Prepared(system, blocks, tools, budget, rest, fixed);
+        return new Prepared(system, blocks, tools, budget, rest, fixed, capacity.getContextWindowTokens());
+    }
+
+    /**
+     * 按本轮模型容量合并窗口与预留输出；容量为空或字段为空时回落配置缺省值。
+     *
+     * @param fallback   配置缺省容量
+     * @param capability 本轮模型容量；可空
+     * @return 本次预算使用的容量
+     */
+    static RuntimeProperties.Capacity resolveCapacity(RuntimeProperties.Capacity fallback,
+                                                      @Nullable ModelCapabilityVo capability) {
+        if (Objects.isNull(capability)) {
+            return fallback;
+        }
+
+        RuntimeProperties.Capacity resolved = new RuntimeProperties.Capacity();
+        Integer window = capability.getContextWindow();
+        resolved.setContextWindowTokens(Objects.nonNull(window) ? window : fallback.getContextWindowTokens());
+        Integer maxTokens = capability.getMaxTokens();
+        int reserved = fallback.getReservedOutputTokens();
+        if (Objects.nonNull(maxTokens)) {
+            reserved = Math.min(maxTokens, reserved);
+        }
+        resolved.setReservedOutputTokens(reserved);
+        resolved.setEstimateMargin(fallback.getEstimateMargin());
+        return resolved;
     }
 
     /**
@@ -278,9 +307,10 @@ public class DefaultPromptAssembler implements PromptAssembler {
      * @param budget 三份预算
      * @param rest   扣掉输出后剩余的 token
      * @param fixed  固定部分 token
+     * @param window 本次实际使用的上下文窗口
      */
     private record Prepared(String system, List<ReactProjection.TaggedBlock> blocks, List<ChatTool> tools,
-                            PromptBudget budget, int rest, int fixed) {
+                            PromptBudget budget, int rest, int fixed, int window) {
     }
 
     /**
@@ -340,7 +370,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
 
             Trace.at(TraceStage.REACT, EVENT_BUDGET_EXHAUSTED)
                 .kv(FIXED, prepared.fixed())
-                .kv(WINDOW, runtimeProperties.getCapacity().getContextWindowTokens())
+                .kv(WINDOW, prepared.window())
                 .warn();
             traced = true;
         }

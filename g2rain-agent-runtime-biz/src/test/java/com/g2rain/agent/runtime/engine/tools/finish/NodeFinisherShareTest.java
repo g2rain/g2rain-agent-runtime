@@ -114,7 +114,7 @@ class NodeFinisherShareTest {
         Map<String, Sourced<?>> outputs = new HashMap<>();
         outputs.put(key, new Sourced<>(value, new Source(SourceType.EVIDENCE, "e1", "id"), false));
         DefaultNodeScope scope = new DefaultNodeScope(turn, "n1", Map.of(), outputs, Map.of(), List.of(), List.of(), 0, 0);
-        GraphFrame frame = new GraphFrame(turn, List.of(skill), null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(skill), null, null, null, null, null, null);
         return new Fixture(turn, new ToolExecutionContext(frame, node, scope));
     }
 

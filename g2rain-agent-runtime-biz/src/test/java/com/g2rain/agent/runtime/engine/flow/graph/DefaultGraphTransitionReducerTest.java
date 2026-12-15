@@ -253,6 +253,6 @@ class DefaultGraphTransitionReducerTest {
         when(turn.checkpoint()).thenReturn(Optional.ofNullable(checkpoint));
         when(turn.resumed()).thenReturn(Optional.empty());
         when(turn.conversation()).thenReturn(new ConversationFence("c1", "u1", "t1", 1L, "trace", 0L));
-        return new GraphFrame(turn, skills, null, action, null, null, null);
+        return new GraphFrame(turn, skills, null, action, null, null, null, null);
     }
 }

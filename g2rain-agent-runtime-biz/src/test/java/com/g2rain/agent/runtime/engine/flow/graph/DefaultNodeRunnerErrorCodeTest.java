@@ -75,7 +75,7 @@ class DefaultNodeRunnerErrorCodeTest {
         when(turn.graph()).thenReturn(graph);
         when(turn.checkpoint()).thenReturn(Optional.empty());
         when(turn.resumed()).thenReturn(Optional.empty());
-        frame = new GraphFrame(turn, List.of(), null, null, null, null, null);
+        frame = new GraphFrame(turn, List.of(), null, null, null, null, null, null);
     }
 
     /** N4：轮次用尽 → FAILED + 42256。 */

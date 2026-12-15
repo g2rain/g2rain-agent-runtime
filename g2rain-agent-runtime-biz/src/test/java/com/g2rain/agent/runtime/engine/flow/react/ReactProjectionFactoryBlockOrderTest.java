@@ -133,7 +133,7 @@ class ReactProjectionFactoryBlockOrderTest {
             List.of(), List.of(capabilityTool), node, "n1", List.of("n0"),
             "手册", "完成本步", "用户诉求", "委派目录", "人设", null, contract, null, false,
             List.of(new EvidenceReader.EvidenceExtract("n0", "e0", "lookup", "id", "data.id",
-                JsonNodeFactory.instance.objectNode())));
+                JsonNodeFactory.instance.objectNode())), null);
 
         assertThat(factory.blocks(request).stream().map(ReactProjection.TaggedBlock::tag))
             .containsExactly(

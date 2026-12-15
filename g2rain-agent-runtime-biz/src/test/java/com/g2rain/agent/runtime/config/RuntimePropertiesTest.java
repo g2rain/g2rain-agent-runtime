@@ -19,6 +19,7 @@ class RuntimePropertiesTest {
         assertThat(capacity.getContextWindowTokens()).isEqualTo(32000);
         assertThat(capacity.getReservedOutputTokens()).isEqualTo(4000);
         assertThat(capacity.getEstimateMargin()).isEqualTo(0.1d);
+        assertThat(new RuntimeProperties().getModel().getTemperature()).isEqualTo(0d);
     }
 
     @Test

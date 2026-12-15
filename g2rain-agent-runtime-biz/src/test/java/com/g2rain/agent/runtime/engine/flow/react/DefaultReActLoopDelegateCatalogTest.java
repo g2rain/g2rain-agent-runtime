@@ -106,7 +106,7 @@ class DefaultReActLoopDelegateCatalogTest {
         BuiltinToolCallback delegate = new BuiltinToolCallback(raw, BuiltinToolCategory.CONTROL,
             BuiltinToolAction.DELEGATE, RuntimeMessage.STEP_DELEGATE);
 
-        GraphFrame frame = new GraphFrame(turn, List.of(current, withDesc, nameOnly), null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(current, withDesc, nameOnly), null, null, null, null, null, null);
         loop.run(new ReActLoopContext(frame, node, scope, new ArrayList<>(), List.of(delegate)));
 
         ArgumentCaptor<PromptAssembleRequest> request = ArgumentCaptor.forClass(PromptAssembleRequest.class);

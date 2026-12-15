@@ -29,7 +29,7 @@ public class RuntimeProperties {
     private final Model model = new Model();
 
     /**
-     * 模型容量：上下文窗口、预留输出与估算余量
+     * 模型容量：读不到模型容量时的缺省值（上下文窗口、预留输出与估算余量）
      */
     private final Capacity capacity = new Capacity();
 
@@ -125,10 +125,15 @@ public class RuntimeProperties {
          * 5xx 与连接失败重试的退避间隔（毫秒）
          */
         private long retryBackoffMs = 500;
+
+        /**
+         * 采样温度；请求未设置时由网关填入。
+         */
+        private double temperature = 0;
     }
 
     /**
-     * 模型容量：上下文窗口与输出预留。所有模型共用这一组数，供 token 预算和调用前估算使用。
+     * 模型容量：读不到模型容量时的缺省值，供 token 预算和调用前估算使用。
      */
     @Getter
     @Setter
@@ -137,14 +142,15 @@ public class RuntimeProperties {
         /**
          * 上下文窗口的 token 数。
          *
-         * <p>所有模型共用，按在用的最小模型取（宁小勿大）。nexus 纳管后改为优先读模型容量，读不到再回落到本项。
+         * <p>优先用模型能力接口的 {@code contextWindow}；读不到或为空时回落到本项。
          */
         private int contextWindowTokens = 32000;
 
         /**
          * 预留给模型输出的最小 token 数。
          *
-         * <p>从上下文窗口里先扣掉这部分，避免输入把输出空间挤满。
+         * <p>有模型 {@code maxTokens} 时取 {@code min(maxTokens, 本项)}；读不到或为空时用本项。
+         * 从上下文窗口里先扣掉这部分，避免输入把输出空间挤满。
          */
         private int reservedOutputTokens = 4000;
 

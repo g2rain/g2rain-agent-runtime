@@ -5,6 +5,7 @@ import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.dto.EmbeddingsRequest;
 import com.g2rain.model.nexus.vo.ChatCompletionResponse;
 import com.g2rain.model.nexus.vo.EmbeddingsResponse;
+import com.g2rain.model.nexus.vo.ModelCapabilityVo;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -60,4 +61,15 @@ public interface ModelGateway {
      * @return 向量化响应
      */
     EmbeddingsResponse embed(EmbeddingsRequest request);
+
+    /**
+     * 查询本轮模型容量：调能力接口，按 {@code modelName} 匹配；{@code model} 为空取默认模型。
+     * <p>
+     * 调用失败或无匹配时返回 {@code null}（失败记 warn），不抛异常。
+     * </p>
+     *
+     * @param model 本轮选用的模型名；为空时取 {@code defaultFlag} 为真的一条
+     * @return 匹配到的能力；失败或无匹配为 {@code null}
+     */
+    @Nullable ModelCapabilityVo capability(@Nullable String model);
 }

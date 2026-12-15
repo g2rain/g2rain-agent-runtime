@@ -123,7 +123,7 @@ class DefaultReActLoopArgumentsTest {
         ToolCallback callback = mock(ToolCallback.class);
         when(callback.getToolDefinition()).thenReturn(definition);
 
-        GraphFrame frame = new GraphFrame(turn, List.of(skill), null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(skill), null, null, null, null, null, null);
         loop.run(new ReActLoopContext(frame, node, scope, new ArrayList<>(), List.of(callback)));
 
         ArgumentCaptor<NodeAction> action = ArgumentCaptor.forClass(NodeAction.class);

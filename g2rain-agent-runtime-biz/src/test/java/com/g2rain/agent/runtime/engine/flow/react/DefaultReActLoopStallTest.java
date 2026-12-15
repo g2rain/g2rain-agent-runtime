@@ -88,7 +88,7 @@ class DefaultReActLoopStallTest {
             new ArrayList<>(), 0, 0L);
 
         TurnScope turnView = turn;
-        GraphFrame frame = new GraphFrame(turnView, List.of(), null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turnView, List.of(), null, null, null, null, null, null);
         ReActLoopResult result = loop.run(new ReActLoopContext(frame, node, scope, new ArrayList<>(), List.of()));
 
         assertThat(result.nodeStatus()).isEqualTo(NodeStatus.FAILED);

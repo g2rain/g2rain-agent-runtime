@@ -15,6 +15,7 @@ import com.g2rain.agent.runtime.engine.flow.graph.EffectHandler;
 import com.g2rain.agent.runtime.engine.flow.graph.GraphEffect;
 import com.g2rain.agent.runtime.engine.flow.graph.GraphKernel;
 import com.g2rain.agent.runtime.engine.flow.graph.GraphTransitionReducer;
+import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -47,7 +48,8 @@ class DefaultTaskGraphExecutorTest {
         graphKernel = mock(GraphKernel.class);
         effectHandler = mock(EffectHandler.class);
         reducer = mock(GraphTransitionReducer.class);
-        executor = new DefaultTaskGraphExecutor(graphKernel, effectHandler, reducer, new RuntimeProperties());
+        executor = new DefaultTaskGraphExecutor(graphKernel, effectHandler, reducer, new RuntimeProperties(),
+            mock(ModelGateway.class));
     }
 
     /**

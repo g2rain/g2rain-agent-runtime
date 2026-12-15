@@ -47,7 +47,9 @@ g2rain:
         read-timeout-ms: 0
         # 仅兜连接失败（如发布残留实例）；不含首次
         max-retries: 2
-      # 模型容量：所有模型共用，按在用的最小模型取；nexus 纳管后改为优先读模型容量
+        # 请求未带 temperature 时填入
+        temperature: 0
+      # 模型容量：读不到模型容量时的缺省值
       capacity:
         # 上下文窗口 token 数
         context-window-tokens: 32000

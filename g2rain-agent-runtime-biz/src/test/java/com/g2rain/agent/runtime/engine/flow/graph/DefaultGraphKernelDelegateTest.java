@@ -45,7 +45,7 @@ class DefaultGraphKernelDelegateTest {
         when(turn.graph()).thenReturn(graph);
         when(turn.checkpoint()).thenReturn(Optional.empty());
 
-        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null, null);
         frame.markWakeDone();
         GraphKernel.Decision decision = new DefaultGraphKernel().next(frame);
 
