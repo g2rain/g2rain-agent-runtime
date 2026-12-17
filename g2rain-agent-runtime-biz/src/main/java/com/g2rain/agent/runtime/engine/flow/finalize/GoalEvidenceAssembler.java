@@ -49,7 +49,11 @@ public final class GoalEvidenceAssembler {
                                             Function<String, JsonNode> payloadOf) {
         TurnScope turn = ctx.getTurn();
         String goal = turn.task().map(TaskMetadata::getGoalSummary).filter(Strings::isNotBlank)
-            .orElseGet(() -> Objects.toString(ctx.getRequest().getUserInput(), ""));
+            .orElseGet(() -> {
+                String raw = ctx.getRequest().getUserInput();
+                String combined = turn.userInputWithAttachments(raw);
+                return Objects.toString(combined, "");
+            });
 
         Set<String> writable = Objects.requireNonNullElse(ctx.getSkills(), List.<Skill>of()).stream()
             .filter(skill -> !skill.writeTools().isEmpty())

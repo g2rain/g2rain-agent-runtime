@@ -46,14 +46,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link DefaultReActLoop} 上下文过长只重试一次。
+ * {@link DefaultReActLoop} 上下文过长按 overflow-retries 重试。
  *
  * @author alpha
  * @since 2026/12/8
  */
 class DefaultReActLoopOverflowTest {
 
-    /** 第一次上下文过长，压缩后再成功，节点继续，不再抛这个错误码。 */
+    /** 第一次上下文过长，按新窗口重装后成功，节点继续，不再抛这个错误码。 */
     @Test
     void retriesOnceThenContinues() {
         ModelGateway modelGateway = mock(ModelGateway.class);
@@ -63,7 +63,7 @@ class DefaultReActLoopOverflowTest {
         PromptAssembler.Round round = mock(PromptAssembler.Round.class);
         PromptAssembler promptAssembler = assembler(round);
         HistoryCompactor historyCompactor = compactor();
-        DefaultReActLoop loop = loop(modelGateway, promptAssembler, historyCompactor);
+        DefaultReActLoop loop = loop(modelGateway, promptAssembler, historyCompactor, 1);
 
         ReActLoopResult result = loop.run(context());
 
@@ -77,13 +77,13 @@ class DefaultReActLoopOverflowTest {
         assertThat(dataBudget.getValue()).isEqualTo(50);
     }
 
-    /** 重试之后仍然上下文过长，把这个错误抛出去。 */
+    /** 重试次数用尽后仍然上下文过长，把这个错误抛出去。 */
     @Test
     void secondOverflow_thrown() {
         ModelGateway modelGateway = mock(ModelGateway.class);
         when(modelGateway.chat(any(), any(), any(), nullable(Integer.class)))
             .thenThrow(new BusinessException(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW));
-        DefaultReActLoop loop = loop(modelGateway, assembler(mock(PromptAssembler.Round.class)), compactor());
+        DefaultReActLoop loop = loop(modelGateway, assembler(mock(PromptAssembler.Round.class)), compactor(), 1);
 
         assertThatThrownBy(() -> loop.run(context()))
             .isInstanceOf(BusinessException.class)
@@ -92,10 +92,26 @@ class DefaultReActLoopOverflowTest {
         verify(modelGateway, times(2)).chat(any(), any(), any(), nullable(Integer.class));
     }
 
+    /** overflow-retries=0 时不重试，首次溢出即抛出。 */
+    @Test
+    void zeroRetries_throwsImmediately() {
+        ModelGateway modelGateway = mock(ModelGateway.class);
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class)))
+            .thenThrow(new BusinessException(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW));
+        DefaultReActLoop loop = loop(modelGateway, assembler(mock(PromptAssembler.Round.class)), compactor(), 0);
+
+        assertThatThrownBy(() -> loop.run(context()))
+            .isInstanceOf(BusinessException.class)
+            .extracting(ex -> ((BusinessException) ex).getErrorCode())
+            .isEqualTo(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code());
+        verify(modelGateway, times(1)).chat(any(), any(), any(), nullable(Integer.class));
+    }
+
     private static DefaultReActLoop loop(ModelGateway modelGateway, PromptAssembler promptAssembler,
-                                         HistoryCompactor historyCompactor) {
+                                         HistoryCompactor historyCompactor, int overflowRetries) {
         RuntimeProperties properties = new RuntimeProperties();
         properties.getReact().setMaxRounds(1);
+        properties.getModel().setOverflowRetries(overflowRetries);
         EvidenceReader evidenceReader = mock(EvidenceReader.class);
         when(evidenceReader.upstreamExtracts(any())).thenReturn(List.of());
         StepEvents stepEvents = mock(StepEvents.class);
@@ -136,7 +152,7 @@ class DefaultReActLoopOverflowTest {
         DefaultNodeScope scope = new DefaultNodeScope(turn, "n1", Map.of(), Map.of(), Map.of(), new ArrayList<>(),
             new ArrayList<>(), 0, 0L);
         TurnScope turnView = turn;
-        GraphFrame frame = new GraphFrame(turnView, List.of(), null, null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turnView, List.of(), null, null, null, null, null);
         return new ReActLoopContext(frame, node, scope, new ArrayList<>(), List.of());
     }
 

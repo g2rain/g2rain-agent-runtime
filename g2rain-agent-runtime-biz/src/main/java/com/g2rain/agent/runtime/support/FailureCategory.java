@@ -22,6 +22,7 @@ public enum FailureCategory {
     RATE_LIMIT(RuntimeErrorCode.MODEL_RATE_LIMIT, RuntimeMessage.ERROR_MODEL_RATE_LIMIT),
     TIMEOUT(RuntimeErrorCode.MODEL_TIMEOUT, RuntimeMessage.ERROR_MODEL_TIMEOUT),
     RESPONSE(RuntimeErrorCode.MODEL_RESPONSE, RuntimeMessage.ERROR_MODEL_RESPONSE),
+    MEDIA_MODEL_MISSING(RuntimeErrorCode.MEDIA_MODEL_MISSING, RuntimeMessage.ERROR_MEDIA_MODEL_MISSING),
     INTERNAL(null, RuntimeMessage.ERROR_GENERIC);
 
     /**

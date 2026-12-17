@@ -4,7 +4,9 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.g2rain.agent.runtime.domain.decision.AgentSelection;
 import com.g2rain.agent.runtime.domain.decision.TurnScene;
+import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.common.utils.Collections;
@@ -43,6 +45,7 @@ import java.util.Objects;
  * @param activeTask        活动任务与断点摘要；无活动任务为 {@code null}
  * @param model             本轮选用的模型名；不进入上下文 JSON，可空
  * @param zone              本轮时区；不进入上下文 JSON
+ * @param turn              本轮视图，供形态 A 带媒体；不进入上下文 JSON，可空
  * @author alpha
  * @since 2026/8/21
  */
@@ -52,7 +55,7 @@ public record IntentRequest(@JsonIgnore TurnScene scene, boolean agentLocked, @J
                             List<AgentSelection> agentCandidates, @Nullable DialogueWindow dialogue,
                             List<SkillCatalogItem> skillCatalog,
                             @Nullable ActiveTask activeTask, @JsonIgnore @Nullable String model,
-                            @JsonIgnore ZoneId zone) {
+                            @JsonIgnore ZoneId zone, @JsonIgnore @Nullable TurnScope turn) {
 
     /**
      * 意图分类用的任务前情摘要：只取目标、综述和实体键。
@@ -115,9 +118,24 @@ public record IntentRequest(@JsonIgnore TurnScene scene, boolean agentLocked, @J
 
             List<HotTurn> hot = Collections.isEmpty(messages) ? List.of() : messages.stream().map(o -> {
                 var role = Objects.nonNull(o.getRole()) ? o.getRole().name() : null;
-                return new HotTurn(role, o.getText());
+                return new HotTurn(role, textOf(o));
             }).toList();
             return new DialogueWindow(hot, dialogueSummary);
+        }
+
+        /**
+         * 把图片/视频附件信息拼进正文（用户描述、答复的文件 ID 或生成状态）。
+         *
+         * @param message 一条发言
+         * @return 给分类器看的文本
+         */
+        private static @Nullable String textOf(DialogueMessage message) {
+            String combined = ReactPrompt.joinUserInput(message.getText(), message.getAttachments());
+            // 没有可拼内容时保留原文（含 null），避免空串进上下文
+            if (Strings.isBlank(combined)) {
+                return message.getText();
+            }
+            return combined;
         }
     }
 

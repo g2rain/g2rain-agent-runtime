@@ -107,7 +107,8 @@ class AgentReplyMessageTest {
             mock(Planner.class),
             mock(TaskGraphExecutor.class),
             mock(Finalizer.class),
-            mock(StepEvents.class)
+            mock(StepEvents.class),
+            mock(com.g2rain.agent.runtime.engine.media.TurnMediaSupport.class)
         );
 
         TurnScope turn = mock(TurnScope.class);

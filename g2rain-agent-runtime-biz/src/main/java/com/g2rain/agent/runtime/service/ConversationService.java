@@ -3,6 +3,7 @@ package com.g2rain.agent.runtime.service;
 
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.TurnResult;
+import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.vo.ChatConversationVo;
 import com.g2rain.agent.runtime.vo.ChatMessageVo;
 import org.jspecify.annotations.Nullable;
@@ -56,6 +57,14 @@ public interface ConversationService {
      */
     List<ChatMessageVo> listMessages(String conversationId, @Nullable Long beforeMs, @Nullable Long beforeId,
                                      @Nullable Integer size);
+
+    /**
+     * 某条消息的附件列表（生成状态与 fileId 按 {@code media_generation} 回填）；会话须属于当前主体。
+     *
+     * @param messageId 消息业务标识
+     * @return 回填后的附件；无附件时为空列表
+     */
+    List<Attachment> listAttachments(String messageId);
 
     /**
      * 校验会话属于当前主体；不存在或不属于时抛无权。

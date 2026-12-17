@@ -51,7 +51,7 @@ class ReactProjectionFactoryPriorTest {
             mock(RuntimeStateFacade.class), new CapabilityCatalog(List.of()),
             new com.g2rain.agent.runtime.support.token.TokenMeter(properties));
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),
-            null, null, null, null, null, null, null, null, false, List.of(), null);
+            null, null, null, null, null, null, null, null, false, List.of(), null, null);
 
         assertThat(factory.blocks(request).stream().map(ReactProjection.TaggedBlock::tag))
             .doesNotContain(ReactProjection.BlockTag.PRIOR);

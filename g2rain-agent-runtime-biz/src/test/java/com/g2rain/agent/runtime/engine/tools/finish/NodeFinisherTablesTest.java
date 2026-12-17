@@ -171,7 +171,7 @@ class NodeFinisherTablesTest {
         DefaultTurnScope turn = TurnScopes.create(1L, 1L, "trace", fence, List.of(), List.of(), new HashMap<>(),
             meta, graph, null, new HashMap<>(), null, new HashMap<>(), 60);
         DefaultNodeScope scope = new DefaultNodeScope(turn, "n1", Map.of(), new HashMap<>(), Map.of(), List.of(), List.of(), 0, 0);
-        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null);
         return new ToolExecutionContext(frame, node, scope);
     }
 }

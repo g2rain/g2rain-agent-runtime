@@ -113,14 +113,14 @@ class DefaultPromptAssemblerBudgetTest {
         }
         TokenMeter tokenMeter = new TokenMeter(properties);
         DefaultPromptAssembler assembler = new DefaultPromptAssembler(factory, properties, new PromptClock(),
-            tokenMeter);
+            tokenMeter, mock(com.g2rain.agent.runtime.engine.media.TurnMediaSupport.class));
         NodeScope node = mock(NodeScope.class);
         when(node.nodeId()).thenReturn("n1");
         TurnScope turn = mock(TurnScope.class);
         when(turn.zone()).thenReturn(ZoneId.systemDefault());
         when(node.turn()).thenReturn(turn);
         PromptAssembleRequest request = new PromptAssembleRequest(List.of(), List.of(), node, "n1", List.of(),
-            null, null, null, null, null, null, null, null, false, List.of(), null);
+            null, null, null, null, null, null, null, null, false, List.of(), null, null);
 
         ChatCompletionRequest completion = assembler.assemble(request);
         // system 也带 </tag>，按角色取首条 user

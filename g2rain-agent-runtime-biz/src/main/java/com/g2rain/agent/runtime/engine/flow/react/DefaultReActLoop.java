@@ -212,19 +212,11 @@ public class DefaultReActLoop implements ReActLoop {
 
         // 本轮可见工具：没有被拦下待确认的写调用时不给审批工具，免得模型抢先申请
         List<ToolCallback> offered = offered(toolCallbacks, context.scope());
-        PromptAssembleRequest draft = new PromptAssembleRequest(
-            history, offered, context.scope(), context.nodeId(), context.dependsOn(),
-            context.skillManual(), context.node().getObjective(), userGoalOf(context),
-            delegateCatalogOf(context, offered), context.frame().profileText(), platform,
-            context.contract(), Strings.blankToNull(context.node().getTarget()), context.node().isTargetClaimed(),
-            upstream, context.frame().capability()
-        );
+        PromptAssembleRequest draft = assembleDraft(context, history, offered, platform, upstream);
         PromptAssembler.Round prepared = promptAssembler.prepare(draft);
-        PromptBudget budget = prepared.budget();
         // 固定部分已经占满窗口时，历史只留最近一轮
         boolean exhausted = prepared.exhausted();
-        ChatCompletionResponse response = callModel(context, round, maxRounds, history, offered, prepared, budget,
-            exhausted);
+        ChatCompletionResponse response = callModel(context, round, maxRounds, history, offered, draft, exhausted);
         context.scope().spend(tokensOf(response));
         ChatMessage assistant = OpenAiChatClientConverter.firstMessage(response);
 
@@ -266,35 +258,54 @@ public class DefaultReActLoop implements ReActLoop {
     }
 
     /**
-     * 压缩历史、组装提示并调用模型。上下文过长时数据预算减半再试一次。
+     * 组装本轮提示词入参（含当前容量）。
+     */
+    private PromptAssembleRequest assembleDraft(ReActLoopContext context, List<ChatMessage> history,
+                                                List<ToolCallback> offered, @Nullable JsonNode platform,
+                                                List<EvidenceReader.EvidenceExtract> upstream) {
+        return new PromptAssembleRequest(
+            history, offered, context.scope(), context.nodeId(), context.dependsOn(),
+            context.skillManual(), context.node().getObjective(), userGoalOf(context),
+            delegateCatalogOf(context, offered), context.frame().profileText(), platform,
+            context.contract(), Strings.blankToNull(context.node().getTarget()), context.node().isTargetClaimed(),
+            upstream, context.frame().turn().capacityFor(context.frame().model()), context.frame().model()
+        );
+    }
+
+    /**
+     * 压缩历史、组装提示并调用模型。上下文过长时按更新后的容量重算预算，历史只留 1 轮、数据预算减半后重试。
      *
      * @param context   循环上下文
      * @param round     本轮下标，从 0 起
      * @param maxRounds 最大轮次
      * @param history   节点历史
      * @param offered   本轮可见工具
-     * @param prepared  本轮准备结果
-     * @param budget    本轮预算
+     * @param draft     组装入参（容量在每次尝试时重取）
      * @param exhausted 固定部分是否已经占满窗口
      * @return 模型响应
      */
     private ChatCompletionResponse callModel(ReActLoopContext context, int round, int maxRounds,
                                              List<ChatMessage> history, List<ToolCallback> offered,
-                                             PromptAssembler.Round prepared, PromptBudget budget, boolean exhausted) {
-        int historyBudget = budget.history();
-        // 同一轮内超窗口只重试一次，用局部变量控制，不递归
-        boolean overflowRetried = false;
-        while (true) {
-            int keep = overflowRetried || exhausted
+                                             PromptAssembleRequest draft, boolean exhausted) {
+        int overflowRetries = Math.max(0, runtimeProperties.getModel().getOverflowRetries());
+        for (int attempt = 0; ; attempt++) {
+            boolean overflowRetry = attempt > 0;
+            PromptAssembleRequest attemptDraft = overflowRetry
+                ? assembleDraft(context, history, offered, draft.ambient(), draft.upstream())
+                : draft;
+            PromptAssembler.Round prepared = promptAssembler.prepare(attemptDraft);
+            PromptBudget budget = prepared.budget();
+            boolean attemptExhausted = exhausted || prepared.exhausted();
+            int keep = overflowRetry || attemptExhausted
                 ? 1 : runtimeProperties.getReact().getHistoryKeepRounds();
             applyCompacted(history, historyCompactor.compact(
-                history, historyBudget, keep, context.scope().evidence(), context.scope().actions()));
-            ChatCompletionRequest request = overflowRetried
+                history, budget.history(), keep, context.scope().evidence(), context.scope().actions()));
+            ChatCompletionRequest request = overflowRetry
                 ? prepared.assemble(halved(budget.data()))
                 : prepared.assemble();
             // 委派结果已写入本轮准备结果；清便签后超窗口重试仍复用这份提示
             clearDelegateResult(context.scope());
-            if (!overflowRetried) {
+            if (!overflowRetry) {
                 Trace.at(TraceStage.REACT, "round")
                     .kv("round", round)
                     .kv("maxRounds", maxRounds)
@@ -305,11 +316,24 @@ public class DefaultReActLoop implements ReActLoop {
             try {
                 return modelGateway.chat(ModelUse.REACT, context.frame().model(), request, estimatedInput(request));
             } catch (BusinessException ex) {
-                if (overflowRetried
-                    || !Objects.equals(ex.getErrorCode(), RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code())) {
-                    throw ex;
+                BusinessException failure = ex;
+                // 对话模型不支持内容块：本轮改形态 B，去掉内容块再发一次（不占用超长重试）
+                if (Objects.equals(failure.getErrorCode(), RuntimeErrorCode.MODEL_INPUT_UNSUPPORTED.code())
+                    && !context.frame().turn().mediaFormB()) {
+                    context.frame().turn().markMediaFormB();
+                    stripMediaParts(request);
+                    try {
+                        return modelGateway.chat(ModelUse.REACT, context.frame().model(), request,
+                            estimatedInput(request));
+                    } catch (BusinessException retried) {
+                        failure = retried;
+                    }
                 }
-                overflowRetried = true;
+                // 非超长错误，或已用尽超长重试次数：直接抛出
+                if (!Objects.equals(failure.getErrorCode(), RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code())
+                    || attempt >= overflowRetries) {
+                    throw failure;
+                }
                 Trace.at(TraceStage.REACT, EVENT_OVERFLOW_RETRY).warn();
             }
         }
@@ -426,6 +450,22 @@ public class DefaultReActLoop implements ReActLoop {
         }
         history.clear();
         history.addAll(compacted);
+    }
+
+    /**
+     * 去掉请求里全部消息的媒体内容块，形态 B 重发时只留文本。
+     *
+     * @param request 刚被拒绝的聊天请求
+     */
+    private static void stripMediaParts(ChatCompletionRequest request) {
+        List<ChatMessage> messages = request.getMessages();
+        if (Collections.isEmpty(messages)) {
+            return;
+        }
+        for (ChatMessage message : messages) {
+            // 文本留在 content，内容块清空后序列化回纯字符串
+            message.setParts(null);
+        }
     }
 
     /**
@@ -764,7 +804,7 @@ public class DefaultReActLoop implements ReActLoop {
         return context.frame().turn().task()
             .map(TaskMetadata::getRequest)
             .filter(Strings::isNotBlank)
-            .orElseGet(() -> Strings.blankToNull(Strings.trim(context.frame().userInput())));
+            .orElseGet(() -> Strings.blankToNull(Strings.trim(context.frame().userInputWithAttachments())));
     }
 
     /**

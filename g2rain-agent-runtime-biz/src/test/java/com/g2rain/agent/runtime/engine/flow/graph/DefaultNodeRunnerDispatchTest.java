@@ -98,7 +98,7 @@ class DefaultNodeRunnerDispatchTest {
         when(turn.resumed()).thenReturn(Optional.of(checkpoint));
         when(turn.conversation()).thenReturn(new ConversationFence("c1", "u1", "t1", 1L, "trace", 1L));
 
-        GraphFrame frame = new GraphFrame(turn, List.of(), null, ResumeAction.CONFIRM, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(), null, ResumeAction.CONFIRM, null, null, null);
         List<GraphEffect> effects = runner.run(node, frame);
 
         assertThat(effects).contains(GraphEffect.MarkNode.of("n1", NodeStatus.DONE));

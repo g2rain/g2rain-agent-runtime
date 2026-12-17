@@ -98,8 +98,10 @@ public class PlanDrafter {
 
             // 组装规划输入：用户原话、目标、接续前情时的最近任务、Agent 与候选技能
             AgentItem agentItem = AgentItem.from(ctx.getAgentSelection());
+            String rawInput = ctx.getRequest().getUserInput();
+            String combined = ctx.getTurn().userInputWithAttachments(rawInput);
             String userPrompt = JSON.obj2str(new PlanView(
-                ctx.getRequest().getUserInput(),
+                combined,
                 goal,
                 priorTasksOf(ctx),
                 agentItem,

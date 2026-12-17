@@ -180,6 +180,50 @@ public interface TurnScope {
     void recordModel(@Nullable String model);
 
     /**
+     * 按模型名写入容量（会话级，跨轮沿用）。
+     *
+     * @param modelName 模型名
+     * @param capacity  容量
+     */
+    void putModelCapacity(String modelName, ModelCapacity capacity);
+
+    /**
+     * 按模型名读取容量。
+     *
+     * @param modelName 模型名
+     * @return 已缓存的容量；没有为 {@code null}
+     */
+    @Nullable
+    ModelCapacity modelCapacity(String modelName);
+
+    /**
+     * @return 会话内全部模型容量快照
+     */
+    Map<String, ModelCapacity> modelCapacities();
+
+    /**
+     * 记下未指定模型时 nexus 实际选中的模型名。
+     *
+     * @param modelName 模型名；空白忽略
+     */
+    void recordDefaultSelectedModel(String modelName);
+
+    /**
+     * @return 未指定模型时上次缺省选中的模型名；没有为 {@code null}
+     */
+    @Nullable
+    String defaultSelectedModel();
+
+    /**
+     * 按模型名取会话内容量：有 {@code model} 按它查，否则按 {@link #defaultSelectedModel()} 查。
+     *
+     * @param model 本次请求模型名；可空
+     * @return 已缓存的容量；查不到为 {@code null}
+     */
+    @Nullable
+    ModelCapacity capacityFor(@Nullable String model);
+
+    /**
      * @return 本轮执行过程
      */
     TurnProgress progress();
@@ -195,6 +239,57 @@ public interface TurnScope {
      * @return 本轮已添加的附件快照
      */
     List<Attachment> attachments();
+
+    /**
+     * 用户原文拼上本轮用户消息里已有描述的图片/视频附件。
+     *
+     * @param userInput 用户原文；可空
+     * @return 拼接后的文本；没有描述时为原文或空串
+     */
+    String userInputWithAttachments(@Nullable String userInput);
+
+    /**
+     * 本轮是否已降为形态 B：意图判断与 ReAct 不再带图片/视频内容块。
+     *
+     * @return 已降为形态 B 时为 {@code true}
+     */
+    boolean mediaFormB();
+
+    /**
+     * 本轮改为形态 B，之后的模型请求去掉内容块。
+     */
+    void markMediaFormB();
+
+    /**
+     * 本轮内已缓存的图片 data URL。
+     *
+     * @param fileId 文件库 ID
+     * @return data URL；还没取过为 {@code null}
+     */
+    @Nullable String cachedImageDataUrl(Long fileId);
+
+    /**
+     * 记下本轮图片 data URL，同一文件不再向文件库取内容。
+     *
+     * @param fileId  文件库 ID
+     * @param dataUrl data URL
+     */
+    void cacheImageDataUrl(Long fileId, String dataUrl);
+
+    /**
+     * 更新本轮用户消息里某附件的 content（描述），并标记对话待刷写。
+     *
+     * @param fileId      文件库 ID
+     * @param description 画面描述
+     */
+    void updateUserAttachmentContent(Long fileId, String description);
+
+    /**
+     * 本轮用户消息上的图片/视频附件快照。
+     *
+     * @return 媒体附件；没有时为空列表
+     */
+    List<Attachment> turnUserMediaAttachments();
 
     /**
      * @return 本轮新建会话时的标题；会话已存在为空

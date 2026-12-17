@@ -17,5 +17,15 @@ public enum AttachmentType {
      * 由证据渲染的表格。{@code content} 为 {@code {columns, rows, total}}：
      * {@code columns} 为列名，{@code rows} 为单元格文本，{@code total} 为截断前的真实行数。
      */
-    TABLE
+    TABLE,
+
+    /**
+     * 用户上传或生成的图片；{@code fileId} 指向文件库，{@code content} 为画面描述。
+     */
+    IMAGE,
+
+    /**
+     * 用户上传或生成的视频；{@code fileId} 指向文件库，{@code content} 为画面描述。
+     */
+    VIDEO
 }

@@ -22,6 +22,7 @@ import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.tool.ToolCall;
 import com.g2rain.agent.runtime.domain.tool.ToolResult;
 import com.g2rain.agent.runtime.engine.TurnRequest;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.memory.DialogueSummarizer;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
@@ -48,6 +49,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.NullNode;
@@ -145,6 +147,12 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
     private final DialogueSummarizer dialogueSummarizer;
 
     /**
+     * 用户附件校验与挂载。描述写回时会再调本门面 flush，延迟注入以断开循环。
+     */
+    @Lazy
+    private final TurnMediaSupport turnMedia;
+
+    /**
      * 从热态或冷存储装载会话，并登记当前请求的用户消息。
      *
      * @param request 当前请求
@@ -159,12 +167,14 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
         turn.attachZone(zoneOf(request.getTimeZone()));
         // 中断规整的 STARTED→UNKNOWN 先落 Redis，避免本轮崩溃后仍显示进行中
         flushPlan.apply(turn);
-        if (Strings.isBlank(request.getUserInput())) {
-            // 纯确认/拒绝等无原文，不登记用户消息
+        if (Strings.isBlank(request.getUserInput()) && Collections.isEmpty(request.getFileIds())) {
+            // 纯确认/拒绝等无原文且无附件，不登记用户消息
             return turn;
         }
 
-        DialogueMessage user = DialogueMessage.userText(request.getUserInput(), turn.traceId());
+        // 只有附件没有原文时仍登记一条用户消息，正文留空
+        String text = Strings.isBlank(request.getUserInput()) ? "" : request.getUserInput();
+        DialogueMessage user = DialogueMessage.userText(text, turn.traceId());
         user.setModel(Strings.blankToNull(Strings.trim(request.getModel())));
         user.setTaskId(turn.conversation().activeTaskId());
         turn.checkpoint().filter(checkpoint -> checkpoint.getType() == CheckpointType.FOLLOW_UP).ifPresent(_ -> {
@@ -178,8 +188,9 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
                 .orElseGet(() -> hydrate.openSpace(turn, SessionKeys.of(turn), nodeId).rounds());
             user.setRound(rounds + 1);
         });
-        // 用户原文进交互历史后再刷热态，保证 Redis 与随后 MySQL 同源
+        // 用户原文进交互历史后挂附件，再刷热态，保证 Redis 与随后 MySQL 同源
         turn.append(user);
+        turnMedia.bindUserAttachments(request, turn);
         flushPlan.apply(turn);
 
         try {
@@ -633,6 +644,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
     @Override
     public void discard(String organId, String conversationId) {
         SessionKeys keys = new SessionKeys(organId, conversationId);
-        store.del(keys.state(), keys.sessionShared(), keys.dialogue(), keys.records(), keys.entities());
+        store.del(keys.state(), keys.sessionShared(), keys.modelCapacities(), keys.dialogue(), keys.records(),
+            keys.entities());
     }
 }

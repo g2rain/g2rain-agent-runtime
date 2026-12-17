@@ -1,6 +1,17 @@
 package com.g2rain.agent.runtime.support.prompt;
 
 
+import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.spi.AttachmentStatus;
+import com.g2rain.agent.runtime.spi.AttachmentType;
+import com.g2rain.common.utils.Collections;
+import com.g2rain.common.utils.Strings;
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
 /**
  * 节点执行器的 system 提示词：角色 → 环境 → {@code <principles>} → {@code <input_notes>} → {@code <rules>} → {@code <finish>}。单个工具的用法写在各工具说明中，这里只写跨工具的流程与优先级。
  *
@@ -8,6 +19,108 @@ package com.g2rain.agent.runtime.support.prompt;
  * @since 2026/8/21
  */
 public final class ReactPrompt {
+
+    /**
+     * 为本轮附件生成描述的 system 提示词。
+     */
+    public static final String MEDIA_DESCRIBE_SYSTEM = """
+        你是多媒体内容描述助手。根据用户给出的图片或视频，用简洁中文描述画面内容、可见文字、表格与关键数据；\
+        若用户问题有助于聚焦，可参考问题，但描述本身仍要客观完整。只输出描述正文，不要前言或列表标记。
+        """;
+
+    /**
+     * 描述请求的 user 文本模板；占位符为用户问题（可为空串）。
+     */
+    public static final String MEDIA_DESCRIBE_USER = """
+        请描述该文件的画面内容、文字、表格与关键数据。用户问题（可参考）：%s
+        """;
+
+    /**
+     * 看图提问的 system 提示词。
+     */
+    public static final String MEDIA_ASK_SYSTEM = """
+        你是多媒体问答助手。根据用户给出的图片或视频回答问题；只依据画面与可见文字作答，看不到的内容如实说明。
+        """;
+
+    /**
+     * 生成图片工具成功结果：占位符为文件 ID（多个时逗号分隔）。
+     */
+    public static final String MEDIA_IMAGE_GENERATED =
+        "已生成，尚未保存；用于业务前要先转存。文件 ID：%s";
+
+    /**
+     * 生成视频工具成功结果：任务已提交，完成后出现在对话附件中。
+     */
+    public static final String MEDIA_VIDEO_SUBMITTED = "已提交，完成后会出现在对话中。";
+
+    /**
+     * 用户原文与本轮附件描述的拼接：先用户原文，再每条「文件名：描述」。
+     */
+    public static final String USER_WITH_ATTACHMENT_SEP = "\n\n";
+
+    /**
+     * 单条附件描述行：占位符依次为文件名、描述（或生成状态名）。
+     */
+    public static final String ATTACHMENT_DESC_LINE = "%s：%s";
+
+    /**
+     * 已完成或已有文件的附件行：占位符依次为文件名、文件 ID。
+     */
+    public static final String ATTACHMENT_FILE_ID_LINE = "%s：文件 ID：%s";
+
+    /**
+     * 正文拼上图片/视频附件信息。有描述写描述；已完成写文件 ID；生成中、失败写状态。
+     *
+     * <p>已经以同一段结尾时不再追加，调度和分类各拼一次也不会重复。</p>
+     *
+     * @param text        正文；可空
+     * @param attachments 消息上的附件；可空
+     * @return 拼接后的文本
+     */
+    public static String joinUserInput(@Nullable String text, @Nullable List<Attachment> attachments) {
+        // 原文缺省按空串，避免调用方再判空
+        String base = Objects.toString(text, "");
+        if (Collections.isEmpty(attachments)) {
+            return base;
+        }
+        List<String> lines = new ArrayList<>();
+        for (Attachment attachment : attachments) {
+            // 只拼图片和视频；表格、报告不进这段
+            if (attachment.type() != AttachmentType.IMAGE && attachment.type() != AttachmentType.VIDEO) {
+                continue;
+            }
+            String title = Objects.toString(attachment.title(), "");
+            // 有画面描述：优先拼描述（用户上传）
+            if (Strings.isNotBlank(attachment.content())) {
+                lines.add(ATTACHMENT_DESC_LINE.formatted(title, attachment.content().trim()));
+                continue;
+            }
+            AttachmentStatus status = attachment.status();
+            // 生成中、失败：写状态，模型知道还不能转存
+            if (status == AttachmentStatus.GENERATING || status == AttachmentStatus.FAILED) {
+                lines.add(ATTACHMENT_DESC_LINE.formatted(title, status.name()));
+                continue;
+            }
+            // 已完成或同步生成的图：写文件 ID，下一轮可转存
+            if (Objects.nonNull(attachment.fileId())) {
+                lines.add(ATTACHMENT_FILE_ID_LINE.formatted(title, attachment.fileId()));
+            }
+        }
+        if (lines.isEmpty()) {
+            return base;
+        }
+        String block = String.join(USER_WITH_ATTACHMENT_SEP, lines);
+        // 原文为空时附件块本身就是整段
+        if (Strings.isBlank(base)) {
+            return block;
+        }
+        String suffix = USER_WITH_ATTACHMENT_SEP + block;
+        // 已经拼过同一段：原样返回
+        if (base.equals(block) || base.endsWith(suffix)) {
+            return base;
+        }
+        return base + suffix;
+    }
 
     /**
      * ReAct 执行器使用的 system 提示词。占位符依次为回复语言 BCP-47 标签（如 ja、en-US）、当前日期与时区。

@@ -2,6 +2,9 @@ package com.g2rain.agent.runtime.engine.flow.react;
 
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
+import com.g2rain.agent.runtime.domain.state.TurnScope;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
@@ -15,10 +18,10 @@ import com.g2rain.common.utils.Strings;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.schema.ChatTool;
+import com.g2rain.model.nexus.schema.ContentPart;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
 import com.g2rain.model.nexus.support.ChatMessages;
 import com.g2rain.model.nexus.support.ChatTools;
-import com.g2rain.model.nexus.vo.ModelCapabilityVo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -91,6 +94,11 @@ public class DefaultPromptAssembler implements PromptAssembler {
     private final TokenMeter tokenMeter;
 
     /**
+     * 形态 A 时给投影用户消息带上本轮媒体。
+     */
+    private final TurnMediaSupport turnMedia;
+
+    /**
      * 投影与计预算一次，本轮 budget / exhausted / assemble 共用结果。
      *
      * @param request 组装入参
@@ -157,7 +165,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
         List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
         List<ChatTool> tools = toChatTools(request.toolCallbacks());
         int fixed = fixedTokens(system, blocks, tools);
-        RuntimeProperties.Capacity capacity = resolveCapacity(runtimeProperties.getCapacity(), request.capability());
+        RuntimeProperties.Capacity capacity = resolveCapacity(runtimeProperties.getCapacity(), request.capacity());
         RuntimeProperties.BudgetRatio ratio = runtimeProperties.getReact().getBudgetRatio();
         PromptBudget budget = PromptBudget.of(fixed, capacity, ratio);
         int rest = PromptBudget.rest(fixed, capacity, ratio);
@@ -165,22 +173,22 @@ public class DefaultPromptAssembler implements PromptAssembler {
     }
 
     /**
-     * 按本轮模型容量合并窗口与预留输出；容量为空或字段为空时回落配置缺省值。
+     * 按本次所用模型的容量合并窗口与预留输出；容量为空或字段为空时回落配置缺省值。
      *
-     * @param fallback   配置缺省容量
-     * @param capability 本轮模型容量；可空
+     * @param fallback 配置缺省容量
+     * @param capacity 会话内该模型的容量；可空
      * @return 本次预算使用的容量
      */
     static RuntimeProperties.Capacity resolveCapacity(RuntimeProperties.Capacity fallback,
-                                                      @Nullable ModelCapabilityVo capability) {
-        if (Objects.isNull(capability)) {
+                                                      @Nullable ModelCapacity capacity) {
+        if (Objects.isNull(capacity)) {
             return fallback;
         }
 
         RuntimeProperties.Capacity resolved = new RuntimeProperties.Capacity();
-        Integer window = capability.getContextWindow();
+        Integer window = capacity.contextWindow();
         resolved.setContextWindowTokens(Objects.nonNull(window) ? window : fallback.getContextWindowTokens());
-        Integer maxTokens = capability.getMaxTokens();
+        Integer maxTokens = capacity.maxTokens();
         int reserved = fallback.getReservedOutputTokens();
         if (Objects.nonNull(maxTokens)) {
             reserved = Math.min(maxTokens, reserved);
@@ -222,6 +230,14 @@ public class DefaultPromptAssembler implements PromptAssembler {
         messages.add(ChatMessages.system(prepared.system()));
         String user = projectUser(prepared.blocks(), dataBudget);
         messages.add(ChatMessages.user(user));
+        TurnScope scope = request.node().turn();
+        // 形态 A：描述之外再带原图/原视频；形态 B 或没有媒体则保持纯文本
+        if (turnMedia.preferFormA(scope, request.model())) {
+            List<ContentPart> parts = turnMedia.mediaParts(scope);
+            if (Collections.isNotEmpty(parts)) {
+                messages.getLast().setParts(parts);
+            }
+        }
 
         if (Collections.isNotEmpty(request.historyMessages())) {
             messages.addAll(request.historyMessages());

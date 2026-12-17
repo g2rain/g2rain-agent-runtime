@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueSummary;
@@ -21,6 +22,7 @@ import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.engine.TurnRequest;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
 import com.g2rain.agent.runtime.engine.state.repo.GraphRepository;
@@ -102,6 +104,11 @@ public class TurnSessionHydrate {
     private final RuntimeProperties properties;
 
     /**
+     * 媒体支持：每轮开始按 generationId 回填本轮对话附件的状态与文件 ID。
+     */
+    private final TurnMediaSupport mediaSupport;
+
+    /**
      * @param store         热态 Redis
      * @param conversations 会话仓储
      * @param tasks         任务仓储
@@ -110,10 +117,11 @@ public class TurnSessionHydrate {
      * @param spaces        节点空间编解码
      * @param groupTtl      任务组 TTL
      * @param properties    TTL 与窗口配置
+     * @param mediaSupport  媒体支持
      */
     public TurnSessionHydrate(StateStore store, ConversationRepository conversations, TaskRepository tasks,
                               GraphRepository graphs, CallRepository calls, SpaceCodec spaces, GroupTtl groupTtl,
-                              RuntimeProperties properties) {
+                              RuntimeProperties properties, TurnMediaSupport mediaSupport) {
         this.store = store;
         this.conversations = conversations;
         this.tasks = tasks;
@@ -122,6 +130,7 @@ public class TurnSessionHydrate {
         this.spaces = spaces;
         this.groupTtl = groupTtl;
         this.properties = properties;
+        this.mediaSupport = mediaSupport;
     }
 
     /**
@@ -149,6 +158,9 @@ public class TurnSessionHydrate {
             ? conversations.create(conversationId, user, titleHint)
             : null;
         DialogueLoad dialogueLoad = loadDialogue(keys, conversationId, fenceLoad.row());
+        // 热态 / 冷态都只在本轮开始回填一次，后续意图、规划、ReAct、目标证据与看图提问共用
+        mediaSupport.hydrateGenerationFields(dialogueLoad.dialogue(), DialogueMessage::getAttachments,
+            DialogueMessage::setAttachments);
         TaskGroupLoad groupLoad = loadTaskGroup(keys, fenceLoad.fence(), conversationId);
         ConversationFence fence = groupLoad.fence();
         DefaultTurnScope turn = new DefaultTurnScope(organ, user, traceId, fence, dialogueLoad.dialogue(),
@@ -156,9 +168,11 @@ public class TurnSessionHydrate {
             groupLoad.checkpoint(), groupLoad.shared(), groupLoad.prior(), dialogueLoad.sessionShared(),
             properties.getState().getDialogueMax(), properties.getAttachment().getMaxPerTurn(),
             properties.getAttachment().getMaxChars());
+        turn.restoreModelCapacities(dialogueLoad.modelCapacities(), dialogueLoad.defaultSelectedModel());
         turn.rememberSummary(summaryOf(fenceLoad.hash(), fenceLoad.row()));
         turn.markCreated(createdTitle);
-        seedSession(turn, keys, dialogueLoad.entitiesHash(), dialogueLoad.sessionSharedHash());
+        seedSession(turn, keys, dialogueLoad.entitiesHash(), dialogueLoad.sessionSharedHash(),
+            dialogueLoad.modelCapacitiesHash());
         attachTaskGroup(turn, keys, groupLoad);
         return renewTurn(turn, keys, fence, groupLoad.cold());
     }
@@ -232,7 +246,15 @@ public class TurnSessionHydrate {
             // 复用 loadFence 已查到的会话行，不再 find
             sessionShared = new LinkedHashMap<>(conversations.loadSessionShared(row));
         }
-        return new DialogueLoad(dialogue, records, entities, sessionShared, entitiesHash, sessionSharedHash);
+        Map<String, String> modelCapacitiesHash = store.hGetAll(keys.modelCapacities());
+        Map<String, ModelCapacity> modelCapacities = StateCodec.modelCapacities(modelCapacitiesHash);
+        String defaultSelectedModel = StateCodec.defaultSelectedModel(modelCapacitiesHash);
+        if (Collections.isEmpty(modelCapacities) && Objects.isNull(defaultSelectedModel)) {
+            modelCapacities = new LinkedHashMap<>(conversations.loadModelCapacities(row));
+            defaultSelectedModel = conversations.loadDefaultSelectedModel(row);
+        }
+        return new DialogueLoad(dialogue, records, entities, sessionShared, modelCapacities, defaultSelectedModel,
+            entitiesHash, sessionSharedHash, modelCapacitiesHash);
     }
 
     /**
@@ -322,7 +344,8 @@ public class TurnSessionHydrate {
      */
     private DefaultTurnScope renewTurn(DefaultTurnScope turn, SessionKeys keys, ConversationFence fence, boolean cold) {
         String traceId = turn.traceId();
-        List<KeyTtl> extra = groupTtl.renewals(keys, turn, groupTtl.of(turn.task().orElse(null)));
+        List<KeyTtl> extra = new ArrayList<>(groupTtl.renewals(keys, turn, groupTtl.of(turn.task().orElse(null))));
+        extra.add(new KeyTtl(keys.modelCapacities(), properties.getState().getConversationTtl().toMillis()));
         RenewResult renewed;
         try {
             renewed = store.renew(keys.state(), traceId, properties.getState().getConversationTtl(), keys.sessionShared(),
@@ -512,17 +535,19 @@ public class TurnSessionHydrate {
     }
 
     /**
-     * 登记会话级已确认内容：实体与会话共享；栅栏不登记（每次 flush 全量写）。
+     * 登记会话级已确认内容：实体、会话共享与模型容量；栅栏不登记（每次 flush 全量写）。
      *
-     * @param turn              本轮
-     * @param keys              key
-     * @param entitiesHash      读到的实体 Hash
-     * @param sessionSharedHash 读到的会话共享 Hash
+     * @param turn                 本轮
+     * @param keys                 key
+     * @param entitiesHash         读到的实体 Hash
+     * @param sessionSharedHash    读到的会话共享 Hash
+     * @param modelCapacitiesHash  读到的模型容量 Hash
      */
     private static void seedSession(DefaultTurnScope turn, SessionKeys keys, Map<String, String> entitiesHash,
-                                    Map<String, String> sessionSharedHash) {
+                                    Map<String, String> sessionSharedHash, Map<String, String> modelCapacitiesHash) {
         turn.ledger().seedHash(keys.entities(), entitiesHash);
         turn.ledger().seedHash(keys.sessionShared(), sessionSharedHash);
+        turn.ledger().seedHash(keys.modelCapacities(), modelCapacitiesHash);
     }
 
     /**
@@ -577,18 +602,23 @@ public class TurnSessionHydrate {
     /**
      * 对话与会话级 Hash 装载结果。
      *
-     * @param dialogue          交互历史
-     * @param records           任务记录
-     * @param entities          实体索引
-     * @param sessionShared     会话共享
-     * @param entitiesHash      实体 Hash 原文
-     * @param sessionSharedHash 会话共享 Hash 原文
+     * @param dialogue              交互历史
+     * @param records               任务记录
+     * @param entities              实体索引
+     * @param sessionShared         会话共享
+     * @param modelCapacities       模型容量
+     * @param defaultSelectedModel  缺省选中模型；可空
+     * @param entitiesHash          实体 Hash 原文
+     * @param sessionSharedHash     会话共享 Hash 原文
+     * @param modelCapacitiesHash   模型容量 Hash 原文
      * @author alpha
      * @since 2026/12/10
      */
     private record DialogueLoad(List<DialogueMessage> dialogue, List<TaskRecord> records,
                                 Map<String, EntityEntry> entities, Map<String, Sourced<?>> sessionShared,
-                                Map<String, String> entitiesHash, Map<String, String> sessionSharedHash) {
+                                Map<String, ModelCapacity> modelCapacities, @Nullable String defaultSelectedModel,
+                                Map<String, String> entitiesHash, Map<String, String> sessionSharedHash,
+                                Map<String, String> modelCapacitiesHash) {
     }
 
     /**

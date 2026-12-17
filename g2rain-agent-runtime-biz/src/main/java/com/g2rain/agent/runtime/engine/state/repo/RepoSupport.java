@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.engine.state.repo;
 
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.common.exception.BusinessException;
@@ -28,6 +29,13 @@ final class RepoSupport {
      * 共享值 Map。
      */
     static final TypeReference<Map<String, Sourced<?>>> SHARED_MAP = new TypeReference<>() {
+
+    };
+
+    /**
+     * 模型容量 Map。
+     */
+    static final TypeReference<Map<String, ModelCapacity>> MODEL_CAPACITY_MAP = new TypeReference<>() {
 
     };
 

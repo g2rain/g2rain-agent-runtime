@@ -4,6 +4,7 @@ import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.dto.ChatConversationSelectDto;
 import com.g2rain.agent.runtime.engine.TurnPipeline;
 import com.g2rain.agent.runtime.engine.TurnRequest;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.event.EventPublisher;
 import com.g2rain.agent.runtime.event.StepEvents;
@@ -11,6 +12,8 @@ import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.service.ChatConversationService;
 import com.g2rain.agent.runtime.service.ChatMessageService;
 import com.g2rain.agent.runtime.service.ChatProgressService;
+import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.spi.AttachmentType;
 import com.g2rain.agent.runtime.vo.ChatConversationVo;
 import com.g2rain.agent.runtime.vo.ChatMessageVo;
 import com.g2rain.agent.runtime.vo.ChatProgressVo;
@@ -50,6 +53,7 @@ class ConversationServiceImplChatTest {
     private ChatProgressService chatProgressService;
     private DistributedLock distributedLock;
     private RuntimeStateFacade runtimeStateFacade;
+    private TurnMediaSupport mediaSupport;
 
     @BeforeEach
     void setUp() {
@@ -58,9 +62,11 @@ class ConversationServiceImplChatTest {
         chatProgressService = mock(ChatProgressService.class);
         distributedLock = mock(DistributedLock.class);
         runtimeStateFacade = mock(RuntimeStateFacade.class);
+        mediaSupport = mock(TurnMediaSupport.class);
         service = new ConversationServiceImpl(distributedLock, runtimeStateFacade,
             mock(TurnPipeline.class), mock(EventPublisher.class), mock(StepEvents.class),
-            chatConversationService, chatMessageService, chatProgressService, new RuntimeProperties());
+            chatConversationService, chatMessageService, chatProgressService, new RuntimeProperties(),
+            mediaSupport);
     }
 
     @Test
@@ -193,6 +199,38 @@ class ConversationServiceImplChatTest {
         assertNull(step.getExtra());
         assertNull(user.getProgress());
         assertNull(inner.getProgress());
+    }
+
+    @Test
+    void listAttachments_ofOthersConversation_shouldBeForbidden() {
+        ChatMessageVo message = message("AGENT", "AGENT_REPLY", null, "t-1");
+        message.setMessageId("m-1");
+        message.setConversationId("c-other");
+        when(chatMessageService.selectList(any())).thenReturn(List.of(message));
+        when(chatConversationService.selectSummaryList(any())).thenReturn(List.of());
+
+        runAs(77L, () -> {
+            BusinessException ex = assertThrows(BusinessException.class, () -> service.listAttachments("m-1"));
+            assertEquals(RuntimeErrorCode.CONVERSATION_FORBIDDEN.code(), ex.getErrorCode());
+        });
+        verify(mediaSupport, never()).hydrateGenerationFields(any(), any(), any());
+    }
+
+    @Test
+    void listAttachments_ofOwn_shouldHydrateAndReturn() {
+        ChatMessageVo message = message("AGENT", "AGENT_REPLY", null, "t-1");
+        message.setMessageId("m-1");
+        message.setConversationId("c-own");
+        message.setAttachments(List.of(new Attachment(AttachmentType.VIDEO, "", "", null, 55L, null)));
+        when(chatMessageService.selectList(any())).thenReturn(List.of(message));
+        when(chatConversationService.selectSummaryList(any())).thenReturn(List.of(new ChatConversationVo()));
+
+        AtomicReference<List<Attachment>> held = new AtomicReference<>();
+        runAs(77L, () -> held.set(service.listAttachments("m-1")));
+
+        verify(mediaSupport).hydrateGenerationFields(any(), any(), any());
+        assertEquals(1, held.get().size());
+        assertEquals(55L, held.get().getFirst().generationId());
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.engine.flow.decision.TurnDispatcher;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.flow.entry.TurnEntryGuard;
 import com.g2rain.agent.runtime.engine.flow.execute.TaskGraphExecutor;
 import com.g2rain.agent.runtime.engine.flow.finalize.Finalizer;
@@ -89,6 +90,11 @@ public class DefaultTurnPipeline implements TurnPipeline {
     private final StepEvents stepEvents;
 
     /**
+     * 意图判断前为本轮新附件生成描述。
+     */
+    private final TurnMediaSupport turnMedia;
+
+    /**
      * 执行本轮，并输出收口轨迹。
      *
      * @param ctx 已 begin 的本轮上下文
@@ -160,6 +166,8 @@ public class DefaultTurnPipeline implements TurnPipeline {
      */
     private void doRun(TurnContext ctx, EntryResult entry, @Nullable String routeStep) {
         try {
+            // 意图判断前生成本轮附件描述；无看图模型时由下方 catch 按分类收口
+            turnMedia.describeNewAttachments(ctx);
             TurnDecision decision = turnDispatcher.decide(ctx, entry);
             ctx.setDecision(decision);
             // 决策失败：不建任务、不构图，交给收口

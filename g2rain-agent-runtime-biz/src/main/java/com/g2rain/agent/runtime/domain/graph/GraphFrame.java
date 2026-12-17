@@ -9,7 +9,6 @@ import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.model.nexus.vo.ModelCapabilityVo;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -30,11 +29,6 @@ public final class GraphFrame {
      * 本轮选用的模型名；为空时由模型服务按默认路由。
      */
     private final @Nullable String model;
-
-    /**
-     * 本轮模型容量（能力接口一次查询结果）；为空时预算回落配置缺省值。
-     */
-    private final @Nullable ModelCapabilityVo capability;
 
     /**
      * 本轮可读写的任务视图；图、会话和对话数据均从该视图访问。
@@ -77,7 +71,7 @@ public final class GraphFrame {
     private boolean wakeDone;
 
     /**
-     * 根据本轮状态、技能、入口结论与模型容量组装图调度上下文。
+     * 根据本轮状态、技能与入口结论组装图调度上下文。
      *
      * <p>入口结果中的焦点和恢复动作优先于请求默认值；入口没有覆盖焦点时，才从任务元数据
      * 读取当前节点。技能列表按不可变副本保存。</p>
@@ -89,12 +83,10 @@ public final class GraphFrame {
      * @param entry         入口结论；可空
      * @param selection     Agent 人选；可空
      * @param model         本轮选用的模型名；可空
-     * @param capability    本轮模型容量；可空
      */
     public GraphFrame(TurnScope turn, @Nullable List<Skill> skills, @Nullable String userInput,
                       @Nullable ResumeAction requestAction, @Nullable EntryResult entry,
-                      @Nullable AgentSelection selection, @Nullable String model,
-                      @Nullable ModelCapabilityVo capability) {
+                      @Nullable AgentSelection selection, @Nullable String model) {
         // 入口结论上的恢复动作优先于请求默认值
         ResumeAction action = Objects.nonNull(entry) ? entry.effectiveAction() : requestAction;
         String currentNodeId = turn.task().map(TaskMetadata::getCurrentNodeId).orElse(null);
@@ -110,7 +102,6 @@ public final class GraphFrame {
         this.action = action;
         this.profileText = Objects.nonNull(selection) ? selection.getProfileText() : null;
         this.model = model;
-        this.capability = capability;
     }
 
     /**
@@ -174,6 +165,16 @@ public final class GraphFrame {
     }
 
     /**
+     * 用户原文拼上本轮已有的附件描述。
+     *
+     * @return 拼接后的文本；没有描述时为原文或空串
+     */
+    public String userInputWithAttachments() {
+        // 视图未给出拼接结果时退回原文，避免空引用
+        return turn.userInputWithAttachments(userInput);
+    }
+
+    /**
      * @return 焦点节点
      */
     public @Nullable String currentNodeId() {
@@ -199,13 +200,6 @@ public final class GraphFrame {
      */
     public @Nullable String model() {
         return model;
-    }
-
-    /**
-     * @return 本轮模型容量；未取到为空
-     */
-    public @Nullable ModelCapabilityVo capability() {
-        return capability;
     }
 
     /**

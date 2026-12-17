@@ -18,6 +18,7 @@ import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.event.StepEvents;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.GoalGatePrompt;
+import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
@@ -316,8 +317,10 @@ public final class DefaultGoalGate implements GoalGate {
     private record DialogueView(@Nullable String role, @Nullable String text) {
 
         static DialogueView from(DialogueMessage turn, int maxChars) {
+            // 答复上的生成附件也要带上文件 ID 或状态
+            String text = ReactPrompt.joinUserInput(turn.getText(), turn.getAttachments());
             return new DialogueView(Objects.isNull(turn.getRole()) ? null : turn.getRole().name(),
-                clip(turn.getText(), maxChars));
+                clip(text, maxChars));
         }
     }
 

@@ -32,7 +32,8 @@ class DefaultIntentClassifierTest {
     @BeforeEach
     void setUp() {
         modelGateway = mock(ModelGateway.class);
-        classifier = new DefaultIntentClassifier(modelGateway, new PromptClock());
+        classifier = new DefaultIntentClassifier(modelGateway, new PromptClock(),
+            mock(com.g2rain.agent.runtime.engine.media.TurnMediaSupport.class));
     }
 
     /**
@@ -88,6 +89,6 @@ class DefaultIntentClassifierTest {
     private static IntentRequest request() {
         AgentSelection candidate = AgentSelection.of(7L, "助手", "简介");
         return new IntentRequest(TurnScene.FRESH, false, "帮我查一下", null, null,
-            List.of(candidate), null, List.of(), null, "demo-model", ZoneId.systemDefault());
+            List.of(candidate), null, List.of(), null, "demo-model", ZoneId.systemDefault(), null);
     }
 }

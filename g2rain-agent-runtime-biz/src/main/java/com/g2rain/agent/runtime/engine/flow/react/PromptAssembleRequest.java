@@ -2,10 +2,10 @@ package com.g2rain.agent.runtime.engine.flow.react;
 
 
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.model.nexus.schema.ChatMessage;
-import com.g2rain.model.nexus.vo.ModelCapabilityVo;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
 import tools.jackson.databind.JsonNode;
@@ -33,7 +33,8 @@ import java.util.List;
  * @param target          节点完成目标（写工具注册名）；可空
  * @param targetClaimed   完成目标由首次写调用认领
  * @param upstream        上游节点的查询结果原文
- * @param capability      本轮模型容量；可空，为空时预算回落配置
+ * @param capacity        本次所用模型的容量；可空，为空时预算回落配置
+ * @param model           本轮对话模型；可空，供形态 A 查容量
  * @author alpha
  * @since 2026/8/21
  */
@@ -45,5 +46,5 @@ public record PromptAssembleRequest(List<ChatMessage> historyMessages, List<Tool
                                     @Nullable JsonNode ambient, @Nullable SkillContract contract,
                                     @Nullable String target, boolean targetClaimed,
                                     List<EvidenceReader.EvidenceExtract> upstream,
-                                    @Nullable ModelCapabilityVo capability) {
+                                    @Nullable ModelCapacity capacity, @Nullable String model) {
 }

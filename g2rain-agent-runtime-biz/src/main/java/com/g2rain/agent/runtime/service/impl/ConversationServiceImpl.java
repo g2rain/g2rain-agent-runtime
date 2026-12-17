@@ -8,10 +8,12 @@ import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.dto.ChatConversationSelectDto;
 import com.g2rain.agent.runtime.dto.ChatProgressSelectDto;
+import com.g2rain.agent.runtime.dto.ChatMessageSelectDto;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnPipeline;
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.TurnResult;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.event.EventPublisher;
@@ -22,6 +24,7 @@ import com.g2rain.agent.runtime.service.ChatConversationService;
 import com.g2rain.agent.runtime.service.ChatMessageService;
 import com.g2rain.agent.runtime.service.ChatProgressService;
 import com.g2rain.agent.runtime.service.ConversationService;
+import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.support.ConversationOwner;
 import com.g2rain.agent.runtime.support.FailureCategory;
 import com.g2rain.agent.runtime.support.RedisKeys;
@@ -107,6 +110,11 @@ public class ConversationServiceImpl implements ConversationService {
      * 运行时配置：用户输入长度上限。
      */
     private final RuntimeProperties runtimeProperties;
+
+    /**
+     * 媒体支持：按 generationId 回填附件状态与文件 ID。
+     */
+    private final TurnMediaSupport mediaSupport;
 
     /**
      * 持会话锁跑一整轮：空会话标识先生成，再加锁、回灌状态并进入流水线。
@@ -227,9 +235,27 @@ public class ConversationServiceImpl implements ConversationService {
         int pageSize = resolvePageSize(size, runtimeProperties.getChat().getMessagePageSize());
         List<ChatMessageVo> messages = chatMessageService.selectByCursor(
             PrincipalContextHolder.getOrganId(), conversationId, beforeMs, beforeId, pageSize);
+        // 异步生成状态以 media_generation 为准，本批一次回填
+        mediaSupport.hydrateGenerationFields(messages, ChatMessageVo::getAttachments, ChatMessageVo::setAttachments);
         // 只给本批消息挂执行步骤
         attachProgress(conversationId, messages);
         return messages;
+    }
+
+    @Override
+    public List<Attachment> listAttachments(String messageId) {
+        Asserts.isTrue(Strings.isNotBlank(messageId), SystemErrorCode.PARAM_REQUIRED, "messageId");
+        ChatMessageSelectDto select = new ChatMessageSelectDto();
+        select.setOrganId(PrincipalContextHolder.getOrganId());
+        select.setMessageId(messageId.trim());
+        List<ChatMessageVo> found = chatMessageService.selectList(select);
+        // 消息不存在或不属于当前主体：与 listMessages 一样不区分，统一无权
+        Asserts.isTrue(Collections.isNotEmpty(found), RuntimeErrorCode.CONVERSATION_FORBIDDEN);
+        ChatMessageVo message = found.getFirst();
+        ensureConversationOwned(message.getConversationId());
+        mediaSupport.hydrateGenerationFields(List.of(message), ChatMessageVo::getAttachments, ChatMessageVo::setAttachments);
+        List<Attachment> attachments = message.getAttachments();
+        return Objects.isNull(attachments) ? List.of() : attachments;
     }
 
     @Override

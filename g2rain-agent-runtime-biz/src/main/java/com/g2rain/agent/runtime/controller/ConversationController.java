@@ -4,6 +4,7 @@ package com.g2rain.agent.runtime.controller;
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.service.ConversationService;
 import com.g2rain.agent.runtime.service.impl.SseEventSink;
+import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.vo.ChatConversationVo;
 import com.g2rain.agent.runtime.vo.ChatMessageVo;
 import com.g2rain.common.model.Result;
@@ -106,6 +107,13 @@ public class ConversationController {
         @Parameter(description = "游标：本批最早一条之前的行主键") @RequestParam(required = false) Long beforeId,
         @Parameter(description = "每批条数；缺省与上限见配置") @RequestParam(required = false) Integer size) {
         return Result.success(conversationService.listMessages(conversationId, beforeMs, beforeId, size));
+    }
+
+    @GetMapping("/chat/message/attachments")
+    @Operation(summary = "消息附件", description = "会话须属于当前主体；生成中附件的 status/fileId 按 media_generation 回填")
+    public Result<List<Attachment>> listAttachments(
+        @Parameter(description = "消息业务标识") @RequestParam String messageId) {
+        return Result.success(conversationService.listAttachments(messageId));
     }
 
     @DeleteMapping("/chat/conversation/{conversationId}")

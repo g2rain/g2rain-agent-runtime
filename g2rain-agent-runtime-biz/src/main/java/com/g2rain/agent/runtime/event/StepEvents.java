@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.event;
 
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.progress.ProgressStep;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
@@ -166,6 +167,29 @@ public class StepEvents {
     public void recordModel(@Nullable String model) {
         if (TURN.isBound()) {
             TURN.get().recordModel(model);
+        }
+    }
+
+    /**
+     * 按模型名写入容量；未绑定本轮时跳过。
+     *
+     * @param modelName 模型名
+     * @param capacity  容量
+     */
+    public void putModelCapacity(String modelName, ModelCapacity capacity) {
+        if (TURN.isBound()) {
+            TURN.get().putModelCapacity(modelName, capacity);
+        }
+    }
+
+    /**
+     * 记下未指定模型时 nexus 实际选中的模型名；未绑定本轮时跳过。
+     *
+     * @param modelName 模型名
+     */
+    public void recordDefaultSelectedModel(String modelName) {
+        if (TURN.isBound()) {
+            TURN.get().recordDefaultSelectedModel(modelName);
         }
     }
 

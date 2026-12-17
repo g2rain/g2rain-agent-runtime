@@ -71,7 +71,7 @@ class DefaultEffectHandlerTest {
         TurnScope turn = mockTurn(graph, "n1");
         when(turn.entities()).thenReturn(new HashMap<>());
         when(stateFacade.evidenceOf(turn, "n1")).thenReturn(List.of());
-        GraphFrame frame = new GraphFrame(turn, List.of(skill), null, null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(skill), null, null, null, null, null);
 
         handler.apply(frame, List.of(save));
 
@@ -93,7 +93,7 @@ class DefaultEffectHandlerTest {
         TaskNode node = node("n1", NodeStatus.READY);
         TurnScope turn = mockTurn(graph(node), "n1");
         when(turn.userMessageId()).thenReturn("msg-1");
-        GraphFrame frame = new GraphFrame(turn, List.of(), null, ResumeAction.CONFIRM, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(), null, ResumeAction.CONFIRM, null, null, null);
 
         handler.apply(frame, List.of(new GraphEffect.ClearSuspend("n1")));
 
@@ -106,7 +106,7 @@ class DefaultEffectHandlerTest {
     @Test
     void halt_setsFrameResult() {
         TurnScope turn = mockTurn(graph(), null);
-        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null);
         ExecutorResult result = new ExecutorResult(TaskStatus.SUCCEEDED, "n1");
 
         handler.apply(frame, List.of(new GraphEffect.Halt(result)));
@@ -123,7 +123,7 @@ class DefaultEffectHandlerTest {
     @Test
     void markNode_delegatesToTurn() {
         TurnScope turn = mockTurn(graph(node("n1", NodeStatus.PENDING)), null);
-        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null);
 
         handler.apply(frame, List.of(new GraphEffect.MarkNode("n1", NodeStatus.READY, "E", "失败")));
 
@@ -136,7 +136,7 @@ class DefaultEffectHandlerTest {
     @Test
     void recordRejection_delegatesToTurn() {
         TurnScope turn = mockTurn(graph(), null);
-        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(), null, null, null, null, null);
         RejectedAction rejection = new RejectedAction("publish", JsonNodeFactory.instance.objectNode());
 
         handler.apply(frame, List.of(new GraphEffect.RecordRejection(rejection)));

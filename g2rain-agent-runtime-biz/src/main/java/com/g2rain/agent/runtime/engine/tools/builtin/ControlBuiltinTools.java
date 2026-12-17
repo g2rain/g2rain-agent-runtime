@@ -346,7 +346,7 @@ public class ControlBuiltinTools implements BuiltinTools {
             .isPresent();
         if (repeated) {
             throw new ToolRejectedException(RuntimeErrorCode.FOLLOW_UP_ANSWERED, ModelHint.NEXT_USE_ANSWER.text(),
-                Strings.defaultIfBlank(ctx.getFrame().userInput(), ""));
+                Strings.defaultIfBlank(ctx.getFrame().userInputWithAttachments(), ""));
         }
     }
 

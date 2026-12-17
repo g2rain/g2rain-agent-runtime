@@ -71,8 +71,10 @@ public class SkillSelector {
 
         try {
             RuntimeProperties.Plan cfg = runtimeProperties.getPlan();
+            String rawInput = ctx.getRequest().getUserInput();
+            String combined = ctx.getTurn().userInputWithAttachments(rawInput);
             String userPrompt = JSON.obj2str(new SkillCandidateView(
-                ctx.getRequest().getUserInput(), goal, whitelist
+                combined, goal, whitelist
             ));
 
             CandidateSkillsAnswer answer = modelGateway.chatObject(

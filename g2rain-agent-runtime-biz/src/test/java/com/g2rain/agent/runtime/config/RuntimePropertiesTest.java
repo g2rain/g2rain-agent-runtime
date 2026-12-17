@@ -16,10 +16,11 @@ class RuntimePropertiesTest {
     void capacityDefaults() {
         RuntimeProperties.Capacity capacity = new RuntimeProperties().getCapacity();
 
-        assertThat(capacity.getContextWindowTokens()).isEqualTo(32000);
+        assertThat(capacity.getContextWindowTokens()).isEqualTo(64000);
         assertThat(capacity.getReservedOutputTokens()).isEqualTo(4000);
         assertThat(capacity.getEstimateMargin()).isEqualTo(0.1d);
         assertThat(new RuntimeProperties().getModel().getTemperature()).isEqualTo(0d);
+        assertThat(new RuntimeProperties().getModel().getOverflowRetries()).isEqualTo(1);
     }
 
     @Test

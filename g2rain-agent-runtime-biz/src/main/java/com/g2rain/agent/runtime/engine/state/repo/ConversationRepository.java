@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.state.repo;
 
 import com.g2rain.agent.runtime.dao.po.ChatConversationPo;
 import com.g2rain.agent.runtime.converter.ChatMessageConverter;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
@@ -22,7 +23,9 @@ import com.g2rain.common.web.PrincipalContextHolder;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -103,13 +106,52 @@ public class ConversationRepository {
      * @return 会话记忆（已确认、可跨任务继承的字段）；没有为不可变空 Map
      */
     public Map<String, Sourced<?>> loadSessionShared(@Nullable ChatConversationVo row) {
-        if (Objects.isNull(row) || Strings.isBlank(row.getSessionShared())) {
+        JsonNode blob = sessionBlob(row);
+        if (Objects.isNull(blob)) {
             return Map.of();
         }
-
-        var shared = RepoSupport.JSON.str2obj(row.getSessionShared(), RepoSupport.SHARED_MAP);
-        // str2obj 按可空接；空则给不可变空 Map
+        var shared = RepoSupport.JSON.convert(blob.get(StateCodec.SESSION_BLOB_SHARED), RepoSupport.SHARED_MAP);
         return Objects.isNull(shared) ? Map.of() : shared;
+    }
+
+    /**
+     * 从已查到的会话行回灌模型容量。
+     *
+     * @param row 会话行；可空
+     * @return 模型名 → 容量；没有为不可变空 Map
+     */
+    public Map<String, ModelCapacity> loadModelCapacities(@Nullable ChatConversationVo row) {
+        JsonNode blob = sessionBlob(row);
+        if (Objects.isNull(blob)) {
+            return Map.of();
+        }
+        var capacities = RepoSupport.JSON.convert(blob.get(StateCodec.SESSION_BLOB_CAPACITIES),
+            RepoSupport.MODEL_CAPACITY_MAP);
+        return Objects.isNull(capacities) ? Map.of() : capacities;
+    }
+
+    /**
+     * 从已查到的会话行回灌缺省选中模型名。
+     *
+     * @param row 会话行；可空
+     * @return 缺省选中模型名；没有为 {@code null}
+     */
+    public @Nullable String loadDefaultSelectedModel(@Nullable ChatConversationVo row) {
+        JsonNode blob = sessionBlob(row);
+        if (Objects.isNull(blob)) {
+            return null;
+        }
+        return Strings.blankToNull(RepoSupport.JSON.asString(blob.get(StateCodec.SESSION_BLOB_DEFAULT_MODEL)));
+    }
+
+    /**
+     * 解析会话冷态 JSON 信封。
+     */
+    private static @Nullable JsonNode sessionBlob(@Nullable ChatConversationVo row) {
+        if (Objects.isNull(row) || Strings.isBlank(row.getSessionShared())) {
+            return null;
+        }
+        return RepoSupport.JSON.str2node(row.getSessionShared());
     }
 
     /**
@@ -120,11 +162,12 @@ public class ConversationRepository {
      * @return 消息
      */
     public List<DialogueMessage> loadDialogue(String conversationId, int limit) {
-        return chatMessageService.selectLatest(conversationId, limit)
-            .reversed()
-            .stream()
-            .map(this::toDialogue)
-            .toList();
+        List<ChatMessageVo> rows = new ArrayList<>(chatMessageService.selectLatest(conversationId, limit).reversed());
+        List<DialogueMessage> messages = new ArrayList<>(rows.size());
+        for (ChatMessageVo row : rows) {
+            messages.add(toDialogue(row));
+        }
+        return List.copyOf(messages);
     }
 
     /**

@@ -11,6 +11,16 @@ import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 public enum ModelUse {
 
     /**
+     * 为本轮附件生成画面描述。
+     */
+    MEDIA_DESCRIBE(RuntimeMessage.MODEL_MEDIA_DESCRIBE),
+
+    /**
+     * 看图提问内置工具。
+     */
+    MEDIA_ASK(RuntimeMessage.MODEL_MEDIA_ASK),
+
+    /**
      * 意图分类。
      */
     INTENT(RuntimeMessage.MODEL_INTENT),

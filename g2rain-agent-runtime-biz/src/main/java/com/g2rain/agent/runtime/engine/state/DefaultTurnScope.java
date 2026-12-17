@@ -5,6 +5,7 @@ import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.Platform;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
@@ -26,6 +27,8 @@ import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.spi.AttachmentType;
+import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
@@ -137,6 +140,16 @@ public final class DefaultTurnScope implements TurnScope {
     private final Map<String, Sourced<?>> sessionShared;
 
     /**
+     * 会话内按模型名缓存的容量（来自 nexus 响应头）。
+     */
+    private final Map<String, ModelCapacity> modelCapacities = new LinkedHashMap<>();
+
+    /**
+     * 未指定模型时 nexus 实际选中的模型名。
+     */
+    private @Nullable String defaultSelectedModel;
+
+    /**
      * 本轮恢复审计（persist 时按所属任务写入 resume 表）；换任务时不清除。
      */
     private @Nullable ResumeMark resumeMark;
@@ -225,6 +238,16 @@ public final class DefaultTurnScope implements TurnScope {
      * 本轮新建会话时的标题；会话已存在为空。
      */
     private @Nullable String createdTitle;
+
+    /**
+     * 本轮已降为形态 B：意图与 ReAct 不再带图片/视频内容块。
+     */
+    private boolean mediaFormB;
+
+    /**
+     * 本轮图片 data URL，按文件 ID 复用，避免重复拉取内容。
+     */
+    private final Map<Long, String> imageDataUrlCache = new LinkedHashMap<>();
 
     /**
      * @param organId              机构 id
@@ -562,6 +585,61 @@ public final class DefaultTurnScope implements TurnScope {
     }
 
     @Override
+    public void putModelCapacity(String modelName, ModelCapacity capacity) {
+        modelCapacities.put(modelName, capacity);
+    }
+
+    @Override
+    public @Nullable ModelCapacity modelCapacity(String modelName) {
+        return modelCapacities.get(modelName);
+    }
+
+    @Override
+    public Map<String, ModelCapacity> modelCapacities() {
+        return Collections.orderedCopy(modelCapacities);
+    }
+
+    @Override
+    public void recordDefaultSelectedModel(String modelName) {
+        if (Strings.isNotBlank(modelName)) {
+            this.defaultSelectedModel = modelName.trim();
+        }
+    }
+
+    @Override
+    public @Nullable String defaultSelectedModel() {
+        return defaultSelectedModel;
+    }
+
+    @Override
+    public @Nullable ModelCapacity capacityFor(@Nullable String model) {
+        // 指定了模型名：按该名从会话容量缓存取
+        if (Strings.isNotBlank(model)) {
+            return modelCapacity(model.trim());
+        }
+        // 未指定：回落到缺省选中模型再查
+        String defaultModel = defaultSelectedModel();
+        if (Strings.isNotBlank(defaultModel)) {
+            return modelCapacity(defaultModel);
+        }
+        // 两边都没有可查的模型名
+        return null;
+    }
+
+    /**
+     * 回灌会话内模型容量与缺省选中模型。
+     *
+     * @param capacities           模型名 → 容量
+     * @param defaultSelectedModel 缺省选中模型名；可空
+     */
+    public void restoreModelCapacities(Map<String, ModelCapacity> capacities,
+                                       @Nullable String defaultSelectedModel) {
+        this.modelCapacities.clear();
+        this.modelCapacities.putAll(capacities);
+        this.defaultSelectedModel = Strings.blankToNull(defaultSelectedModel);
+    }
+
+    @Override
     public TurnProgress progress() {
         return progress;
     }
@@ -582,6 +660,139 @@ public final class DefaultTurnScope implements TurnScope {
     @Override
     public List<Attachment> attachments() {
         return List.copyOf(attachments);
+    }
+
+    /**
+     * 用户原文拼上本轮用户消息里已有描述的图片/视频。
+     *
+     * @param userInput 用户原文；可空
+     * @return 拼接后的文本
+     */
+    @Override
+    public String userInputWithAttachments(@Nullable String userInput) {
+        DialogueMessage message = currentUserMessage();
+        // 还没有本轮用户消息时只返回原文
+        List<Attachment> media = Objects.isNull(message) ? List.of() : message.getAttachments();
+        return ReactPrompt.joinUserInput(userInput, media);
+    }
+
+    /**
+     * @return 已降为形态 B 时为 {@code true}
+     */
+    @Override
+    public boolean mediaFormB() {
+        return mediaFormB;
+    }
+
+    /**
+     * 本轮之后的模型请求去掉内容块。
+     */
+    @Override
+    public void markMediaFormB() {
+        this.mediaFormB = true;
+    }
+
+    /**
+     * @param fileId 文件库 ID
+     * @return 已缓存的 data URL；没有为 {@code null}
+     */
+    @Override
+    public @Nullable String cachedImageDataUrl(Long fileId) {
+        // 描述与形态 A 可能并发读缓存
+        synchronized (imageDataUrlCache) {
+            return imageDataUrlCache.get(fileId);
+        }
+    }
+
+    /**
+     * @param fileId  文件库 ID
+     * @param dataUrl data URL
+     */
+    @Override
+    public void cacheImageDataUrl(Long fileId, String dataUrl) {
+        if (Strings.isBlank(dataUrl)) {
+            return;
+        }
+        synchronized (imageDataUrlCache) {
+            imageDataUrlCache.put(fileId, dataUrl);
+        }
+    }
+
+    /**
+     * 替换本轮用户消息里匹配文件的描述，并让下一次 flush 重写对话列表。
+     *
+     * @param fileId      文件库 ID
+     * @param description 画面描述
+     */
+    @Override
+    public void updateUserAttachmentContent(Long fileId, String description) {
+        DialogueMessage message = currentUserMessage();
+        if (Objects.isNull(message) || Collections.isEmpty(message.getAttachments())) {
+            return;
+        }
+        String nextContent = Objects.toString(description, "");
+        List<Attachment> next = new ArrayList<>(message.getAttachments().size());
+        boolean changed = false;
+        for (Attachment attachment : message.getAttachments()) {
+            // 同一文件的描述换成新文本，其余原样留下，顺序不变
+            if (Objects.equals(attachment.fileId(), fileId)) {
+                next.add(new Attachment(attachment.type(), attachment.title(), nextContent, attachment.fileId(),
+                    attachment.generationId(), attachment.status()));
+                changed = true;
+            } else {
+                next.add(attachment);
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        message.setAttachments(List.copyOf(next));
+        // 用户消息在 begin 时已经刷过，描述写回后要整段重刷
+        dialogue.markRewritten();
+    }
+
+    /**
+     * @return 本轮用户消息上的图片/视频
+     */
+    @Override
+    public List<Attachment> turnUserMediaAttachments() {
+        DialogueMessage message = currentUserMessage();
+        if (Objects.isNull(message) || Collections.isEmpty(message.getAttachments())) {
+            return List.of();
+        }
+        List<Attachment> media = new ArrayList<>();
+        for (Attachment attachment : message.getAttachments()) {
+            if (attachment.type() == AttachmentType.IMAGE || attachment.type() == AttachmentType.VIDEO) {
+                media.add(attachment);
+            }
+        }
+        return List.copyOf(media);
+    }
+
+    /**
+     * 本轮用户原文那条消息。
+     *
+     * @return 用户消息；还没登记为 {@code null}
+     */
+    private @Nullable DialogueMessage currentUserMessage() {
+        if (Strings.isBlank(userMessageId)) {
+            return null;
+        }
+        for (DialogueMessage message : dialogue.all()) {
+            if (Objects.equals(message.getMessageId(), userMessageId)) {
+                return message;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 对话列表是否要整段重写（附件描述写回已刷过的消息）。
+     *
+     * @return 需要先删再推入时为 {@code true}
+     */
+    boolean dialogueRewrite() {
+        return dialogue.rewrite();
     }
 
     @Override

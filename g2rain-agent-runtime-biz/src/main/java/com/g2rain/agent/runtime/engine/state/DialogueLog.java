@@ -40,6 +40,11 @@ final class DialogueLog {
     private int persisted;
 
     /**
+     * 已刷过的消息被改过（附件描述写回）：下次 flush 先删列表再整段推入。
+     */
+    private boolean rewrite;
+
+    /**
      * 滚动摘要。窗口只返回边界之后的消息。
      */
     private @Nullable DialogueSummary summary;
@@ -116,10 +121,26 @@ final class DialogueLog {
     }
 
     /**
-     * @return 尚未写入 Redis 的消息
+     * 已刷过的消息内容变了，下次 flush 重写整段对话列表。
+     */
+    void markRewritten() {
+        this.rewrite = true;
+    }
+
+    /**
+     * @return 需要整段重写对话列表时为 {@code true}
+     */
+    boolean rewrite() {
+        return rewrite;
+    }
+
+    /**
+     * @return 尚未写入 Redis 的消息；整段重写时返回全部
      */
     List<DialogueMessage> pendingFlush() {
-        return List.copyOf(messages.subList(flushed, messages.size()));
+        // 描述写回后游标已走过这条消息，要从头重推
+        int from = rewrite ? 0 : flushed;
+        return List.copyOf(messages.subList(from, messages.size()));
     }
 
     /**
@@ -134,6 +155,7 @@ final class DialogueLog {
      */
     void markFlushed() {
         this.flushed = messages.size();
+        this.rewrite = false;
     }
 
     /**

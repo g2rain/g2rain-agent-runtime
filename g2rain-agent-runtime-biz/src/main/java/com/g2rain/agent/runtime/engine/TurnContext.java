@@ -9,7 +9,6 @@ import com.g2rain.agent.runtime.domain.execute.ExecutorResult;
 import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
-import com.g2rain.model.nexus.vo.ModelCapabilityVo;
 import lombok.Getter;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
@@ -96,22 +95,12 @@ public final class TurnContext {
     }
 
     /**
-     * 用当前请求、技能与入口结论组装图调度帧（无模型容量）。
+     * 用当前请求、技能与入口结论组装图调度帧。
      *
      * @return 图执行器使用的调度帧
      */
     public GraphFrame graphFrame() {
-        return graphFrame(null);
-    }
-
-    /**
-     * 用当前请求、技能、入口结论与本轮模型容量组装图调度帧。
-     *
-     * @param capability 本轮模型容量；可空
-     * @return 图执行器使用的调度帧
-     */
-    public GraphFrame graphFrame(@Nullable ModelCapabilityVo capability) {
         return new GraphFrame(turn, skills, request.getUserInput(), request.getAction(), entryResult, agentSelection,
-            request.getModel(), capability);
+            request.getModel());
     }
 }

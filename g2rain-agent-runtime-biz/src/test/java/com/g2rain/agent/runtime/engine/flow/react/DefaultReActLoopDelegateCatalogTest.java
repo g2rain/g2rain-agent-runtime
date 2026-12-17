@@ -9,6 +9,7 @@ import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.domain.react.ReActLoopContext;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.state.DefaultNodeScope;
@@ -40,7 +41,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -64,7 +67,9 @@ class DefaultReActLoopDelegateCatalogTest {
 
         PromptAssembler.Round round = mock(PromptAssembler.Round.class);
         when(round.budget()).thenReturn(new PromptBudget(1, Integer.MAX_VALUE, 1));
+        when(round.exhausted()).thenReturn(false);
         when(round.assemble()).thenReturn(mock(com.g2rain.model.nexus.dto.ChatCompletionRequest.class));
+        when(round.assemble(anyInt())).thenReturn(mock(com.g2rain.model.nexus.dto.ChatCompletionRequest.class));
         PromptAssembler promptAssembler = mock(PromptAssembler.class);
         when(promptAssembler.prepare(any())).thenReturn(round);
 
@@ -73,9 +78,13 @@ class DefaultReActLoopDelegateCatalogTest {
         StepEvents stepEvents = mock(StepEvents.class);
         when(stepEvents.start(any(), any(), any(), any())).thenReturn("step");
 
+        HistoryCompactor historyCompactor = mock(HistoryCompactor.class);
+        when(historyCompactor.compact(any(), anyInt(), anyInt(), any(), any()))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
         DefaultReActLoop loop = new DefaultReActLoop(properties, modelGateway, mock(ToolInvoker.class),
             mock(RuntimeStateFacade.class), promptAssembler, evidenceReader, stepEvents, mock(NodeFinisher.class),
-            mock(HistoryCompactor.class), mock(com.g2rain.agent.runtime.support.token.TokenMeter.class));
+            historyCompactor, mock(com.g2rain.agent.runtime.support.token.TokenMeter.class));
 
         SkillContract delegatable = new SkillContract();
         delegatable.setDelegatable(true);
@@ -95,6 +104,8 @@ class DefaultReActLoopDelegateCatalogTest {
         ConversationFence fence = new ConversationFence("c1", "u1", "t1", 1L, "trace", 1L);
         DefaultTurnScope turn = TurnScopes.create(1L, 1L, "trace", fence, List.of(), List.of(), new HashMap<>(),
             meta, graph, null, new HashMap<>(), null, new HashMap<>(), 60);
+        // F6-4：预算按会话内模型容量取值
+        turn.restoreModelCapacities(Map.of("m1", new ModelCapacity(32000, 4000, null, null)), "m1");
         DefaultNodeScope scope = new DefaultNodeScope(turn, "n1", Map.of(), Map.of(), Map.of(), new ArrayList<>(),
             new ArrayList<>(), 0, 0L);
 
@@ -106,11 +117,12 @@ class DefaultReActLoopDelegateCatalogTest {
         BuiltinToolCallback delegate = new BuiltinToolCallback(raw, BuiltinToolCategory.CONTROL,
             BuiltinToolAction.DELEGATE, RuntimeMessage.STEP_DELEGATE);
 
-        GraphFrame frame = new GraphFrame(turn, List.of(current, withDesc, nameOnly), null, null, null, null, null, null);
+        GraphFrame frame = new GraphFrame(turn, List.of(current, withDesc, nameOnly), null, null, null, null, null);
         loop.run(new ReActLoopContext(frame, node, scope, new ArrayList<>(), List.of(delegate)));
 
         ArgumentCaptor<PromptAssembleRequest> request = ArgumentCaptor.forClass(PromptAssembleRequest.class);
-        verify(promptAssembler).prepare(request.capture());
+        // oneRound 量一次 + callModel 再 prepare 一次
+        verify(promptAssembler, atLeastOnce()).prepare(request.capture());
         String catalog = request.getValue().delegateCatalog();
         assertThat(catalog).isEqualTo(ModelHint.DELEGATE_CATALOG.text("skills", String.join("\n",
             ModelHint.DELEGATE_SKILL.text("key", "lookup.address", "desc", "按收货人查地址"),

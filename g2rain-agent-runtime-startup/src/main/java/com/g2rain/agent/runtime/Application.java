@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime;
 
 
 import com.g2rain.agent.runtime.client.AgentProfileClient;
+import com.g2rain.agent.runtime.client.FileObjectClient;
 import com.g2rain.agent.runtime.client.RuntimeMessageClient;
 import com.g2rain.agent.runtime.client.UserInternalClient;
 import org.springframework.boot.SpringApplication;
@@ -18,7 +19,7 @@ import org.springframework.web.service.registry.ImportHttpServices;
  * @author alpha
  * @since 2026/8/21
  */
-@ImportHttpServices(group = "g2rain-basis", types = UserInternalClient.class)
+@ImportHttpServices(group = "g2rain-basis", types = {UserInternalClient.class, FileObjectClient.class})
 @ImportHttpServices(group = "g2rain-agent-studio", types = AgentProfileClient.class)
 @ImportHttpServices(group = "g2rain-infra", types = RuntimeMessageClient.class)
 @SpringBootApplication

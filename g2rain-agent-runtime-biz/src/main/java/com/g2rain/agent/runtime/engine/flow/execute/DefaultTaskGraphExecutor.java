@@ -14,10 +14,8 @@ import com.g2rain.agent.runtime.engine.flow.graph.EffectHandler;
 import com.g2rain.agent.runtime.engine.flow.graph.GraphEffect;
 import com.g2rain.agent.runtime.engine.flow.graph.GraphKernel;
 import com.g2rain.agent.runtime.engine.flow.graph.GraphTransitionReducer;
-import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
-import com.g2rain.model.nexus.vo.ModelCapabilityVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -59,11 +57,6 @@ public class DefaultTaskGraphExecutor implements TaskGraphExecutor {
     private final RuntimeProperties runtimeProperties;
 
     /**
-     * 模型网关：本轮开始取一次模型容量。
-     */
-    private final ModelGateway modelGateway;
-
-    /**
      * 执行任务图直至完成、挂起或失败，并把 {@link ExecutorResult} 写入上下文。
      *
      * @param context 本轮上下文（须已有会话与 Task）
@@ -77,9 +70,7 @@ public class DefaultTaskGraphExecutor implements TaskGraphExecutor {
             return;
         }
 
-        // 每轮一次：与本轮 model 同放进 GraphFrame，各节点共用
-        ModelCapabilityVo capability = modelGateway.capability(context.getRequest().getModel());
-        GraphFrame frame = context.graphFrame(capability);
+        GraphFrame frame = context.graphFrame();
         int maxSteps = runtimeProperties.getPlan().getMaxGraphSteps();
         int steps = 0;
         while (!frame.terminal() && steps++ < maxSteps) {

@@ -97,7 +97,14 @@ public class RuntimeStatePersistence {
         String conversationId = scope.conversation().conversationId();
         boolean terminal = scope.task().map(task -> TaskStatus.isTerminal(task.getStatus())).orElse(false);
         String activeTaskId = terminal ? null : scope.task().map(TaskMetadata::getTaskId).orElse(scope.conversation().activeTaskId());
-        String sessionShared = JSON.obj2str(scope.sessionShared());
+        Map<String, Object> sessionBlob = new LinkedHashMap<>();
+        sessionBlob.put(StateCodec.SESSION_BLOB_SHARED, scope.sessionShared());
+        sessionBlob.put(StateCodec.SESSION_BLOB_CAPACITIES, scope.modelCapacities());
+        String defaultSelectedModel = scope.defaultSelectedModel();
+        if (Objects.nonNull(defaultSelectedModel)) {
+            sessionBlob.put(StateCodec.SESSION_BLOB_DEFAULT_MODEL, defaultSelectedModel);
+        }
+        String sessionShared = JSON.obj2str(sessionBlob);
         if (conversations.advanceVersion(conversationId, stateVersion, sessionShared, activeTaskId) <= 0) {
             if (Objects.isNull(conversations.find(conversationId))) {
                 throw new BusinessException(RuntimeErrorCode.STATE_WRITE_FAILED);

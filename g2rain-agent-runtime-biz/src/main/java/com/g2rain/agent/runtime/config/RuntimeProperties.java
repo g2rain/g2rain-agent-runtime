@@ -5,6 +5,8 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import org.springframework.util.unit.DataSize;
+
 import java.time.Duration;
 import java.time.ZoneId;
 import java.util.EnumSet;
@@ -84,6 +86,11 @@ public class RuntimeProperties {
     private final AttachmentLimits attachment = new AttachmentLimits();
 
     /**
+     * 用户入站媒体附件：条数与图片大小上限。
+     */
+    private final Media media = new Media();
+
+    /**
      * 定时任务：人数上限、间隔、宽限、扫尾与未读条数。
      */
     private final Schedule schedule = new Schedule();
@@ -130,6 +137,11 @@ public class RuntimeProperties {
          * 采样温度；请求未设置时由网关填入。
          */
         private double temperature = 0;
+
+        /**
+         * 上下文过长时按新窗口重装提示词的重试次数（不含首次）。
+         */
+        private int overflowRetries = 1;
     }
 
     /**
@@ -142,9 +154,9 @@ public class RuntimeProperties {
         /**
          * 上下文窗口的 token 数。
          *
-         * <p>优先用模型能力接口的 {@code contextWindow}；读不到或为空时回落到本项。
+         * <p>优先用会话内该模型响应头写入的容量；读不到或为空时回落到本项。
          */
-        private int contextWindowTokens = 32000;
+        private int contextWindowTokens = 64000;
 
         /**
          * 预留给模型输出的最小 token 数。
@@ -671,6 +683,49 @@ public class RuntimeProperties {
          * 单张表写入附件的最大行数；超出后只保留前若干行，total 仍为真实行数
          */
         private int tableRowsMax = 1000;
+    }
+
+    /**
+     * 用户入站媒体与生成：对话附件上限、每轮生成上限、视频超时与轮询。
+     */
+    @Getter
+    @Setter
+    public static class Media {
+
+        /**
+         * 单轮最多附件数
+         */
+        private int maxAttachmentsPerTurn = 4;
+
+        /**
+         * 单张图片最大字节数；视频不按此项校验
+         */
+        private DataSize maxImageSize = DataSize.ofMegabytes(10);
+
+        /**
+         * 本轮最多生成图片张数
+         */
+        private int imageMaxPerTurn = 4;
+
+        /**
+         * 本轮最多提交视频条数
+         */
+        private int videoMaxPerTurn = 1;
+
+        /**
+         * 视频生成任务超时；超过则标为失败
+         */
+        private Duration videoTimeout = Duration.ofMinutes(30);
+
+        /**
+         * 后台轮询 {@code GENERATING} 记录的间隔
+         */
+        private Duration pollInterval = Duration.ofSeconds(15);
+
+        /**
+         * 每次轮询最多处理的 {@code GENERATING} 条数
+         */
+        private int pollBatchSize = 20;
     }
 
     /**

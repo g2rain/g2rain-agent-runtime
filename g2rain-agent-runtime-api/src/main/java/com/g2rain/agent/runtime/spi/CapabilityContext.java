@@ -84,4 +84,25 @@ public interface CapabilityContext {
      * @param attachment 附件
      */
     void attach(Attachment attachment);
+
+    /**
+     * 本轮已挂到答复上的附件（含本轮生成结果）。
+     *
+     * @return 附件列表；默认空
+     */
+    default List<Attachment> replyAttachments() {
+        return List.of();
+    }
+
+    /**
+     * 文件是否出现在本会话的附件或本轮生成结果中。
+     *
+     * <p>未接入会话的调用现场默认不包含，看图提问会因此拒绝。</p>
+     *
+     * @param fileId 文件库 ID
+     * @return 出现过为 {@code true}
+     */
+    default boolean conversationContainsFile(Long fileId) {
+        return false;
+    }
 }

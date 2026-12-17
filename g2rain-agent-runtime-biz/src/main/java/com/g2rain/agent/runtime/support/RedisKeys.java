@@ -38,6 +38,11 @@ public enum RedisKeys {
     SESSION_SHARED("g2rain:rt:{%s:%s}:shared"),
 
     /**
+     * 会话内模型容量 Hash：模型名 → 容量 JSON；另有缺省选中模型字段。
+     */
+    SESSION_MODEL_CAPACITY("g2rain:rt:{%s:%s}:model-capacity"),
+
+    /**
      * 交互历史 List：USER/AGENT 实际发生过的发言。
      */
     DIALOGUE("g2rain:rt:{%s:%s}:dialogue"),

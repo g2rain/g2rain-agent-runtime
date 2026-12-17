@@ -8,7 +8,6 @@ import com.g2rain.agent.runtime.support.RedisKeys;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * 会话范围的 Redis key 集合。
@@ -47,6 +46,13 @@ public record SessionKeys(String organId, String conversationId) {
      */
     public String sessionShared() {
         return RedisKeys.SESSION_SHARED.format(organId, conversationId);
+    }
+
+    /**
+     * @return 会话内模型容量 Hash
+     */
+    public String modelCapacities() {
+        return RedisKeys.SESSION_MODEL_CAPACITY.format(organId, conversationId);
     }
 
     /**

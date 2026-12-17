@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.model;
 
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.progress.StepStage;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.event.StepEvents;
@@ -16,9 +17,11 @@ import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.common.model.Result;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.dto.EmbeddingsRequest;
+import com.g2rain.model.nexus.dto.ImageGenerationRequest;
+import com.g2rain.model.nexus.dto.VideoGenerationRequest;
+import com.g2rain.model.nexus.enums.ModelCapability;
 import com.g2rain.model.nexus.enums.NexusErrorCode;
 import com.g2rain.model.nexus.schema.ChatCompletionChoice;
 import com.g2rain.model.nexus.schema.ChatCompletionUsage;
@@ -26,14 +29,17 @@ import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.schema.ChatTool;
 import com.g2rain.model.nexus.schema.ChatToolCall;
 import com.g2rain.model.nexus.support.OpenAiChatClientConverter;
+import com.g2rain.model.nexus.support.SupportConstants;
 import com.g2rain.model.nexus.vo.ChatCompletionResponse;
 import com.g2rain.model.nexus.vo.EmbeddingsResponse;
-import com.g2rain.model.nexus.vo.ModelCapabilityVo;
+import com.g2rain.model.nexus.vo.ImageGenerationResponse;
+import com.g2rain.model.nexus.vo.VideoGenerationResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -159,7 +165,7 @@ public class DefaultModelGateway implements ModelGateway {
      */
     @Override
     public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request) {
-        return chat(use, model, request, null);
+        return chat(use, model, request, null, null);
     }
 
     /**
@@ -172,12 +178,30 @@ public class DefaultModelGateway implements ModelGateway {
      * @return 聊天补全响应
      */
     @Override
-    public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request, @Nullable Integer estimatedInputTokens) {
+    public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request,
+                                       @Nullable Integer estimatedInputTokens) {
+        return chat(use, model, request, estimatedInputTokens, null);
+    }
+
+    /**
+     * 发起聊天补全；可带 {@link SupportConstants#HEADER_REQUIRE}。
+     *
+     * @param use                  调用用途
+     * @param model                本轮选用的模型名；可空
+     * @param request              聊天补全请求
+     * @param estimatedInputTokens 已算好的估算输入 token；可空
+     * @param require              所需多模态能力；空则不带该头
+     * @return 聊天补全响应
+     */
+    @Override
+    public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request,
+                                       @Nullable Integer estimatedInputTokens, @Nullable ModelCapability require) {
         long start = System.nanoTime();
         // 模型步骤只显示用途与耗时，不显示模型名与 token 用量
         String stepId = stepEvents.start(StepStage.MODEL, use.message().text());
         // 本轮指定了模型才写入，未指定保持请求原值
-        if (Strings.isNotBlank(model)) {
+        boolean modelSpecified = Strings.isNotBlank(model);
+        if (modelSpecified) {
             request.setModel(model.trim());
         }
         // 请求未带 temperature 时填配置缺省值；不传 max_tokens / 思考参数
@@ -186,14 +210,28 @@ public class DefaultModelGateway implements ModelGateway {
         }
         // 调用方已有估算值则复用，否则发请求前估算整个请求（消息 + 工具定义）
         int estimated = Objects.nonNull(estimatedInputTokens) ? estimatedInputTokens : estimatedInputOf(request);
+        // 带 Require 时不把本次选中模型记为缺省对话模型
+        boolean requireHeader = Objects.nonNull(require);
         try {
             // POST /v1/chat/completions
-            var rsp = exchange("/v1/chat/completions", request, ChatCompletionResponse.class);
+            ResponseEntity<ChatCompletionResponse> entity =
+                exchange("/v1/chat/completions", request, ChatCompletionResponse.class, require);
+            ChatCompletionResponse rsp = entity.getBody();
+            if (Objects.isNull(rsp)) {
+                throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
+            }
+            captureCapacity(modelSpecified, requireHeader, entity.getHeaders());
             traceCall(use, request, rsp, elapsedMs(start), estimated);
             stepEvents.recordModel(rsp.getModel());
             stepEvents.done(stepId, null, usageOf(use, rsp, estimated));
             return rsp;
         } catch (RuntimeException ex) {
+            if (ex instanceof RestClientResponseException responseEx) {
+                captureCapacity(modelSpecified, requireHeader, responseEx.getResponseHeaders());
+            } else if (ex instanceof BusinessException business
+                && business.getCause() instanceof RestClientResponseException responseEx) {
+                captureCapacity(modelSpecified, requireHeader, responseEx.getResponseHeaders());
+            }
             traceFailure(use, request, ex, elapsedMs(start));
             stepEvents.fail(stepId, ex);
             throw ex;
@@ -283,53 +321,154 @@ public class DefaultModelGateway implements ModelGateway {
     @Override
     public EmbeddingsResponse embed(EmbeddingsRequest request) {
         // POST /v1/embeddings
-        return exchange("/v1/embeddings", request, EmbeddingsResponse.class);
+        EmbeddingsResponse body = exchange("/v1/embeddings", request, EmbeddingsResponse.class, null).getBody();
+        if (Objects.isNull(body)) {
+            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
+        }
+        return body;
     }
 
     /**
-     * 查能力列表并匹配本轮模型；失败或无匹配返回 {@code null}，失败记 warn。
+     * 文生图：不指定模型，由 nexus 选缺省 IMAGE。
      *
-     * @param model 本轮模型名；为空取默认
-     * @return 匹配到的能力；否则 {@code null}
+     * @param request 图片生成请求
+     * @return 图片生成响应
      */
     @Override
-    public @Nullable ModelCapabilityVo capability(@Nullable String model) {
-        try {
-            Result<List<ModelCapabilityVo>> result = modelRestClient.get()
-                .uri("/model_service_profile/capabilities")
-                .accept(MediaType.APPLICATION_JSON)
-                .retrieve()
-                .body(new ParameterizedTypeReference<>() {
-                });
-            // 远程失败或空列表：本轮预算回落配置
-            if (Objects.isNull(result) || !result.isSuccess() || Collections.isEmpty(result.getData())) {
-                log.warn("模型能力查询失败或为空 success={}",
-                    Objects.isNull(result) ? null : result.isSuccess());
-                return null;
-            }
+    public ImageGenerationResponse generateImage(ImageGenerationRequest request) {
+        ImageGenerationResponse body =
+            exchange("/v1/images/generations", request, ImageGenerationResponse.class, null).getBody();
+        if (Objects.isNull(body)) {
+            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
+        }
+        return body;
+    }
 
-            List<ModelCapabilityVo> list = result.getData();
-            if (Strings.isNotBlank(model)) {
-                String wanted = model.trim();
-                for (ModelCapabilityVo item : list) {
-                    if (Objects.equals(wanted, item.getModelName())) {
-                        return item;
-                    }
-                }
-                return null;
-            }
+    /**
+     * 提交文生视频：不指定模型，由 nexus 选缺省 VIDEO。
+     *
+     * @param request 视频生成请求
+     * @return 含厂商任务 ID 的响应
+     */
+    @Override
+    public VideoGenerationResponse submitVideo(VideoGenerationRequest request) {
+        VideoGenerationResponse body = exchange("/v1/videos", request, VideoGenerationResponse.class, null).getBody();
+        if (Objects.isNull(body)) {
+            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
+        }
+        return body;
+    }
 
-            for (ModelCapabilityVo item : list) {
-                if (Boolean.TRUE.equals(item.getDefaultFlag())) {
-                    return item;
+    /**
+     * 查询视频生成任务：带重试的 {@code GET /v1/videos/{id}}。
+     *
+     * @param providerTaskId 厂商任务 ID
+     * @return 最新状态
+     */
+    @Override
+    public VideoGenerationResponse queryVideo(String providerTaskId) {
+        RuntimeException lastAccessError = null;
+        RuntimeProperties.Model cfg = runtimeProperties.getModel();
+        for (int i = 0, j = 1 + Math.max(0, cfg.getMaxRetries()); i < j; i++) {
+            try {
+                ResponseEntity<VideoGenerationResponse> entity = modelRestClient.get()
+                    .uri("/v1/videos/{id}", providerTaskId)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .toEntity(VideoGenerationResponse.class);
+                VideoGenerationResponse body = entity.getBody();
+                if (Objects.isNull(body)) {
+                    throw new BusinessException(
+                        RuntimeErrorCode.DEPENDENCY_UNAVAILABLE,
+                        "Model Gateway empty body"
+                    );
                 }
+                return body;
+            } catch (ResourceAccessException ex) {
+                lastAccessError = ex;
+                log.warn(
+                    "Model Nexus GET /v1/videos/{} access failed, will retry ({}/{}): {}",
+                    providerTaskId, i + 1, j - 1, ex.getMessage()
+                );
+                backoff(cfg, i, j);
+            } catch (RestClientResponseException ex) {
+                OpenAiErrorBody.Detail detail = upstreamDetail(ex);
+                String type = Objects.isNull(detail) ? null : detail.type().value();
+                ErrorKind kind = OpenAiErrorBody.kindOf(ex.getStatusCode().value(), type);
+                if (kind.retryable()) {
+                    lastAccessError = ex;
+                    log.warn(
+                        "Model Nexus GET /v1/videos/{} 5xx, will retry ({}/{}): {}",
+                        providerTaskId, i + 1, j - 1, ex.getMessage()
+                    );
+                    backoff(cfg, i, j);
+                    continue;
+                }
+                String code = Objects.isNull(detail) ? null : detail.code();
+                String message = Objects.nonNull(detail) && Strings.isNotBlank(detail.message())
+                    ? detail.message() : ex.getStatusText();
+                throw new BusinessException(modelErrorOf(kind, code), ex, message);
             }
-            return null;
-        } catch (Exception ex) {
-            // 任意出站故障：不拖垮本轮对话，预算回落配置
-            log.warn("模型能力查询失败", ex);
+        }
+        if (Objects.isNull(lastAccessError)) {
+            lastAccessError = new IllegalStateException("retries exhausted");
+        }
+        throw new BusinessException(
+            RuntimeErrorCode.DEPENDENCY_UNAVAILABLE,
+            lastAccessError, "Model Gateway"
+        );
+    }
+
+    /**
+     * 从响应头写入会话内模型容量；没有 {@link SupportConstants#HEADER_MODEL} 或未绑定本轮时不写。
+     *
+     * @param modelSpecified 请求是否指定了模型
+     * @param requireHeader  请求是否带了 {@link SupportConstants#HEADER_REQUIRE}
+     * @param headers        响应头；可空
+     */
+    private void captureCapacity(boolean modelSpecified, boolean requireHeader, @Nullable HttpHeaders headers) {
+        if (Objects.isNull(headers)) {
+            return;
+        }
+        String modelName = headers.getFirst(SupportConstants.HEADER_MODEL);
+        if (Strings.isBlank(modelName)) {
+            return;
+        }
+        String name = modelName.trim();
+        ModelCapacity capacity = new ModelCapacity(
+            parseInteger(headers.getFirst(SupportConstants.HEADER_CONTEXT_WINDOW)),
+            parseInteger(headers.getFirst(SupportConstants.HEADER_MAX_TOKENS)),
+            parseBoolean(headers.getFirst(SupportConstants.HEADER_VISION)),
+            parseBoolean(headers.getFirst(SupportConstants.HEADER_VIDEO))
+        );
+        stepEvents.putModelCapacity(name, capacity);
+        if (!modelSpecified && !requireHeader) {
+            stepEvents.recordDefaultSelectedModel(name);
+        }
+    }
+
+    /**
+     * 解析响应头中的整数；空白或非法为 {@code null}。
+     */
+    private static @Nullable Integer parseInteger(@Nullable String raw) {
+        if (Strings.isBlank(raw)) {
             return null;
         }
+        try {
+            return Integer.valueOf(raw.trim());
+        } catch (NumberFormatException _) {
+            return null;
+        }
+    }
+
+    /**
+     * 解析响应头中的布尔值；空白为 {@code null}。
+     */
+    private static @Nullable Boolean parseBoolean(@Nullable String raw) {
+        if (Strings.isBlank(raw)) {
+            return null;
+        }
+        return Boolean.valueOf(raw.trim());
     }
 
     /**
@@ -344,31 +483,35 @@ public class DefaultModelGateway implements ModelGateway {
      * @param body         请求体
      * @param responseType 响应类型
      * @param <T>          响应类型参数
-     * @return 非空响应体
+     * @return 非空响应体与响应头
      */
-    private <T> T exchange(String path, Object body, Class<T> responseType) {
+    private <T> ResponseEntity<T> exchange(String path, Object body, Class<T> responseType,
+                                           @Nullable ModelCapability require) {
         // 记录最后一次可重试失败，耗尽后作为 cause
         RuntimeException lastAccessError = null;
         RuntimeProperties.Model cfg = runtimeProperties.getModel();
         // 至少试 1 次，再加配置的额外重试次数
         for (int i = 0, j = 1 + Math.max(0, cfg.getMaxRetries()); i < j; i++) {
             try {
-                // 组装 POST + JSON
+                // 组装 POST + JSON；有 Require 时写入能力声明头
                 RestClient.RequestBodySpec spec = modelRestClient.post()
                     .uri(path)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON);
+                if (Objects.nonNull(require)) {
+                    spec = spec.header(SupportConstants.HEADER_REQUIRE, require.code());
+                }
 
-                // 发送并反序列化响应
-                T response = spec.body(body).retrieve().body(responseType);
-                if (Objects.isNull(response)) {
+                // 发送并反序列化响应（保留响应头供容量写入）
+                ResponseEntity<T> entity = spec.body(body).retrieve().toEntity(responseType);
+                if (Objects.isNull(entity.getBody())) {
                     // 200 但 body 空：当依赖失败，避免 Loop 拿到 null 继续编
                     throw new BusinessException(
                         RuntimeErrorCode.DEPENDENCY_UNAVAILABLE,
                         "Model Gateway empty body"
                     );
                 }
-                return response;
+                return entity;
             } catch (ResourceAccessException ex) {
                 // 网络/连接类失败：记下，退避后重试
                 lastAccessError = ex;
@@ -423,7 +566,17 @@ public class DefaultModelGateway implements ModelGateway {
             case UNAUTHENTICATED, PERMISSION_DENIED -> RuntimeErrorCode.MODEL_AUTH;
             case RATE_LIMITED -> RuntimeErrorCode.MODEL_RATE_LIMIT;
             case TIMEOUT -> RuntimeErrorCode.MODEL_TIMEOUT;
-            case NOT_FOUND, FAILED_PRECONDITION, UNIMPLEMENTED -> RuntimeErrorCode.MODEL_CONFIG;
+            case NOT_FOUND, UNIMPLEMENTED -> RuntimeErrorCode.MODEL_CONFIG;
+            case FAILED_PRECONDITION -> {
+                // 无看图/看视频模型、输入不支持：单独映射，其余仍按配置问题
+                if (Objects.equals(code, NexusErrorCode.MODEL_CAPABILITY_MISSING.code())) {
+                    yield RuntimeErrorCode.MEDIA_MODEL_MISSING;
+                }
+                if (Objects.equals(code, NexusErrorCode.MODEL_INPUT_UNSUPPORTED.code())) {
+                    yield RuntimeErrorCode.MODEL_INPUT_UNSUPPORTED;
+                }
+                yield RuntimeErrorCode.MODEL_CONFIG;
+            }
             case INVALID_ARGUMENT -> {
                 // 上下文过长单独映射，其余 4xx 仍是参数问题
                 if (Objects.equals(code, NexusErrorCode.UPSTREAM_CONTEXT_OVERFLOW.code())) {

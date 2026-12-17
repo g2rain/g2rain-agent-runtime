@@ -18,7 +18,7 @@ class PromptBudgetTest {
     /** 窗口 32000、预留 4000、比例 3:5:2、固定部分为 0。 */
     @Test
     void defaults() {
-        PromptBudget budget = budget(new RuntimeProperties(), 0);
+        PromptBudget budget = budget(windowed(new RuntimeProperties()), 0);
 
         assertThat(budget.output()).isEqualTo(6400);
         assertThat(budget.data()).isEqualTo(9600);
@@ -28,7 +28,7 @@ class PromptBudgetTest {
     /** 预留输出大于按比例分到的份额时，以预留为准。 */
     @Test
     void reservedOutput_winsOverShare() {
-        RuntimeProperties properties = new RuntimeProperties();
+        RuntimeProperties properties = windowed(new RuntimeProperties());
         properties.getCapacity().setReservedOutputTokens(10000);
         PromptBudget budget = budget(properties, 0);
 
@@ -40,7 +40,7 @@ class PromptBudgetTest {
     /** 固定部分已经超过窗口：rest ≤ 0，数据块和历史没有可分的份额。 */
     @Test
     void fixedExceedsWindow_restNotPositive() {
-        RuntimeProperties properties = new RuntimeProperties();
+        RuntimeProperties properties = windowed(new RuntimeProperties());
 
         PromptBudget budget = budget(properties, 40000);
 
@@ -57,6 +57,12 @@ class PromptBudgetTest {
         properties.getReact().getBudgetRatio().setData(-1);
 
         assertThatThrownBy(() -> new RuntimeConfig(properties)).isInstanceOf(IllegalStateException.class);
+    }
+
+    private static RuntimeProperties windowed(RuntimeProperties properties) {
+        // 本用例按 32K 窗口写死期望值；缺省容量已改为 64K
+        properties.getCapacity().setContextWindowTokens(32000);
+        return properties;
     }
 
     private static PromptBudget budget(RuntimeProperties properties, int fixedTokens) {

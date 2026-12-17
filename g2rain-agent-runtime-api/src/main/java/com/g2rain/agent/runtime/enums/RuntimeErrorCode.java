@@ -158,6 +158,31 @@ public enum RuntimeErrorCode implements ErrorCode {
     ATTACHMENT_MAX_CHARS("agent_runtime.40039", ErrorKind.INVALID_ARGUMENT, "单个附件内容超过字符上限：{0:limit}"),
 
     /**
+     * 用户附件无效：查不到、类型不符或图片超限。
+     */
+    ATTACHMENT_INVALID("agent_runtime.40041", ErrorKind.INVALID_ARGUMENT, "附件无效"),
+
+    /**
+     * 本机构没有可用的看图或看视频模型。
+     */
+    MEDIA_MODEL_MISSING("agent_runtime.40042", ErrorKind.FAILED_PRECONDITION, "当前没有可用的看图（看视频）模型"),
+
+    /**
+     * 所选对话模型不支持图片或视频输入。
+     */
+    MODEL_INPUT_UNSUPPORTED("agent_runtime.40043", ErrorKind.FAILED_PRECONDITION, "模型不支持该输入：{0:input}"),
+
+    /**
+     * 视频生成超过截止时间。
+     */
+    MEDIA_GENERATION_TIMEOUT("agent_runtime.40045", ErrorKind.TIMEOUT, "视频生成超时"),
+
+    /**
+     * 视频生成上游失败。
+     */
+    MEDIA_GENERATION_FAILED("agent_runtime.40046", ErrorKind.INTERNAL, "视频生成失败"),
+
+    /**
      * 模型限流（上游 429）。
      */
     MODEL_RATE_LIMIT("agent_runtime.42901", ErrorKind.RATE_LIMITED, "{0:message}"),

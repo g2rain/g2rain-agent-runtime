@@ -14,17 +14,22 @@ import com.g2rain.agent.runtime.engine.flow.finalize.Finalizer;
 import com.g2rain.agent.runtime.engine.flow.hydrate.Hydrator;
 import com.g2rain.agent.runtime.engine.flow.lifecycle.TaskLifecycle;
 import com.g2rain.agent.runtime.engine.flow.plan.Planner;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.state.DefaultTurnScope;
 import com.g2rain.agent.runtime.engine.state.TurnScopes;
+import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.event.StepEvents;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.i18n.RuntimeMessageRegistry;
+import com.g2rain.agent.runtime.support.FailureCategory;
+import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.web.PrincipalContext;
 import com.g2rain.common.web.PrincipalContextHolder;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -98,6 +103,38 @@ class DefaultTurnPipelineTest {
         verify(planner, never()).plan(any());
         verify(executor, never()).execute(any());
         verify(finalizer).finalize(ctx);
+    }
+
+    /**
+     * 描述阶段没有看图模型：按分类文案失败，不再进入决策。
+     */
+    @Test
+    void describe_mediaModelMissing_failsWithCategoryText() {
+        TurnEntryGuard entryGuard = mock(TurnEntryGuard.class);
+        when(entryGuard.guard(any())).thenReturn(EntryResult.accept(null));
+        TurnMediaSupport media = mock(TurnMediaSupport.class);
+        doThrow(new BusinessException(RuntimeErrorCode.MEDIA_MODEL_MISSING)).when(media).describeNewAttachments(any());
+        TurnDispatcher dispatcher = mock(TurnDispatcher.class);
+        Finalizer finalizer = mock(Finalizer.class);
+        when(finalizer.finalize(any())).thenAnswer(invocation -> invocation.getArgument(0, TurnContext.class).getResult());
+
+        DefaultTurnPipeline pipeline = new DefaultTurnPipeline(
+            entryGuard, dispatcher, mock(TaskLifecycle.class), mock(Hydrator.class), mock(Planner.class),
+            mock(TaskGraphExecutor.class), finalizer, mock(StepEvents.class), media
+        );
+
+        TurnScope turn = mock(TurnScope.class);
+        when(turn.conversation()).thenReturn(new ConversationFence("c1", "u1", null, 1L, "trace", 0L));
+        when(turn.task()).thenReturn(Optional.empty());
+        TurnRequest request = new TurnRequest();
+        request.setConversationId("c1");
+        TurnContext ctx = new TurnContext(request, turn);
+
+        TurnResult result = pipeline.run(ctx);
+
+        assertThat(ctx.isFailed()).isTrue();
+        assertThat(result.getContent()).isEqualTo(FailureCategory.MEDIA_MODEL_MISSING.text());
+        verify(dispatcher, never()).decide(any(), any());
     }
 
     /**
@@ -216,7 +253,8 @@ class DefaultTurnPipelineTest {
                                                 TaskLifecycle lifecycle, Hydrator hydrator, Planner planner,
                                                 TaskGraphExecutor executor, Finalizer finalizer) {
         return new DefaultTurnPipeline(
-            entryGuard, dispatcher, lifecycle, hydrator, planner, executor, finalizer, mock(StepEvents.class)
+            entryGuard, dispatcher, lifecycle, hydrator, planner, executor, finalizer, mock(StepEvents.class),
+            mock(com.g2rain.agent.runtime.engine.media.TurnMediaSupport.class)
         );
     }
 

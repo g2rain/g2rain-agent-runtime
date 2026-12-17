@@ -262,10 +262,12 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
         List<AgentCatalogItemVo> catalog = candidatesOf(lockedAgentId);
         TaskRecord latest = turn.latestRecord().orElse(null);
 
+        String rawInput = ctx.getRequest().getUserInput();
+        String combined = turn.userInputWithAttachments(rawInput);
         return new IntentRequest(
             scene,
             locked,
-            ctx.getRequest().getUserInput(),
+            combined,
             continuityAgentId(turn),
             IntentRequest.ContinuitySnippet.from(latest),
             AgentSelection.of(catalog),
@@ -274,7 +276,8 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
             resolveSkillCatalog(catalog, locked),
             activeTaskOf(turn, scene == TurnScene.ACTIVE_TASK || scene == TurnScene.WRITE_PENDING, writePending),
             ctx.getRequest().getModel(),
-            turn.zone()
+            turn.zone(),
+            turn
         );
     }
 

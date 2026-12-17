@@ -9,6 +9,7 @@ import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
+import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinArg;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
@@ -75,7 +76,8 @@ final class NodeHistory {
                 return;
             }
 
-            String text = Objects.toString(message.getText(), "");
+            // 拼上图片/视频附件：描述、文件 ID 或生成状态
+            String text = ReactPrompt.joinUserInput(message.getText(), message.getAttachments());
             Integer round = message.getRound();
             if (Objects.isNull(round)) {
                 switch (message.getRole()) {

@@ -235,10 +235,16 @@ public class TurnFlushPlan {
         // 栅栏：renew.lua 也会写 state，不走对比，每次全量 HSET + null 字段 HDEL；摘要随栅栏写入
         writeFence(ops, keys, turn.conversation(), turn.summary().orElse(null));
         long dialogueMax = properties.getState().getDialogueMax();
+        // 附件描述写回已刷过的用户消息：先删列表再整段推入，避免同一条出现两份
+        if (turn.dialogueRewrite()) {
+            ops.add(FlushOp.del(keys.dialogue()));
+        }
         turn.pendingDialogue().forEach(message ->
             ops.add(FlushOp.lpushTrim(keys.dialogue(), StateCodec.message(message), dialogueMax)));
         applyHash(ops, delta, ledger, keys.entities(), StateCodec.entitiesHash(turn.entities()), null);
         applyHash(ops, delta, ledger, keys.sessionShared(), StateCodec.sharedHash(turn.sessionShared(), false), null);
+        applyHash(ops, delta, ledger, keys.modelCapacities(),
+            StateCodec.modelCapacitiesHash(turn.modelCapacities(), turn.defaultSelectedModel()), null);
         turn.task().ifPresent(task -> writeTask(ops, keys, turn, task, delta));
         // 会话级 key 随会话过期；每轮写后设置，只有一轮的会话也不会常驻
         long conversationTtlMs = properties.getState().getConversationTtl().toMillis();
@@ -246,6 +252,7 @@ public class TurnFlushPlan {
         ops.add(FlushOp.expire(keys.records(), conversationTtlMs));
         ops.add(FlushOp.expire(keys.entities(), conversationTtlMs));
         ops.add(FlushOp.expire(keys.sessionShared(), conversationTtlMs));
+        ops.add(FlushOp.expire(keys.modelCapacities(), conversationTtlMs));
         return ops;
     }
 

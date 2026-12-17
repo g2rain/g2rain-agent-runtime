@@ -368,7 +368,9 @@ public class DefaultPlanner implements Planner {
             return task.getGoalSummary().trim();
         }
 
-        return Objects.toString(ctx.getRequest().getUserInput(), "");
+        String raw = ctx.getRequest().getUserInput();
+        String combined = ctx.getTurn().userInputWithAttachments(raw);
+        return Objects.toString(combined, "");
     }
 
     /**

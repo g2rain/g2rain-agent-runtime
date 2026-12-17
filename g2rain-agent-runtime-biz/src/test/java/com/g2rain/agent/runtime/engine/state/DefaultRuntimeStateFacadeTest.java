@@ -52,7 +52,8 @@ class DefaultRuntimeStateFacadeTest {
         facade = new DefaultRuntimeStateFacade(mock(TurnSessionHydrate.class), flushPlan, mock(EvidenceFlow.class),
             mock(StateStore.class), persistence, mock(ConversationRepository.class), mock(CallRepository.class),
             mock(PayloadRepository.class), entityExtractor, mock(PlatformCatalog.class), new RuntimeProperties(),
-            new TokenMeter(new RuntimeProperties()), mock(DialogueSummarizer.class));
+            new TokenMeter(new RuntimeProperties()), mock(DialogueSummarizer.class),
+            mock(com.g2rain.agent.runtime.engine.media.TurnMediaSupport.class));
     }
 
     /** W9：persist 失败直接抛出，不调用 finish。 */

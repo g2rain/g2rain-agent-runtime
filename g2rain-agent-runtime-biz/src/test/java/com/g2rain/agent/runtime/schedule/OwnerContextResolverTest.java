@@ -101,6 +101,17 @@ class OwnerContextResolverTest {
         assertEquals(BasisErrorCode.USER_NOT_EXISTS_ILLEGAL.kind(), ex.getErrorKind());
     }
 
+    @Test
+    void resolveByOrganUser_setsIdentityAndTrace() {
+        PrincipalContext owner = resolver.resolve(ORGAN_ID, USER_ID, TRACE_ID);
+
+        assertEquals(ORGAN_ID, owner.getOrganId());
+        assertEquals(USER_ID, owner.getUserId());
+        assertEquals(TRACE_ID, owner.getTraceId());
+        assertNotNull(owner.getRequestId());
+        assertNotNull(owner.getRequestTime());
+    }
+
     private static UserPrincipalVo principal() {
         UserPrincipalVo vo = new UserPrincipalVo();
         vo.setClientId("client-1");

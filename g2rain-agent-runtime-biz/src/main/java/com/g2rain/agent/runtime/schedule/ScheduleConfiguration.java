@@ -37,6 +37,11 @@ public class ScheduleConfiguration {
     private static final String SWEEP = "g2rain-schedule-sweep";
 
     /**
+     * 媒体生成轮询任务名。集群内同一时刻只有一个节点执行。
+     */
+    private static final String MEDIA_POLL = "g2rain-media-generation-poll";
+
+    /**
      * 到点执行任务。
      * <p>
      * {@code execute} 调 {@link ScheduleRunner#fire} 后把推进交给收口；{@code onFailure} 只兜底推进
@@ -77,6 +82,20 @@ public class ScheduleConfiguration {
         // 间隔在启动时读入；改配置后下次启动生效
         return Tasks.recurring(SWEEP, FixedDelay.of(properties.getSchedule().getSweepInterval()))
             .execute((_, _) -> runner.sweep());
+    }
+
+    /**
+     * 媒体生成轮询：按间隔查询 {@code GENERATING} 记录并更新状态。
+     *
+     * @param runner     轮询执行
+     * @param properties 间隔取 {@code media.poll-interval}
+     * @return 固定延迟的周期任务
+     */
+    @Bean
+    public RecurringTask<Void> mediaGenerationPollTask(MediaGenerationPollRunner runner,
+                                                       RuntimeProperties properties) {
+        return Tasks.recurring(MEDIA_POLL, FixedDelay.of(properties.getMedia().getPollInterval()))
+            .execute((_, _) -> runner.poll());
     }
 
     /**

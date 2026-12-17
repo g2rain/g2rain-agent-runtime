@@ -7,6 +7,7 @@ import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
@@ -23,6 +24,10 @@ import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -43,6 +48,26 @@ import java.util.Set;
  * @since 2026/11/22
  */
 public final class StateCodec {
+
+    /**
+     * 模型容量 Hash 中缺省选中模型名字段。
+     */
+    public static final String DEFAULT_SELECTED_MODEL = "_defaultSelectedModel";
+
+    /**
+     * 会话冷态 JSON 信封：共享值。
+     */
+    public static final String SESSION_BLOB_SHARED = "shared";
+
+    /**
+     * 会话冷态 JSON 信封：模型容量。
+     */
+    public static final String SESSION_BLOB_CAPACITIES = "modelCapacities";
+
+    /**
+     * 会话冷态 JSON 信封：缺省选中模型。
+     */
+    public static final String SESSION_BLOB_DEFAULT_MODEL = "defaultSelectedModel";
 
     /**
      * 任务图边列表在 Hash 中使用的 field 名称。
@@ -161,15 +186,49 @@ public final class StateCodec {
 
     /**
      * 附件列表 → 库列 JSON；空列表返回 {@code null}（不写空数组）。
+     * <p>
+     * 带 {@code generationId} 的附件不写派生字段 {@code status}、{@code fileId}（热态 Redis 与
+     * {@code chat_message} 共用本方法）。
+     * </p>
      *
      * @param attachments 附件；可空
      * @return JSON 文本；无可写内容时为 {@code null}
      */
     public static @Nullable String attachmentsJson(@Nullable List<Attachment> attachments) {
+        ArrayNode array = attachmentsArray(attachments);
+        if (Objects.isNull(array)) {
+            return null;
+        }
+        return JSON.obj2str(array);
+    }
+
+    /**
+     * 附件列表 → JSON 数组；带 {@code generationId} 时省略 {@code status}、{@code fileId}。
+     *
+     * @param attachments 附件；可空或空
+     * @return 数组节点；无可写内容时为 {@code null}
+     */
+    private static @Nullable ArrayNode attachmentsArray(@Nullable List<Attachment> attachments) {
         if (Objects.isNull(attachments) || attachments.isEmpty()) {
             return null;
         }
-        return JSON.obj2str(attachments);
+        ArrayNode array = JsonNodeFactory.instance.arrayNode();
+        for (Attachment attachment : attachments) {
+            ObjectNode node = array.addObject();
+            // 类型必写
+            node.put("type", attachment.type().name());
+            node.put("title", Objects.toString(attachment.title(), ""));
+            node.put("content", Objects.toString(attachment.content(), ""));
+            // 有 generationId：只持久化生成记录指针，status / fileId 读出时再回填
+            if (Objects.nonNull(attachment.generationId())) {
+                node.put("generationId", attachment.generationId());
+                continue;
+            }
+            if (Objects.nonNull(attachment.fileId())) {
+                node.put("fileId", attachment.fileId());
+            }
+        }
+        return array;
     }
 
     /**
@@ -349,6 +408,58 @@ public final class StateCodec {
             hash.put(HashCodec.MARK, "");
         }
         shared.forEach((field, value) -> hash.put(field, JSON.obj2str(value)));
+        return hash;
+    }
+
+    /**
+     * 模型容量 Hash → 映射（跳过缺省选中模型字段）。
+     *
+     * @param hash Redis hGetAll
+     * @return 模型名 → 容量
+     */
+    public static Map<String, ModelCapacity> modelCapacities(Map<String, String> hash) {
+        Map<String, ModelCapacity> capacities = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : hash.entrySet()) {
+            String field = entry.getKey();
+            if (Objects.equals(field, DEFAULT_SELECTED_MODEL)) {
+                continue;
+            }
+            ModelCapacity capacity = JSON.str2obj(entry.getValue(), ModelCapacity.class);
+            if (Objects.nonNull(capacity)) {
+                capacities.put(field, capacity);
+            }
+        }
+        return capacities;
+    }
+
+    /**
+     * 模型容量 Hash → 缺省选中模型名。
+     *
+     * @param hash Redis hGetAll
+     * @return 缺省选中模型名；没有为 {@code null}
+     */
+    public static @Nullable String defaultSelectedModel(Map<String, String> hash) {
+        String raw = hash.get(DEFAULT_SELECTED_MODEL);
+        if (Strings.isBlank(raw)) {
+            return null;
+        }
+        return Strings.blankToNull(JSON.str2obj(raw, String.class));
+    }
+
+    /**
+     * 模型容量与缺省选中模型 → Hash。
+     *
+     * @param capacities           模型名 → 容量
+     * @param defaultSelectedModel 缺省选中模型名；可空
+     * @return field → JSON 文本
+     */
+    public static Map<String, String> modelCapacitiesHash(Map<String, ModelCapacity> capacities,
+                                                          @Nullable String defaultSelectedModel) {
+        Map<String, String> hash = new LinkedHashMap<>();
+        capacities.forEach((model, capacity) -> hash.put(model, JSON.obj2str(capacity)));
+        if (Strings.isNotBlank(defaultSelectedModel)) {
+            hash.put(DEFAULT_SELECTED_MODEL, JSON.obj2str(defaultSelectedModel));
+        }
         return hash;
     }
 
@@ -562,12 +673,25 @@ public final class StateCodec {
 
     /**
      * 对话消息 → Redis 列表元素。
+     * <p>
+     * 附件字段走 {@link #attachmentsArray}，与 {@code chat_message} 同口径。
+     * </p>
      *
      * @param message 消息
      * @return JSON 文本
      */
     public static String message(DialogueMessage message) {
-        return JSON.obj2str(message);
+        JsonNode tree = JSON.obj2node(message);
+        // 有附件时换成持久化口径的数组，去掉 generation 附件上的派生字段
+        if (tree instanceof ObjectNode object) {
+            ArrayNode attachments = attachmentsArray(message.getAttachments());
+            if (Objects.nonNull(attachments)) {
+                object.set("attachments", attachments);
+            } else {
+                object.remove("attachments");
+            }
+        }
+        return JSON.obj2str(tree);
     }
 
     /**

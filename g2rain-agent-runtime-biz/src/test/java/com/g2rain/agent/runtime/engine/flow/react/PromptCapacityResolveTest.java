@@ -1,7 +1,7 @@
 package com.g2rain.agent.runtime.engine.flow.react;
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
-import com.g2rain.model.nexus.vo.ModelCapabilityVo;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -14,11 +14,9 @@ class PromptCapacityResolveTest {
     @DisplayName("取到容量时用模型窗口；预留输出取较小值")
     void usesModelWindowAndMinReserved() {
         RuntimeProperties.Capacity fallback = new RuntimeProperties().getCapacity();
-        ModelCapabilityVo capability = new ModelCapabilityVo();
-        capability.setContextWindow(16000);
-        capability.setMaxTokens(1000);
+        ModelCapacity capacity = new ModelCapacity(16000, 1000, true, false);
 
-        RuntimeProperties.Capacity resolved = DefaultPromptAssembler.resolveCapacity(fallback, capability);
+        RuntimeProperties.Capacity resolved = DefaultPromptAssembler.resolveCapacity(fallback, capacity);
 
         assertThat(resolved.getContextWindowTokens()).isEqualTo(16000);
         assertThat(resolved.getReservedOutputTokens()).isEqualTo(1000);
@@ -32,7 +30,7 @@ class PromptCapacityResolveTest {
         RuntimeProperties.Capacity fallback = new RuntimeProperties().getCapacity();
         assertThat(DefaultPromptAssembler.resolveCapacity(fallback, null)).isSameAs(fallback);
 
-        ModelCapabilityVo empty = new ModelCapabilityVo();
+        ModelCapacity empty = new ModelCapacity(null, null, null, null);
         RuntimeProperties.Capacity resolved = DefaultPromptAssembler.resolveCapacity(fallback, empty);
         assertThat(resolved.getContextWindowTokens()).isEqualTo(fallback.getContextWindowTokens());
         assertThat(resolved.getReservedOutputTokens()).isEqualTo(fallback.getReservedOutputTokens());
@@ -42,10 +40,9 @@ class PromptCapacityResolveTest {
     @DisplayName("模型 maxTokens 大于配置预留时仍用配置预留")
     void reservedUsesConfiguredWhenSmaller() {
         RuntimeProperties.Capacity fallback = new RuntimeProperties().getCapacity();
-        ModelCapabilityVo capability = new ModelCapabilityVo();
-        capability.setMaxTokens(8000);
+        ModelCapacity capacity = new ModelCapacity(null, 8000, null, null);
 
-        RuntimeProperties.Capacity resolved = DefaultPromptAssembler.resolveCapacity(fallback, capability);
+        RuntimeProperties.Capacity resolved = DefaultPromptAssembler.resolveCapacity(fallback, capacity);
         assertThat(resolved.getReservedOutputTokens()).isEqualTo(4000);
     }
 }

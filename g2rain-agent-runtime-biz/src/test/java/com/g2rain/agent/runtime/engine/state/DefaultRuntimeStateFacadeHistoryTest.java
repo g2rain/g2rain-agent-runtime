@@ -67,7 +67,7 @@ class DefaultRuntimeStateFacadeHistoryTest {
             mock(EvidenceFlow.class), mock(StateStore.class), mock(RuntimeStatePersistence.class),
             mock(ConversationRepository.class), calls, mock(PayloadRepository.class), mock(EntityExtractor.class),
             mock(PlatformCatalog.class), new RuntimeProperties(), new TokenMeter(new RuntimeProperties()),
-            mock(DialogueSummarizer.class));
+            mock(DialogueSummarizer.class), mock(com.g2rain.agent.runtime.engine.media.TurnMediaSupport.class));
     }
 
     /** A1：长字段完整，敏感字段为 ***。 */

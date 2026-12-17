@@ -1,5 +1,7 @@
 package com.g2rain.agent.runtime.support.tool;
 
+import com.g2rain.agent.runtime.domain.state.TurnScope;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
@@ -145,5 +147,54 @@ public final class ToolCapabilityContext implements CapabilityContext {
     @Override
     public void attach(Attachment attachment) {
         execution.scope().turn().attach(attachment);
+    }
+
+    @Override
+    public List<Attachment> replyAttachments() {
+        return execution.scope().turn().attachments();
+    }
+
+    /**
+     * 扫描本轮回复附件和交互历史上的 fileId。
+     *
+     * @param fileId 文件库 ID
+     * @return 会话里出现过为 {@code true}
+     */
+    @Override
+    public boolean conversationContainsFile(Long fileId) {
+        TurnScope turn = execution.scope().turn();
+        // 本轮还没落成消息的生成结果也算出现过
+        if (listed(turn.attachments(), fileId)) {
+            return true;
+        }
+        List<DialogueMessage> messages = turn.allDialogue();
+        if (messages.isEmpty()) {
+            return false;
+        }
+        for (DialogueMessage message : messages) {
+            if (listed(message.getAttachments(), fileId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 附件列表里是否有这个文件。
+     *
+     * @param attachments 附件；可空
+     * @param fileId      文件 ID
+     * @return 有为 {@code true}
+     */
+    private static boolean listed(@Nullable List<Attachment> attachments, Long fileId) {
+        if (Objects.isNull(attachments) || attachments.isEmpty()) {
+            return false;
+        }
+        for (Attachment attachment : attachments) {
+            if (Objects.equals(attachment.fileId(), fileId)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

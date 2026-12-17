@@ -15,12 +15,20 @@ import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
+import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.engine.TurnRequest;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
+import com.g2rain.agent.runtime.engine.store.FlushOp;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
 import com.g2rain.agent.runtime.engine.state.repo.GraphRepository;
 import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
 import com.g2rain.agent.runtime.engine.state.repo.TaskRepository;
+import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.spi.AttachmentStatus;
+import com.g2rain.agent.runtime.spi.AttachmentType;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.SourceType;
@@ -43,13 +51,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -98,6 +110,9 @@ class TurnSessionHydrateTest {
     @Mock
     private PayloadRepository payloads;
 
+    @Mock
+    private TurnMediaSupport mediaSupport;
+
     private MemoryStateStore store;
 
     private SessionKeys keys;
@@ -113,7 +128,8 @@ class TurnSessionHydrateTest {
         RuntimeProperties properties = new RuntimeProperties();
         SpaceCodec spaces = new SpaceCodec(payloads, properties);
         GroupTtl groupTtl = new GroupTtl(properties);
-        hydrate = new TurnSessionHydrate(store, conversations, tasks, graphs, calls, spaces, groupTtl, properties);
+        hydrate = new TurnSessionHydrate(store, conversations, tasks, graphs, calls, spaces, groupTtl, properties,
+            mediaSupport);
         flushPlan = new TurnFlushPlan(store, properties, spaces, groupTtl);
         ChatConversationVo row = new ChatConversationVo();
         row.setUserId(USER);
@@ -123,6 +139,54 @@ class TurnSessionHydrateTest {
         lenient().when(conversations.loadDialogue(anyString(), anyInt())).thenReturn(List.of());
         lenient().when(conversations.loadSessionShared(org.mockito.ArgumentMatchers.any())).thenReturn(Map.of());
         lenient().when(tasks.loadRecords(anyString(), anyInt())).thenReturn(List.of());
+    }
+
+    /**
+     * 热态会话：前一轮视频附件本轮开始回填 READY 与 fileId；持久化 JSON 不含派生字段。
+     */
+    @Test
+    void hotDialogue_generationAttachment_hydratedAndPersistOmitsDerived() {
+        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
+        DialogueMessage prior = new DialogueMessage(DialogueRole.AGENT, "已提交");
+        prior.setMessageId("m-video");
+        prior.setType(MessageType.AGENT_REPLY);
+        prior.setAttachments(List.of(new Attachment(AttachmentType.VIDEO, "", "", null, 55L, null)));
+        assertThat(store.flush(keys.state(), 1L, List.of(
+            FlushOp.lpushTrim(keys.dialogue(), StateCodec.message(prior), 60)))).isTrue();
+        doAnswer(invocation -> {
+            List<DialogueMessage> items = invocation.getArgument(0);
+            Function<DialogueMessage, List<Attachment>> getter = invocation.getArgument(1);
+            BiConsumer<DialogueMessage, List<Attachment>> setter = invocation.getArgument(2);
+            for (DialogueMessage item : items) {
+                List<Attachment> attachments = getter.apply(item);
+                if (Objects.isNull(attachments) || attachments.isEmpty()) {
+                    continue;
+                }
+                List<Attachment> next = new ArrayList<>(attachments.size());
+                for (Attachment attachment : attachments) {
+                    if (Objects.equals(attachment.generationId(), 55L)) {
+                        next.add(new Attachment(attachment.type(), attachment.title(), attachment.content(),
+                            900L, 55L, AttachmentStatus.READY));
+                    } else {
+                        next.add(attachment);
+                    }
+                }
+                setter.accept(item, List.copyOf(next));
+            }
+            return null;
+        }).when(mediaSupport).hydrateGenerationFields(any(), any(), any());
+
+        DefaultTurnScope turn = load();
+
+        verify(mediaSupport).hydrateGenerationFields(any(), any(), any());
+        Attachment hydrated = turn.allDialogue().getFirst().getAttachments().getFirst();
+        assertThat(hydrated.status()).isEqualTo(AttachmentStatus.READY);
+        assertThat(hydrated.fileId()).isEqualTo(900L);
+        String persisted = StateCodec.attachmentsJson(List.of(
+            new Attachment(AttachmentType.VIDEO, "", "", 900L, 55L, AttachmentStatus.READY)));
+        assertThat(persisted).contains("\"generationId\":55");
+        assertThat(persisted).doesNotContain("\"status\"");
+        assertThat(persisted).doesNotContain("\"fileId\"");
     }
 
     /** T1：热组断点为 ""，不回落 MySQL。 */

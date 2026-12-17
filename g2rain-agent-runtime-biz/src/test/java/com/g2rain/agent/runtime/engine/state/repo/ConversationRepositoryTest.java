@@ -7,6 +7,7 @@ import com.g2rain.agent.runtime.dto.ChatMessageDto;
 import com.g2rain.agent.runtime.service.ChatConversationService;
 import com.g2rain.agent.runtime.service.ChatMessageService;
 import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.spi.AttachmentStatus;
 import com.g2rain.agent.runtime.spi.AttachmentType;
 import com.g2rain.agent.runtime.vo.ChatMessageVo;
 import org.junit.jupiter.api.Test;
@@ -146,6 +147,29 @@ class ConversationRepositoryTest {
         ArgumentCaptor<ChatMessageDto> messageCaptor = ArgumentCaptor.forClass(ChatMessageDto.class);
         verify(chatMessageService).save(messageCaptor.capture());
         assertNull(messageCaptor.getValue().getAttachments());
+    }
+
+    /** 带 generationId 的附件持久化不含 status、fileId。 */
+    @Test
+    void insertMessage_generationAttachment_omitsDerivedFields() {
+        ChatConversationService conversationService = mock(ChatConversationService.class);
+        ChatMessageService chatMessageService = mock(ChatMessageService.class);
+        ConversationRepository repository = new ConversationRepository(conversationService, chatMessageService);
+        DialogueMessage message = new DialogueMessage(DialogueRole.AGENT, "done");
+        message.setMessageId("m1");
+        message.setType(MessageType.AGENT_REPLY);
+        message.setCreatedAt(1L);
+        message.setAttachments(List.of(new Attachment(AttachmentType.VIDEO, "clip", "", 900L, 55L,
+            AttachmentStatus.READY)));
+
+        repository.insertMessage(CONVERSATION_ID, "t1", message, null);
+
+        ArgumentCaptor<ChatMessageDto> messageCaptor = ArgumentCaptor.forClass(ChatMessageDto.class);
+        verify(chatMessageService).save(messageCaptor.capture());
+        String json = messageCaptor.getValue().getAttachments();
+        assertThat(json).contains("\"generationId\":55");
+        assertThat(json).doesNotContain("\"status\"");
+        assertThat(json).doesNotContain("\"fileId\"");
     }
 
     private static ChatMessageVo message(String messageId, long createdAtMs) {

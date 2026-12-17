@@ -161,7 +161,7 @@ public class DefaultNodeRunner implements NodeRunner {
         String stepId = stepEvents.start(StepStage.NODE, startedCopy, node.getNodeId(), null);
         boolean completed = false;
         try {
-            // proceed 就地写入 effects 并原样返回，收尾直接读同一份列表
+            // proceed 就地写入 effects，收尾直接读同一份列表
             proceed(node, frame, skill, nodeScope, effects);
             completed = true;
             return effects;
@@ -175,17 +175,16 @@ public class DefaultNodeRunner implements NodeRunner {
     /**
      * 节点已开跑：组历史与工具 → 写回查 / 确认续跑 → ReAct 循环 → 按结果产副作用。
      *
-     * <p>RUNNING 已由内核在归约前落地，这里不再做选中迁移。</p>
+     * <p>RUNNING 已由内核在归约前落地，这里不再做选中迁移。副作用写入 {@code effects}。</p>
      *
      * @param node      当前节点
      * @param frame     当前图执行帧
      * @param skill     节点技能；可空
      * @param nodeScope 已打开的节点空间
      * @param effects   本拍副作用列表
-     * @return 本拍副作用列表
      */
-    private List<GraphEffect> proceed(TaskNode node, GraphFrame frame, @Nullable Skill skill, NodeScope nodeScope,
-                                      List<GraphEffect> effects) {
+    private void proceed(TaskNode node, GraphFrame frame, @Nullable Skill skill, NodeScope nodeScope,
+                         List<GraphEffect> effects) {
         // 历史与可见工具表必须在循环外组好，循环内只追加本轮消息
         List<ToolCallback> tools = nodeToolset.of(node, frame);
         List<ChatMessage> history = historyFor(node, frame, nodeScope, tools, skill);
@@ -197,7 +196,7 @@ public class DefaultNodeRunner implements NodeRunner {
 
         applyVerifyResume(nodeScope, actionFor(node, frame), frame, history);
         if (writeVerifier.haltUnknown(node, frame, skill, tools, nodeScope, effects)) {
-            return effects;
+            return;
         }
 
         // 用户确认续跑：先把挂起上的待批写动作真正派发，再进循环
@@ -235,7 +234,6 @@ public class DefaultNodeRunner implements NodeRunner {
 
         // 副作用（清挂起/存检查点/停图）交给图内核统一应用，本方法只产出清单
         effects.addAll(effectsOf(frame.graph(), node, nodeResult, event));
-        return effects;
     }
 
     /**
@@ -389,7 +387,7 @@ public class DefaultNodeRunner implements NodeRunner {
             goal = node.getObjective();
         }
         if (Strings.isBlank(goal)) {
-            goal = frame.userInput();
+            goal = frame.userInputWithAttachments();
         }
 
         if (Strings.isBlank(goal)) {

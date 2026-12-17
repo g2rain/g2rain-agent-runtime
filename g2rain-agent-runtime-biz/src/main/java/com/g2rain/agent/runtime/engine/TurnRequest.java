@@ -10,6 +10,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+
 /**
  * 进入会话编排入口的一次用户请求。
  * <p>
@@ -90,6 +92,13 @@ public final class TurnRequest {
     @Nullable
     @Schema(description = "本轮用户原文；追问回复或新开任务时填写", example = "帮我查一下订单 ORD-10086 的物流")
     private String userInput;
+
+    /**
+     * 本轮用户附件的文件库 ID 列表；图片或视频，先经 basis 上传。
+     */
+    @Nullable
+    @Schema(description = "本轮用户附件文件 ID 列表；图片或视频", example = "[1001, 1002]")
+    private List<Long> fileIds;
 
     /**
      * 新会话的标题；为空取用户输入。
