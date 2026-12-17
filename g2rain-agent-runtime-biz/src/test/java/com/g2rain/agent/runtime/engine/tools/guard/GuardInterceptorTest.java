@@ -1,6 +1,9 @@
 package com.g2rain.agent.runtime.engine.tools.guard;
 
+import com.g2rain.agent.runtime.client.AgentProfileClient;
+import com.g2rain.agent.runtime.client.AgentProfiles;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.NodeScope;
@@ -14,6 +17,7 @@ import com.g2rain.agent.runtime.engine.tools.ToolInterceptor;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.SourceType;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import com.g2rain.agent.runtime.spi.Call;
 import com.g2rain.agent.runtime.spi.CallView;
 import com.g2rain.agent.runtime.spi.Denial;
@@ -26,7 +30,10 @@ import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
+import com.g2rain.agent.studio.vo.AgentCatalogItemVo;
+import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.json.JsonCodecFactory;
+import com.g2rain.common.model.Result;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.tool.ToolCallback;
@@ -43,6 +50,7 @@ import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -51,6 +59,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -204,10 +213,43 @@ class GuardInterceptorTest {
         assertEquals("call-1", view.callId());
         assertEquals(SourceType.EVIDENCE, view.sources().get("id"));
         assertEquals(List.of(local, upstream), view.calls());
+        assertEquals(new AgentOwner("CUSTOM", 9L), view.owner());
 
         assertInstanceOf(ObjectNode.class, view.arguments());
         ((ObjectNode) view.arguments()).put("id", 99);
         assertEquals(1, args.get("id").asInt());
+    }
+
+    @Test
+    void oneTurn_multipleToolCalls_resolveProfileOnce() {
+        AgentProfileClient profileClient = mock(AgentProfileClient.class);
+        AgentCatalogItemVo profile = new AgentCatalogItemVo();
+        profile.setResourceType("CUSTOM");
+        profile.setOrganId(9L);
+        when(profileClient.resolveProfile(1001L)).thenReturn(Result.success(profile));
+        AgentProfiles agentProfiles = new AgentProfiles(profileClient);
+
+        AgentOwner owner = agentProfiles.requireOwner(1001L);
+        ToolGuard guard = mock(ToolGuard.class);
+        when(guard.check(any())).thenReturn(GuardVerdict.allow());
+        GuardInterceptor interceptor = new GuardInterceptor(List.of(guard), emptyEvidence());
+
+        assertTrue(interceptor.before(businessRequest(readyContext(owner))).isEmpty());
+        assertTrue(interceptor.before(businessRequest(readyContext(owner))).isEmpty());
+
+        verify(profileClient, times(1)).resolveProfile(1001L);
+        verify(guard, times(2)).check(any());
+    }
+
+    @Test
+    void missingOwner_shouldThrowDependencyUnavailable() {
+        ToolGuard guard = mock(ToolGuard.class);
+        GuardInterceptor interceptor = new GuardInterceptor(List.of(guard), emptyEvidence());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> interceptor.before(businessRequest(readyContext((AgentOwner) null))));
+        assertEquals(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code(), ex.getErrorCode());
+        verify(guard, never()).check(any());
     }
 
     @Test
@@ -308,10 +350,18 @@ class GuardInterceptorTest {
     }
 
     private static ToolExecutionContext readyContext() {
-        return readyContext(new HashMap<>());
+        return readyContext(new HashMap<>(), new AgentOwner("CUSTOM", 9L));
     }
 
     private static ToolExecutionContext readyContext(Map<String, Object> notes) {
+        return readyContext(notes, new AgentOwner("CUSTOM", 9L));
+    }
+
+    private static ToolExecutionContext readyContext(AgentOwner owner) {
+        return readyContext(new HashMap<>(), owner);
+    }
+
+    private static ToolExecutionContext readyContext(Map<String, Object> notes, AgentOwner owner) {
         NodeScope scope = mock(NodeScope.class);
         doReturn(notes).when(scope).state();
         doAnswer(invocation -> {
@@ -344,6 +394,9 @@ class GuardInterceptorTest {
         when(context.getSkillKey()).thenReturn("cms.article");
         when(context.approvedWrite()).thenReturn(false);
         when(context.getSkill()).thenReturn(new Skill("cms.article"));
+        GraphFrame frame = mock(GraphFrame.class);
+        when(frame.owner()).thenReturn(owner);
+        when(context.getFrame()).thenReturn(frame);
         return context;
     }
 

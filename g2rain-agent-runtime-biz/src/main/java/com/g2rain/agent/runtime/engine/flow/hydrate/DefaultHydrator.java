@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.engine.flow.hydrate;
 
 
+import com.g2rain.agent.runtime.client.AgentProfiles;
 import com.g2rain.agent.runtime.domain.decision.AgentSelection;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
@@ -12,6 +13,7 @@ import com.g2rain.agent.runtime.engine.TurnDecision;
 import com.g2rain.agent.runtime.engine.TurnResult;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceEvent;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
@@ -49,6 +51,11 @@ public class DefaultHydrator implements Hydrator {
     private final BundleLoader bundleLoader;
 
     /**
+     * 画像适配：本轮只解析一次智能体归属。
+     */
+    private final AgentProfiles agentProfiles;
+
+    /**
      * 有 Agent 主键时写入 {@code ctx.skills} 并输出装载轨迹；没有可用技能时以 WARN 输出。否则跳过。
      *
      * <p>装载调用失败（依赖不可用）或续跑图中缺技能时，本轮失败并 return。</p>
@@ -70,9 +77,13 @@ public class DefaultHydrator implements Hydrator {
         TaskMetadata task = context.getTurn().task().orElse(null);
         Map<String, String> pins = pinsOf(task);
         Long skillRevisionId = Objects.isNull(task) ? null : task.getSkillRevisionId();
+        Long agentId = agent.getAgentId();
         List<Skill> skills;
         try {
-            skills = bundleLoader.load(agent.getAgentId(), pins, skillRevisionId);
+            // 本轮只取一次归属，写入上下文后传给装载与后续 Guard
+            AgentOwner owner = agentProfiles.requireOwner(agentId);
+            context.setOwner(owner);
+            skills = bundleLoader.load(agentId, pins, skillRevisionId, owner);
         } catch (BusinessException ex) {
             // 只吞掉技能服务不可用；其它业务异常照常抛出
             if (!Objects.equals(ex.getErrorCode(), RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code())) {

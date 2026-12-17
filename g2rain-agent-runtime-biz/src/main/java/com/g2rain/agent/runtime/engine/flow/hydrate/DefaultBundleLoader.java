@@ -7,6 +7,7 @@ import com.g2rain.agent.runtime.domain.hydrate.ContractVersion;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import com.g2rain.agent.runtime.spi.SpecQuery;
 import com.g2rain.agent.runtime.spi.SpecSet;
 import com.g2rain.agent.runtime.spi.SpecSource;
@@ -76,26 +77,29 @@ public class DefaultBundleLoader implements BundleLoader {
      * @param agentId         Agent 主键
      * @param pins            技能键 → 已锁定的版本标记
      * @param skillRevisionId 开任务时锁定的技能修订；可空
+     * @param owner           本轮智能体归属
      * @return 技能列表；不可用时为 {@code null}
      */
     @Override
-    public @Nullable List<Skill> load(long agentId, Map<String, String> pins, @Nullable Long skillRevisionId) {
+    public @Nullable List<Skill> load(long agentId, Map<String, String> pins, @Nullable Long skillRevisionId,
+                                      AgentOwner owner) {
         AgentBundleVo bundle = agentProfiles.loadCapabilityBundle(agentId, skillRevisionId);
         if (Objects.isNull(bundle)) {
             return null;
         }
 
-        return toSkills(bundle, pins);
+        return toSkills(bundle, pins, owner);
     }
 
     /**
      * Bundle VO → 技能列表。
      *
-     * @param vo   Studio Bundle
-     * @param pins 已锁定版本
+     * @param vo    Studio Bundle
+     * @param pins  已锁定版本
+     * @param owner 本轮智能体归属
      * @return 技能列表；无有效技能时为 {@code null}
      */
-    private @Nullable List<Skill> toSkills(AgentBundleVo vo, Map<String, String> pins) {
+    private @Nullable List<Skill> toSkills(AgentBundleVo vo, Map<String, String> pins, AgentOwner owner) {
         List<Skill> result = new ArrayList<>();
         var skills = vo.getSkills();
         if (Objects.nonNull(skills)) {
@@ -105,7 +109,7 @@ public class DefaultBundleLoader implements BundleLoader {
                     continue;
                 }
 
-                Skill skill = toSkill(brief, pins);
+                Skill skill = toSkill(brief, pins, owner);
                 if (Objects.isNull(skill)) {
                     continue;
                 }
@@ -124,9 +128,10 @@ public class DefaultBundleLoader implements BundleLoader {
      *
      * @param brief Bundle 内技能摘要
      * @param pins  已锁定版本
+     * @param owner 本轮智能体归属
      * @return 技能领域对象；契约不可用时为 {@code null}
      */
-    private @Nullable Skill toSkill(AgentBundleVo.SkillBriefVo brief, Map<String, String> pins) {
+    private @Nullable Skill toSkill(AgentBundleVo.SkillBriefVo brief, Map<String, String> pins, AgentOwner owner) {
         String skillKey = brief.getSkillKey().trim();
         List<String> toolNames = Stream.ofNullable(brief.getTools())
             .flatMap(List::stream)
@@ -134,7 +139,8 @@ public class DefaultBundleLoader implements BundleLoader {
             .map(tool -> tool.getToolName().trim())
             .toList();
 
-        ParsedContract parsed = parseContract(skillKey, brief.getSkillContract(), toolNames, pins.get(skillKey));
+        ParsedContract parsed = parseContract(skillKey, brief.getSkillContract(), toolNames, pins.get(skillKey),
+            owner);
         if (Objects.isNull(parsed)) {
             // fail-closed：契约无效的技能不得进入规划
             return null;
@@ -172,10 +178,12 @@ public class DefaultBundleLoader implements BundleLoader {
      * @param skillContract 契约原文；可空
      * @param toolNames     业务工具名；在 source.load 之前算好
      * @param pin           任务已锁定的版本；可空
+     * @param owner         本轮智能体归属
      * @return 契约与 pin；配置错误时为 {@code null}
      */
     private @Nullable ParsedContract parseContract(String skillKey, @Nullable String skillContract,
-                                                   List<String> toolNames, @Nullable String pin) {
+                                                   List<String> toolNames, @Nullable String pin,
+                                                   AgentOwner owner) {
         if (Strings.isBlank(skillContract)) {
             log.error("[BundleLoader] skill unavailable skillKey={} reason=contract_blank", skillKey);
             return null;
@@ -208,7 +216,7 @@ public class DefaultBundleLoader implements BundleLoader {
 
             String resolvedPin = null;
             if (type != SpecSourceType.CONTRACT) {
-                SpecSet set = loadSpecSet(skillKey, type, Objects.requireNonNull(source), toolNames, pin);
+                SpecSet set = loadSpecSet(skillKey, type, Objects.requireNonNull(source), toolNames, pin, owner);
                 if (Objects.isNull(set)) {
                     return null;
                 }
@@ -283,10 +291,11 @@ public class DefaultBundleLoader implements BundleLoader {
      * @param source    来源声明原文
      * @param toolNames 业务工具名
      * @param pin       已锁定版本；可空
+     * @param owner     本轮智能体归属
      * @return 语义集合；配置错误时为 {@code null}
      */
     private @Nullable SpecSet loadSpecSet(String skillKey, SpecSourceType type, JsonNode source, List<String> toolNames,
-                                          @Nullable String pin) {
+                                          @Nullable String pin, AgentOwner owner) {
         try {
             SpecSource matched = specSources.of(type);
             if (Objects.isNull(matched)) {
@@ -295,7 +304,7 @@ public class DefaultBundleLoader implements BundleLoader {
                 return null;
             }
 
-            return matched.load(new SpecQuery(skillKey, toolNames, source, pin));
+            return matched.load(new SpecQuery(skillKey, toolNames, source, pin, owner));
         } catch (SpecUnavailableException ex) {
             throw ex;
         } catch (RuntimeException ex) {

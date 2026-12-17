@@ -9,6 +9,7 @@ import com.g2rain.agent.runtime.domain.execute.ExecutorResult;
 import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import lombok.Getter;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
@@ -64,6 +65,11 @@ public final class TurnContext {
     private @Nullable List<Skill> skills;
 
     /**
+     * 本轮智能体归属。装载技能包时解析一次后写入；装载前为 {@code null}。
+     */
+    private @Nullable AgentOwner owner;
+
+    /**
      * 图执行结论。执行前为 {@code null}。
      */
     private @Nullable ExecutorResult executorResult;
@@ -101,6 +107,6 @@ public final class TurnContext {
      */
     public GraphFrame graphFrame() {
         return new GraphFrame(turn, skills, request.getUserInput(), request.getAction(), entryResult, agentSelection,
-            request.getModel());
+            request.getModel(), owner);
     }
 }

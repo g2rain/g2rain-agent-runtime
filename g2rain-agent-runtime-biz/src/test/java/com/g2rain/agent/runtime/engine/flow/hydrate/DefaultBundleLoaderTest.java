@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.ArgSpec;
 import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.spec.ValueRef;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import com.g2rain.agent.runtime.spi.SpecQuery;
 import com.g2rain.agent.runtime.spi.SpecSet;
 import com.g2rain.agent.runtime.spi.SpecSource;
@@ -49,6 +50,8 @@ class DefaultBundleLoaderTest {
 
     private static final String TOOL_NAME = "native_get";
 
+    private static final AgentOwner OWNER = new AgentOwner("PLATFORM", 88L);
+
     private AgentProfiles agentProfiles;
 
     private DefaultBundleLoader loader;
@@ -68,7 +71,7 @@ class DefaultBundleLoaderTest {
     void load_passesSkillRevisionIdToProfiles() {
         when(agentProfiles.loadCapabilityBundle(AGENT_ID, 9001L)).thenReturn(bundle(contractOwnSource()));
 
-        loader.load(AGENT_ID, Map.of(), 9001L);
+        loader.load(AGENT_ID, Map.of(), 9001L, OWNER);
 
         verify(agentProfiles).loadCapabilityBundle(AGENT_ID, 9001L);
     }
@@ -77,7 +80,7 @@ class DefaultBundleLoaderTest {
     void load_contractSource_shouldKeepContractToolsAndNullPin() {
         when(agentProfiles.loadCapabilityBundle(AGENT_ID, null)).thenReturn(bundle(contractOwnSource()));
 
-        List<Skill> skills = loader.load(AGENT_ID, Map.of(), null);
+        List<Skill> skills = loader.load(AGENT_ID, Map.of(), null, OWNER);
 
         assertNotNull(skills);
         Skill skill = skills.getFirst();
@@ -93,7 +96,7 @@ class DefaultBundleLoaderTest {
         when(agentProfiles.loadCapabilityBundle(AGENT_ID, null)).thenReturn(bundle(contractWithSource()));
         when(specSource.load(any(SpecQuery.class))).thenReturn(new SpecSet(Map.of(TOOL_NAME, replacementTool()), "pin-1"));
 
-        List<Skill> skills = loader.load(AGENT_ID, Map.of(), null);
+        List<Skill> skills = loader.load(AGENT_ID, Map.of(), null, OWNER);
 
         assertNotNull(skills);
         Skill skill = skills.getFirst();
@@ -111,7 +114,7 @@ class DefaultBundleLoaderTest {
             {"version":"1.0","source":{"type":"OTHER"},"tools":{}}
             """));
 
-        assertNull(loader.load(AGENT_ID, Map.of(), null));
+        assertNull(loader.load(AGENT_ID, Map.of(), null, OWNER));
     }
 
     @Test
@@ -120,7 +123,7 @@ class DefaultBundleLoaderTest {
             {"version":"1.0","tools":{"%s":{}}}
             """.formatted(TOOL_NAME)));
 
-        assertNull(loader.load(AGENT_ID, Map.of(), null));
+        assertNull(loader.load(AGENT_ID, Map.of(), null, OWNER));
     }
 
     @Test
@@ -144,7 +147,7 @@ class DefaultBundleLoaderTest {
         when(agentProfiles.loadCapabilityBundle(AGENT_ID, null)).thenReturn(bundle(contractWithSource()));
         when(specSource.load(any(SpecQuery.class))).thenThrow(new IllegalStateException("boom"));
 
-        assertNull(loader.load(AGENT_ID, Map.of(), null));
+        assertNull(loader.load(AGENT_ID, Map.of(), null, OWNER));
     }
 
     /** H9：某个技能的 SpecSource 抛 SpecUnavailableException → DEPENDENCY_UNAVAILABLE，其他技能也不返回。 */
@@ -156,7 +159,8 @@ class DefaultBundleLoaderTest {
         when(specSource.load(any(SpecQuery.class)))
             .thenThrow(new SpecUnavailableException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "ONTOLOGY"));
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> loader.load(AGENT_ID, Map.of(), null));
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> loader.load(AGENT_ID, Map.of(), null, OWNER));
         assertEquals(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code(), ex.getErrorCode());
         assertEquals(SpecSourceType.ONTOLOGY.name(), ex.getIndexArgs()[0]);
     }
@@ -169,7 +173,7 @@ class DefaultBundleLoaderTest {
             "cms.other", contractOwnSource()));
         when(specSource.load(any(SpecQuery.class))).thenThrow(new IllegalStateException("boom"));
 
-        List<Skill> skills = loader.load(AGENT_ID, Map.of(), null);
+        List<Skill> skills = loader.load(AGENT_ID, Map.of(), null, OWNER);
 
         assertNotNull(skills);
         assertEquals(1, skills.size());
@@ -181,13 +185,14 @@ class DefaultBundleLoaderTest {
         when(agentProfiles.loadCapabilityBundle(AGENT_ID, null)).thenReturn(bundle(contractWithSource()));
         when(specSource.load(any(SpecQuery.class))).thenReturn(new SpecSet(Map.of(TOOL_NAME, new ToolSpec()), "pin-1"));
 
-        loader.load(AGENT_ID, Map.of(SKILL_KEY, "locked-pin"), null);
+        loader.load(AGENT_ID, Map.of(SKILL_KEY, "locked-pin"), null, OWNER);
 
         ArgumentCaptor<SpecQuery> captor = ArgumentCaptor.forClass(SpecQuery.class);
         verify(specSource).load(captor.capture());
         assertEquals("locked-pin", captor.getValue().pin());
         assertEquals(SKILL_KEY, captor.getValue().skillKey());
         assertEquals(List.of(TOOL_NAME), captor.getValue().toolNames());
+        assertEquals(OWNER, captor.getValue().owner());
     }
 
     @Test
@@ -196,7 +201,8 @@ class DefaultBundleLoaderTest {
             {"source":{"type":"CONTRACT"},"tools":{}}
             """));
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> loader.load(AGENT_ID, Map.of(), null));
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> loader.load(AGENT_ID, Map.of(), null, OWNER));
         assertEquals(RuntimeErrorCode.CONTRACT_VERSION_INVALID.code(), ex.getErrorCode());
         assertEquals(SKILL_KEY, ex.getIndexArgs()[0]);
         assertEquals(ContractVersion.CURRENT, ex.getIndexArgs()[1]);
@@ -206,7 +212,8 @@ class DefaultBundleLoaderTest {
     void load_outdatedContractVersion_throwsOutdated() {
         when(agentProfiles.loadCapabilityBundle(AGENT_ID, null)).thenReturn(bundle(contractWithVersion("0.9")));
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> loader.load(AGENT_ID, Map.of(), null));
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> loader.load(AGENT_ID, Map.of(), null, OWNER));
         assertEquals(RuntimeErrorCode.CONTRACT_VERSION_OUTDATED.code(), ex.getErrorCode());
         assertEquals(SKILL_KEY, ex.getIndexArgs()[0]);
         assertEquals("0.9", ex.getIndexArgs()[1]);
@@ -217,7 +224,8 @@ class DefaultBundleLoaderTest {
     void load_aheadContractVersion_throwsAhead() {
         when(agentProfiles.loadCapabilityBundle(AGENT_ID, null)).thenReturn(bundle(contractWithVersion("2.0")));
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> loader.load(AGENT_ID, Map.of(), null));
+        BusinessException ex = assertThrows(BusinessException.class,
+            () -> loader.load(AGENT_ID, Map.of(), null, OWNER));
         assertEquals(RuntimeErrorCode.CONTRACT_VERSION_AHEAD.code(), ex.getErrorCode());
         assertEquals(SKILL_KEY, ex.getIndexArgs()[0]);
         assertEquals("2.0", ex.getIndexArgs()[1]);

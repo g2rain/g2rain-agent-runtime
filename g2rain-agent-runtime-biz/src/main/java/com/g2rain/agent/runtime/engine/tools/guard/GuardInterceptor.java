@@ -13,6 +13,7 @@ import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.enums.ToolStage;
 import com.g2rain.agent.runtime.spec.SourceType;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import com.g2rain.agent.runtime.spi.Call;
 import com.g2rain.agent.runtime.spi.CallView;
 import com.g2rain.agent.runtime.spi.Denial;
@@ -22,6 +23,7 @@ import com.g2rain.agent.runtime.spi.ToolGuard;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
+import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.common.web.PrincipalContextHolder;
 import lombok.RequiredArgsConstructor;
@@ -181,7 +183,23 @@ public class GuardInterceptor implements ToolInterceptor {
         String pin = Objects.isNull(skill) ? null : skill.pin();
         Long userId = PrincipalContextHolder.getUserId();
         String operator = Objects.isNull(userId) ? null : Long.toString(userId);
-        return new CallView(skillKey, request.toolName(), arguments, sources, pin, request.callId(), calls, operator);
+        return new CallView(skillKey, request.toolName(), arguments, sources, pin, request.callId(), calls, operator,
+            requireOwner(context));
+    }
+
+    /**
+     * 从本轮图帧读取智能体归属（装载技能包时已写入）；缺失时视为 Studio 依赖不可用。
+     *
+     * @param context 工具执行上下文
+     * @return 智能体归属
+     */
+    private static AgentOwner requireOwner(ToolExecutionContext context) {
+        AgentOwner owner = context.getFrame().owner();
+        if (Objects.isNull(owner)) {
+            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "agent-studio");
+        }
+
+        return owner;
     }
 
     /**

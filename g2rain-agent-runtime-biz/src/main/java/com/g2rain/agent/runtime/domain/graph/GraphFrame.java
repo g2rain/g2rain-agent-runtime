@@ -8,6 +8,7 @@ import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.ResumeAction;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 
@@ -61,6 +62,11 @@ public final class GraphFrame {
     private final @Nullable String profileText;
 
     /**
+     * 本轮智能体归属；装载技能包时解析一次后写入，供调用前检查复用。
+     */
+    private final @Nullable AgentOwner owner;
+
+    /**
      * 调度器主动停止图时保存的最终结果；为空表示尚未停止。
      */
     private @Nullable ExecutorResult halt;
@@ -87,6 +93,25 @@ public final class GraphFrame {
     public GraphFrame(TurnScope turn, @Nullable List<Skill> skills, @Nullable String userInput,
                       @Nullable ResumeAction requestAction, @Nullable EntryResult entry,
                       @Nullable AgentSelection selection, @Nullable String model) {
+        this(turn, skills, userInput, requestAction, entry, selection, model, null);
+    }
+
+    /**
+     * 根据本轮状态、技能、归属与入口结论组装图调度上下文。
+     *
+     * @param turn          本轮视图
+     * @param skills        本轮技能
+     * @param userInput     用户原文
+     * @param requestAction 请求上的恢复动作
+     * @param entry         入口结论；可空
+     * @param selection     Agent 人选；可空
+     * @param model         本轮选用的模型名；可空
+     * @param owner         本轮智能体归属；可空
+     */
+    public GraphFrame(TurnScope turn, @Nullable List<Skill> skills, @Nullable String userInput,
+                      @Nullable ResumeAction requestAction, @Nullable EntryResult entry,
+                      @Nullable AgentSelection selection, @Nullable String model,
+                      @Nullable AgentOwner owner) {
         // 入口结论上的恢复动作优先于请求默认值
         ResumeAction action = Objects.nonNull(entry) ? entry.effectiveAction() : requestAction;
         String currentNodeId = turn.task().map(TaskMetadata::getCurrentNodeId).orElse(null);
@@ -102,6 +127,7 @@ public final class GraphFrame {
         this.action = action;
         this.profileText = Objects.nonNull(selection) ? selection.getProfileText() : null;
         this.model = model;
+        this.owner = owner;
     }
 
     /**
@@ -193,6 +219,13 @@ public final class GraphFrame {
      */
     public @Nullable String profileText() {
         return profileText;
+    }
+
+    /**
+     * @return 本轮智能体归属；装载前或未解析时为空
+     */
+    public @Nullable AgentOwner owner() {
+        return owner;
     }
 
     /**

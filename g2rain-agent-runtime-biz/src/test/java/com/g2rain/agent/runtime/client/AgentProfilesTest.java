@@ -1,7 +1,9 @@
 package com.g2rain.agent.runtime.client;
 
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import com.g2rain.agent.studio.vo.AgentBundleVo;
+import com.g2rain.agent.studio.vo.AgentCatalogItemVo;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.model.Result;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,5 +67,27 @@ class AgentProfilesTest {
         when(profileClient.selectCapabilityBundle(1L, 9001L)).thenReturn(Result.success(bundle));
 
         assertThat(profiles.loadCapabilityBundle(1L, 9001L)).isSameAs(bundle);
+    }
+
+    @Test
+    void requireOwner_returnsOwner() {
+        AgentCatalogItemVo profile = new AgentCatalogItemVo();
+        profile.setResourceType("PLATFORM");
+        profile.setOrganId(88L);
+        when(profileClient.resolveProfile(1L)).thenReturn(Result.success(profile));
+
+        assertThat(profiles.requireOwner(1L)).isEqualTo(new AgentOwner("PLATFORM", 88L));
+    }
+
+    @Test
+    void requireOwner_missingFields_throwsDependencyUnavailable() {
+        AgentCatalogItemVo profile = new AgentCatalogItemVo();
+        profile.setResourceType("PLATFORM");
+        when(profileClient.resolveProfile(1L)).thenReturn(Result.success(profile));
+
+        assertThatThrownBy(() -> profiles.requireOwner(1L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(ex -> ((BusinessException) ex).getErrorCode())
+            .isEqualTo(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code());
     }
 }

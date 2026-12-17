@@ -2,11 +2,13 @@ package com.g2rain.agent.runtime.client;
 
 
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.spi.AgentOwner;
 import com.g2rain.agent.studio.vo.AgentBundleVo;
 import com.g2rain.agent.studio.vo.AgentCatalogItemVo;
 import com.g2rain.agent.studio.vo.SkillDigestVo;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Collections;
+import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -68,6 +70,23 @@ public class AgentProfiles {
         }
 
         return result.getData();
+    }
+
+    /**
+     * 按 agentId 解析本轮智能体类型与所属机构；画像缺失或字段不全时视为 Studio 依赖不可用。
+     *
+     * @param agentId Agent ID
+     * @return 智能体归属
+     */
+    public AgentOwner requireOwner(Long agentId) {
+        AgentCatalogItemVo profile = resolveProfile(agentId);
+        if (Objects.isNull(profile) || Strings.isBlank(profile.getResourceType())
+            || Objects.isNull(profile.getOrganId())) {
+            log.warn("[AgentProfiles] requireOwner missing owner fields agentId={}", agentId);
+            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "agent-studio");
+        }
+
+        return new AgentOwner(profile.getResourceType(), profile.getOrganId());
     }
 
     /**
