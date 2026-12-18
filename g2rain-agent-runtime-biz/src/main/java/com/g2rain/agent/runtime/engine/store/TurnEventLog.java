@@ -129,7 +129,7 @@ public class TurnEventLog {
             results = redis.stringRedisTemplate().executePipelined(new SessionCallback<>() {
                 @Override
                 @SuppressWarnings("unchecked")
-                public Object execute(RedisOperations operations) {
+                public @Nullable Object execute(RedisOperations operations) {
                     // XADD 拿 entry id
                     operations.opsForStream().add(record, options);
                     // 统一设过期：非 RESULT 刷新 maxLifetime，RESULT 改为 retention
@@ -139,8 +139,8 @@ public class TurnEventLog {
                         operations.opsForValue().set(
                             RedisKeys.ACTIVE_TURN.format(conversationId), event.traceId(), stream.getMaxLifetime());
                     }
-                    // pipeline 忽略本返回值，结果取自各命令回执；勿返回 null（包内 @NullMarked）
-                    return Boolean.TRUE;
+                    // pipeline 要求回调返回 null，结果取自各命令回执
+                    return null;
                 }
             });
         } catch (RuntimeException ex) {
