@@ -33,7 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 生成视频：每轮上限、提交后附件只带 generationId。
+ * 生成视频：每轮上限、提交后附件带 generationId 与 GENERATING 状态。
  *
  * @author alpha
  * @since 2026/12/17
@@ -67,7 +67,7 @@ class MediaVideoGenerateCapabilityTest {
     }
 
     @Test
-    void call_submitsAndAttachesGenerationIdOnly() {
+    void call_submitsAndAttachesGeneratingVideo() {
         when(gateway.submitVideo(any())).thenReturn(video("task-9"));
         when(mediaGenerations.add(any())).thenReturn(55L);
 
@@ -82,7 +82,7 @@ class MediaVideoGenerateCapabilityTest {
         assertThat(attachment.type()).isEqualTo(AttachmentType.VIDEO);
         assertThat(attachment.generationId()).isEqualTo(55L);
         assertThat(attachment.fileId()).isNull();
-        assertThat(attachment.status()).isNull();
+        assertThat(attachment.status()).isEqualTo(AttachmentStatus.GENERATING);
         ArgumentCaptor<MediaGenerationAddDto> captor = ArgumentCaptor.forClass(MediaGenerationAddDto.class);
         verify(mediaGenerations).add(captor.capture());
         MediaGenerationAddDto add = captor.getValue();

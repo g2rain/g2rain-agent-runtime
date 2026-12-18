@@ -139,8 +139,9 @@ public class MediaVideoGenerateCapability implements Capability {
             add.setStatus(AttachmentStatus.GENERATING.name());
             add.setDeadline(deadline);
             Long generationId = mediaGenerations.add(add);
-            // 消息只存 generationId；status 读出时再回填
-            call.context().attach(new Attachment(AttachmentType.VIDEO, "", "", null, generationId, null));
+            // 带 GENERATING 下发，前端据此轮询；读出时仍按 generationId 回填实际状态
+            call.context().attach(new Attachment(AttachmentType.VIDEO, "", "", null, generationId,
+                AttachmentStatus.GENERATING));
             return CapabilityResult.success(ReactPrompt.MEDIA_VIDEO_SUBMITTED);
         } catch (BusinessException ex) {
             return CapabilityResult.failure("提交失败", "换个描述再试一次");
