@@ -19,6 +19,7 @@ import com.g2rain.agent.runtime.spi.AttachmentType;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.agent.runtime.vo.MediaGenerationVo;
 import com.g2rain.basis.vo.FileObjectVo;
+import com.g2rain.common.concurrent.ContextExecutors;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.model.Result;
 import com.g2rain.common.utils.Collections;
@@ -48,7 +49,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -256,11 +256,11 @@ public class TurnMediaSupport {
         }
         BusinessException failure = null;
         if (Collections.isNotEmpty(pending)) {
-            // 多张图并发描述；结果回到当前线程再改会话，避免并发改消息
-            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            // 多张图并发描述；子线程须带上主体上下文（租户等），结果回到当前线程再改会话，避免并发改消息
+            try (ExecutorService executor = ContextExecutors.virtualPerTask()) {
                 List<Future<Described>> futures = new ArrayList<>(pending.size());
                 for (Attachment attachment : pending) {
-                    futures.add(executor.submit(() -> describeOne(turn, attachment, question)));
+                    futures.add(ContextExecutors.submit(executor, () -> describeOne(turn, attachment, question)));
                 }
                 for (Future<Described> future : futures) {
                     try {
