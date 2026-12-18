@@ -458,7 +458,8 @@ public final class StateCodec {
         Map<String, String> hash = new LinkedHashMap<>();
         capacities.forEach((model, capacity) -> hash.put(model, JSON.obj2str(capacity)));
         if (Strings.isNotBlank(defaultSelectedModel)) {
-            hash.put(DEFAULT_SELECTED_MODEL, JSON.obj2str(defaultSelectedModel));
+            // 字符串必须经 JsonNode 再 obj2str，否则 JsonCodec 对 String 原样返回、不带引号
+            hash.put(DEFAULT_SELECTED_MODEL, JSON.obj2str(JsonNodeFactory.instance.stringNode(defaultSelectedModel)));
         }
         return hash;
     }
