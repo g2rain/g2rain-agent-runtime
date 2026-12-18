@@ -287,43 +287,77 @@ public class TurnMediaSupport {
     }
 
     /**
-     * 当前对话模型能否走形态 A（描述之外再带原图/原视频）。
+     * 当前对话能否走形态 A（描述之外再带原图/原视频）。
      *
-     * <p>没有媒体、已经降为形态 B，或容量明确不支持所需类型时走 B。容量未知则先试 A。</p>
+     * <p>没有媒体或已经降为形态 B 时走 B。未指定模型时走 A：请求会带
+     * {@link #requiredCapabilities} 让模型服务选能看的模型，没有则直接报错。
+     * 指定了模型时，只有容量明确支持本轮全部媒体类型才走 A；不支持或未知都走 B，不拿原图去试。</p>
      *
      * @param turn  本轮视图
-     * @param model 本轮对话模型；可空，空则按缺省选中模型查容量
+     * @param model 本轮对话模型；可空
      * @return 可以带内容块时为 {@code true}
      */
     public boolean preferFormA(TurnScope turn, @Nullable String model) {
-        // 本轮已经收到不支持输入，不再带内容块
-        if (turn.mediaFormB()) {
+        List<ModelCapability> media = mediaCapabilities(turn);
+        if (media.isEmpty()) {
             return false;
         }
-        List<Attachment> media = turn.turnUserMediaAttachments();
-        // 本轮没有图片/视频，不需要形态 A
-        if (Collections.isEmpty(media)) {
-            return false;
-        }
-        boolean image = false;
-        boolean video = false;
-        for (Attachment attachment : media) {
-            if (attachment.type() == AttachmentType.IMAGE) {
-                image = true;
-            } else if (attachment.type() == AttachmentType.VIDEO) {
-                video = true;
-            }
-        }
-        ModelCapacity capacity = turn.capacityFor(model);
-        // 还不知道模型能不能看：先按形态 A 试
-        if (Objects.isNull(capacity)) {
+        if (Strings.isBlank(model)) {
             return true;
         }
-        // 明确不支持所需类型：直接形态 B
-        if (image && Boolean.FALSE.equals(capacity.vision())) {
+        ModelCapacity capacity = turn.capacityFor(model);
+        if (Objects.isNull(capacity)) {
             return false;
         }
-        return !video || !Boolean.FALSE.equals(capacity.video());
+        for (ModelCapability capability : media) {
+            if (capability == ModelCapability.VISION && !Boolean.TRUE.equals(capacity.vision())) {
+                return false;
+            }
+            if (capability == ModelCapability.VIDEO && !Boolean.TRUE.equals(capacity.video())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 对话类调用需声明的多模态能力：未指定模型且本轮要带原图/原视频时，按本轮媒体类型声明。
+     *
+     * <p>与 {@link #preferFormA} 同条件，保证带内容块的请求一定落到能看的模型上。</p>
+     *
+     * @param turn  本轮视图
+     * @param model 本轮对话模型；可空
+     * @return 能力列表；指定了模型、没有媒体或已降为形态 B 时为空
+     */
+    public static List<ModelCapability> requiredCapabilities(TurnScope turn, @Nullable String model) {
+        if (Strings.isNotBlank(model)) {
+            return List.of();
+        }
+        return mediaCapabilities(turn);
+    }
+
+    /**
+     * 本轮用户媒体需要的能力；已降为形态 B 时为空。
+     *
+     * @param turn 本轮视图
+     * @return 去重后的能力列表
+     */
+    private static List<ModelCapability> mediaCapabilities(TurnScope turn) {
+        if (turn.mediaFormB()) {
+            return List.of();
+        }
+        List<ModelCapability> capabilities = new ArrayList<>();
+        for (Attachment attachment : turn.turnUserMediaAttachments()) {
+            ModelCapability capability = switch (attachment.type()) {
+                case IMAGE -> ModelCapability.VISION;
+                case VIDEO -> ModelCapability.VIDEO;
+                case REPORT, TABLE -> null;
+            };
+            if (Objects.nonNull(capability) && !capabilities.contains(capability)) {
+                capabilities.add(capability);
+            }
+        }
+        return List.copyOf(capabilities);
     }
 
     /**
@@ -470,7 +504,7 @@ public class TurnMediaSupport {
             .build();
         // 不指定对话模型，由 Require 挑选能看图/看视频的模型
         ChatCompletionResponse response = modelGateway.chat(
-            ModelUse.MEDIA_DESCRIBE, null, request, null, require);
+            ModelUse.MEDIA_DESCRIBE, null, request, null, List.of(require));
         return new Described(fileId, assistantText(response));
     }
 

@@ -145,7 +145,7 @@ public class MediaVisionAskCapability implements Capability {
                 .build();
             // Require 按文件类型挑选能看的模型，不绑本轮对话模型
             ChatCompletionResponse response = modelGateway.chat(
-                ModelUse.MEDIA_ASK, null, request, null, require);
+                ModelUse.MEDIA_ASK, null, request, null, List.of(require));
             ChatMessage assistant = OpenAiChatClientConverter.firstMessage(response);
             String text = Objects.isNull(assistant) ? null : assistant.getContent();
             if (Strings.isBlank(text)) {

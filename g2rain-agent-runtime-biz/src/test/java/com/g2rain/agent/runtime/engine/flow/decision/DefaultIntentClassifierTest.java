@@ -14,6 +14,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -45,7 +46,7 @@ class DefaultIntentClassifierTest {
         parsed.setMode(TurnMode.START_FRESH);
         parsed.setGoalSummary("查进度");
         parsed.setAgentId(7L);
-        when(modelGateway.chatObject(any(), any(), any(), eq(IntentResult.class))).thenReturn(parsed);
+        when(modelGateway.chatObject(any(), any(), any(), eq(IntentResult.class), anyList())).thenReturn(parsed);
 
         IntentResult result = classifier.classify(request());
 
@@ -60,7 +61,7 @@ class DefaultIntentClassifierTest {
      */
     @Test
     void classify_emptyReply_returnsNull() {
-        when(modelGateway.chatObject(any(), any(), any(), eq(IntentResult.class))).thenReturn(null);
+        when(modelGateway.chatObject(any(), any(), any(), eq(IntentResult.class), anyList())).thenReturn(null);
 
         assertThat(classifier.classify(request())).isNull();
     }
@@ -70,7 +71,7 @@ class DefaultIntentClassifierTest {
      */
     @Test
     void classify_unrecognizedReply_returnsNull() {
-        when(modelGateway.chatObject(any(), any(), any(), eq(IntentResult.class))).thenReturn(new IntentResult());
+        when(modelGateway.chatObject(any(), any(), any(), eq(IntentResult.class), anyList())).thenReturn(new IntentResult());
 
         assertThat(classifier.classify(request())).isNull();
     }
@@ -80,7 +81,7 @@ class DefaultIntentClassifierTest {
      */
     @Test
     void classify_runtimeException_returnsNull() {
-        when(modelGateway.chatObject(any(), any(), any(), eq(IntentResult.class)))
+        when(modelGateway.chatObject(any(), any(), any(), eq(IntentResult.class), anyList()))
             .thenThrow(new IllegalStateException("boom"));
 
         assertThat(classifier.classify(request())).isNull();

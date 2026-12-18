@@ -47,6 +47,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -74,7 +75,7 @@ class DefaultReActLoopArgumentsTest {
         properties.getReact().setMaxNoProgressRounds(1);
 
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class))).thenReturn(toolCall("save", raw));
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class), anyList())).thenReturn(toolCall("save", raw));
 
         ToolInvoker toolInvoker = mock(ToolInvoker.class);
         when(toolInvoker.invoke(any())).thenReturn(Observation.deferred(

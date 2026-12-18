@@ -21,6 +21,7 @@ import com.g2rain.agent.runtime.domain.tool.Observation;
 import com.g2rain.agent.runtime.domain.tool.Outcome;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.domain.tool.ToolInvokeRequest;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
@@ -43,6 +44,7 @@ import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
+import com.g2rain.model.nexus.enums.ModelCapability;
 import com.g2rain.model.nexus.schema.ChatCompletionUsage;
 import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.schema.ChatToolCall;
@@ -314,7 +316,7 @@ public class DefaultReActLoop implements ReActLoop {
                     .info();
             }
             try {
-                return modelGateway.chat(ModelUse.REACT, context.frame().model(), request, estimatedInput(request));
+                return chat(context, request);
             } catch (BusinessException ex) {
                 BusinessException failure = ex;
                 // 对话模型不支持内容块：本轮改形态 B，去掉内容块再发一次（不占用超长重试）
@@ -323,8 +325,7 @@ public class DefaultReActLoop implements ReActLoop {
                     context.frame().turn().markMediaFormB();
                     stripMediaParts(request);
                     try {
-                        return modelGateway.chat(ModelUse.REACT, context.frame().model(), request,
-                            estimatedInput(request));
+                        return chat(context, request);
                     } catch (BusinessException retried) {
                         failure = retried;
                     }
@@ -476,6 +477,20 @@ public class DefaultReActLoop implements ReActLoop {
      */
     private static int halved(int dataBudget) {
         return Math.clamp(dataBudget / 2, 0, Math.max(dataBudget, 0));
+    }
+
+    /**
+     * 发一次 ReAct 模型请求。未指定模型且带原图/原视频时声明能力，由模型服务选能看的模型；
+     * 已降为形态 B 时不再声明。
+     *
+     * @param context 循环上下文
+     * @param request 已组装的请求
+     * @return 模型响应
+     */
+    private ChatCompletionResponse chat(ReActLoopContext context, ChatCompletionRequest request) {
+        List<ModelCapability> require =
+            TurnMediaSupport.requiredCapabilities(context.frame().turn(), context.frame().model());
+        return modelGateway.chat(ModelUse.REACT, context.frame().model(), request, estimatedInput(request), require);
     }
 
     /**

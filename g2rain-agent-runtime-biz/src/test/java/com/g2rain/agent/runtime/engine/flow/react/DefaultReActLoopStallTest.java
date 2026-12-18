@@ -33,6 +33,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -53,7 +54,7 @@ class DefaultReActLoopStallTest {
         properties.getReact().setMaxNoProgressRounds(2);
 
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class))).thenReturn(malformed());
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class), anyList())).thenReturn(malformed());
 
         PromptAssembler.Round round = mock(PromptAssembler.Round.class);
         when(round.budget()).thenReturn(new PromptBudget(1, Integer.MAX_VALUE, 1));

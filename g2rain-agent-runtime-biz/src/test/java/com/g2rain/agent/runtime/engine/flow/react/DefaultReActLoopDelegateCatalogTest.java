@@ -41,6 +41,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
@@ -63,7 +64,7 @@ class DefaultReActLoopDelegateCatalogTest {
         properties.getReact().setMaxNoProgressRounds(1);
 
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class))).thenReturn(assistantText());
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class), anyList())).thenReturn(assistantText());
 
         PromptAssembler.Round round = mock(PromptAssembler.Round.class);
         when(round.budget()).thenReturn(new PromptBudget(1, Integer.MAX_VALUE, 1));

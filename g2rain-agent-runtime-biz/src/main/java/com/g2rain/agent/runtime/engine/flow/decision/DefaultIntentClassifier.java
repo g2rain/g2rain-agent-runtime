@@ -15,6 +15,7 @@ import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
+import com.g2rain.model.nexus.enums.ModelCapability;
 import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
 import com.g2rain.model.nexus.support.ChatMessages;
@@ -23,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -97,7 +99,7 @@ public final class DefaultIntentClassifier implements IntentClassifier {
     private @Nullable IntentResult ask(IntentRequest request, String userText) {
         try {
             return modelGateway.chatObject(ModelUse.INTENT, request.model(), completion(request, userText),
-                IntentResult.class);
+                IntentResult.class, requiredCapabilities(request));
         } catch (BusinessException ex) {
             TurnScope turn = request.turn();
             // 不是输入不支持，或已经是形态 B：交给外层
@@ -108,8 +110,22 @@ public final class DefaultIntentClassifier implements IntentClassifier {
             // 本轮改为只用描述，下一次组装不再带内容块
             turn.markMediaFormB();
             return modelGateway.chatObject(ModelUse.INTENT, request.model(), completion(request, userText),
-                IntentResult.class);
+                IntentResult.class, requiredCapabilities(request));
         }
+    }
+
+    /**
+     * 本次意图调用需声明的多模态能力；没有本轮视图时不声明。
+     *
+     * @param request 分类输入
+     * @return 能力列表
+     */
+    private static List<ModelCapability> requiredCapabilities(IntentRequest request) {
+        TurnScope turn = request.turn();
+        if (Objects.isNull(turn)) {
+            return List.of();
+        }
+        return TurnMediaSupport.requiredCapabilities(turn, request.model());
     }
 
     /**

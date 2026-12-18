@@ -165,7 +165,7 @@ public class DefaultModelGateway implements ModelGateway {
      */
     @Override
     public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request) {
-        return chat(use, model, request, null, null);
+        return chat(use, model, request, null, List.of());
     }
 
     /**
@@ -180,7 +180,7 @@ public class DefaultModelGateway implements ModelGateway {
     @Override
     public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request,
                                        @Nullable Integer estimatedInputTokens) {
-        return chat(use, model, request, estimatedInputTokens, null);
+        return chat(use, model, request, estimatedInputTokens, List.of());
     }
 
     /**
@@ -190,12 +190,12 @@ public class DefaultModelGateway implements ModelGateway {
      * @param model                本轮选用的模型名；可空
      * @param request              聊天补全请求
      * @param estimatedInputTokens 已算好的估算输入 token；可空
-     * @param require              所需多模态能力；空则不带该头
+     * @param require              所需多模态能力；空列表则不带该头
      * @return 聊天补全响应
      */
     @Override
     public ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request,
-                                       @Nullable Integer estimatedInputTokens, @Nullable ModelCapability require) {
+                                       @Nullable Integer estimatedInputTokens, List<ModelCapability> require) {
         long start = System.nanoTime();
         // 模型步骤只显示用途与耗时，不显示模型名与 token 用量
         String stepId = stepEvents.start(StepStage.MODEL, use.message().text());
@@ -211,7 +211,7 @@ public class DefaultModelGateway implements ModelGateway {
         // 调用方已有估算值则复用，否则发请求前估算整个请求（消息 + 工具定义）
         int estimated = Objects.nonNull(estimatedInputTokens) ? estimatedInputTokens : estimatedInputOf(request);
         // 带 Require 时不把本次选中模型记为缺省对话模型
-        boolean requireHeader = Objects.nonNull(require);
+        boolean requireHeader = Collections.isNotEmpty(require);
         try {
             // POST /v1/chat/completions
             ResponseEntity<ChatCompletionResponse> entity =
@@ -251,7 +251,24 @@ public class DefaultModelGateway implements ModelGateway {
     @Override
     public <T> @Nullable T chatObject(ModelUse use, @Nullable String model, ChatCompletionRequest request,
                                       Class<T> type) {
-        ChatMessage assistant = OpenAiChatClientConverter.firstMessage(chat(use, model, request));
+        return chatObject(use, model, request, type, List.of());
+    }
+
+    /**
+     * 取结构化答复，可带能力声明头；其余同 {@link #chatObject(ModelUse, String, ChatCompletionRequest, Class)}。
+     *
+     * @param use     调用用途
+     * @param model   本轮选用的模型名；可空
+     * @param request 已拼好的请求
+     * @param type    目标类型
+     * @param require 所需多模态能力；空列表则不带该头
+     * @param <T>     目标类型参数
+     * @return 结构化结果；取不到为 {@code null}
+     */
+    @Override
+    public <T> @Nullable T chatObject(ModelUse use, @Nullable String model, ChatCompletionRequest request,
+                                      Class<T> type, List<ModelCapability> require) {
+        ChatMessage assistant = OpenAiChatClientConverter.firstMessage(chat(use, model, request, null, require));
         String content = Objects.isNull(assistant) ? null : assistant.getContent();
         if (Strings.isBlank(content)) {
             return null;
@@ -321,7 +338,7 @@ public class DefaultModelGateway implements ModelGateway {
     @Override
     public EmbeddingsResponse embed(EmbeddingsRequest request) {
         // POST /v1/embeddings
-        EmbeddingsResponse body = exchange("/v1/embeddings", request, EmbeddingsResponse.class, null).getBody();
+        EmbeddingsResponse body = exchange("/v1/embeddings", request, EmbeddingsResponse.class, List.of()).getBody();
         if (Objects.isNull(body)) {
             throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
         }
@@ -337,7 +354,7 @@ public class DefaultModelGateway implements ModelGateway {
     @Override
     public ImageGenerationResponse generateImage(ImageGenerationRequest request) {
         ImageGenerationResponse body =
-            exchange("/v1/images/generations", request, ImageGenerationResponse.class, null).getBody();
+            exchange("/v1/images/generations", request, ImageGenerationResponse.class, List.of()).getBody();
         if (Objects.isNull(body)) {
             throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
         }
@@ -352,7 +369,7 @@ public class DefaultModelGateway implements ModelGateway {
      */
     @Override
     public VideoGenerationResponse submitVideo(VideoGenerationRequest request) {
-        VideoGenerationResponse body = exchange("/v1/videos", request, VideoGenerationResponse.class, null).getBody();
+        VideoGenerationResponse body = exchange("/v1/videos", request, VideoGenerationResponse.class, List.of()).getBody();
         if (Objects.isNull(body)) {
             throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
         }
@@ -482,11 +499,12 @@ public class DefaultModelGateway implements ModelGateway {
      * @param path         相对路径，如 {@code /v1/chat/completions}
      * @param body         请求体
      * @param responseType 响应类型
+     * @param require      所需多模态能力；空列表则不带 {@link SupportConstants#HEADER_REQUIRE}
      * @param <T>          响应类型参数
      * @return 非空响应体与响应头
      */
     private <T> ResponseEntity<T> exchange(String path, Object body, Class<T> responseType,
-                                           @Nullable ModelCapability require) {
+                                           List<ModelCapability> require) {
         // 记录最后一次可重试失败，耗尽后作为 cause
         RuntimeException lastAccessError = null;
         RuntimeProperties.Model cfg = runtimeProperties.getModel();
@@ -498,8 +516,8 @@ public class DefaultModelGateway implements ModelGateway {
                     .uri(path)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON);
-                if (Objects.nonNull(require)) {
-                    spec = spec.header(SupportConstants.HEADER_REQUIRE, require.code());
+                if (Collections.isNotEmpty(require)) {
+                    spec = spec.header(SupportConstants.HEADER_REQUIRE, ModelCapability.joinRequire(require));
                 }
 
                 // 发送并反序列化响应（保留响应头供容量写入）

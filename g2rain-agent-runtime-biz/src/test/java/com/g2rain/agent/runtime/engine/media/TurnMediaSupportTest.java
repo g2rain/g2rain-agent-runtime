@@ -168,7 +168,7 @@ class TurnMediaSupportTest {
         when(files.selectByIds(any())).thenReturn(Result.success(List.of(
             file(9L, 1L, "a.png", "image/png", 10L))));
         when(files.content(9L)).thenReturn(ResponseEntity.ok(new ByteArrayResource(new byte[]{1, 2, 3})));
-        when(gateway.chat(eq(ModelUse.MEDIA_DESCRIBE), isNull(), any(), isNull(), eq(ModelCapability.VISION)))
+        when(gateway.chat(eq(ModelUse.MEDIA_DESCRIBE), isNull(), any(), isNull(), eq(List.of(ModelCapability.VISION))))
             .thenThrow(new BusinessException(RuntimeErrorCode.MEDIA_MODEL_MISSING));
 
         assertThatThrownBy(() -> support.describeNewAttachments(context("看一下")))
@@ -188,7 +188,7 @@ class TurnMediaSupportTest {
         when(files.selectByIds(any())).thenReturn(Result.success(List.of(
             file(9L, 1L, "a.png", "image/png", 10L))));
         when(files.content(9L)).thenReturn(ResponseEntity.ok(new ByteArrayResource(new byte[]{1, 2, 3})));
-        when(gateway.chat(eq(ModelUse.MEDIA_DESCRIBE), isNull(), any(), isNull(), eq(ModelCapability.VISION)))
+        when(gateway.chat(eq(ModelUse.MEDIA_DESCRIBE), isNull(), any(), isNull(), eq(List.of(ModelCapability.VISION))))
             .thenReturn(reply("一只猫"));
 
         support.describeNewAttachments(context("看一下"));

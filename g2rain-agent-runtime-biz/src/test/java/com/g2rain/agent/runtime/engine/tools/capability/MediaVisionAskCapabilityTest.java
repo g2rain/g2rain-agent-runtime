@@ -68,14 +68,14 @@ class MediaVisionAskCapabilityTest {
         when(context.conversationContainsFile(9L)).thenReturn(true);
         when(files.selectByIds(List.of(9L))).thenReturn(Result.success(List.of(image())));
         when(files.content(9L)).thenReturn(ResponseEntity.ok(new ByteArrayResource(new byte[]{1, 2, 3})));
-        when(gateway.chat(eq(ModelUse.MEDIA_ASK), isNull(), any(), isNull(), eq(ModelCapability.VISION)))
+        when(gateway.chat(eq(ModelUse.MEDIA_ASK), isNull(), any(), isNull(), eq(List.of(ModelCapability.VISION))))
             .thenReturn(reply("画面里是一只猫"));
 
         CapabilityResult result = capability.call(new CapabilityCall(args(9L, "图里有什么"), context));
 
         assertThat(result.ok()).isTrue();
         assertThat(result.content()).isEqualTo("画面里是一只猫");
-        verify(gateway).chat(eq(ModelUse.MEDIA_ASK), isNull(), any(), isNull(), eq(ModelCapability.VISION));
+        verify(gateway).chat(eq(ModelUse.MEDIA_ASK), isNull(), any(), isNull(), eq(List.of(ModelCapability.VISION)));
     }
 
     /**

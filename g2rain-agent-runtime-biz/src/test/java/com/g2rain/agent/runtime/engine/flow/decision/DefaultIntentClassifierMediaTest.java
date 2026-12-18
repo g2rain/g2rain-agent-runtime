@@ -23,6 +23,8 @@ import com.g2rain.common.model.Result;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.schema.ChatMessage;
 import com.g2rain.model.nexus.schema.ContentPart;
+import com.g2rain.model.nexus.enums.ModelCapability;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
@@ -35,14 +37,13 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 意图分类的形态 A / 形态 B：内容块只走对话模型，不带 Require 头。
+ * 意图分类的形态 A / 形态 B：未指定模型时带内容块并声明能力，指定模型时按已知容量决定。
  *
  * @author alpha
  * @since 2026/12/17
@@ -71,50 +72,74 @@ class DefaultIntentClassifierMediaTest {
     }
 
     /**
-     * 容量未知时带图片块；意图走 chatObject，不声明 vision。
+     * 未指定模型：带图片块并声明 vision，由模型服务选能看的模型。
      */
     @Test
-    void classify_formA_addsImagePartWithoutRequire() {
+    void classify_noModel_formAWithRequire() {
         List<ChatCompletionRequest> seen = new ArrayList<>();
-        when(gateway.chatObject(any(), any(), any(), eq(IntentResult.class))).thenAnswer(invocation -> {
+        List<List<ModelCapability>> requires = new ArrayList<>();
+        when(gateway.chatObject(any(), any(), any(), eq(IntentResult.class), anyList())).thenAnswer(invocation -> {
             seen.add(invocation.getArgument(2));
+            requires.add(invocation.getArgument(4));
             return reply();
         });
 
-        IntentResult result = classifier.classify(request());
+        IntentResult result = classifier.classify(request(null));
 
         assertThat(result.getMode()).isEqualTo(TurnMode.REPLY_ONLY);
         assertThat(userOf(seen.getFirst()).getParts()).singleElement()
             .extracting(ContentPart::type).isEqualTo(ContentPart.TYPE_IMAGE_URL);
-        verify(gateway, never()).chat(any(), any(), any(), any(), any());
+        assertThat(requires.getFirst()).containsExactly(ModelCapability.VISION);
         assertThat(turn.mediaFormB()).isFalse();
     }
 
     /**
-     * 对话模型不支持内容块：本轮改形态 B，去掉内容块再问一次。
+     * 指定了模型且容量未知：直接形态 B，只带描述，不声明能力。
+     */
+    @Test
+    void classify_specifiedModelUnknownCapacity_formBWithoutRequire() {
+        List<ChatCompletionRequest> seen = new ArrayList<>();
+        List<List<ModelCapability>> requires = new ArrayList<>();
+        when(gateway.chatObject(any(), any(), any(), eq(IntentResult.class), anyList())).thenAnswer(invocation -> {
+            seen.add(invocation.getArgument(2));
+            requires.add(invocation.getArgument(4));
+            return reply();
+        });
+
+        classifier.classify(request("demo-model"));
+
+        assertThat(userOf(seen.getFirst()).getParts()).isNull();
+        assertThat(requires.getFirst()).isEmpty();
+    }
+
+    /**
+     * 仍收到不支持输入：本轮改形态 B，去掉内容块与能力声明再问一次。
      */
     @Test
     void classify_inputUnsupported_retriesFormBWithoutParts() {
         List<ChatCompletionRequest> seen = new ArrayList<>();
-        when(gateway.chatObject(any(), any(), any(), eq(IntentResult.class))).thenAnswer(invocation -> {
+        List<List<ModelCapability>> requires = new ArrayList<>();
+        when(gateway.chatObject(any(), any(), any(), eq(IntentResult.class), anyList())).thenAnswer(invocation -> {
             seen.add(invocation.getArgument(2));
+            requires.add(invocation.getArgument(4));
             if (seen.size() == 1) {
                 throw new BusinessException(RuntimeErrorCode.MODEL_INPUT_UNSUPPORTED);
             }
             return reply();
         });
 
-        IntentResult result = classifier.classify(request());
+        IntentResult result = classifier.classify(request(null));
 
         assertThat(result.getMode()).isEqualTo(TurnMode.REPLY_ONLY);
         assertThat(userOf(seen.getFirst()).getParts()).isNotEmpty();
         assertThat(userOf(seen.get(1)).getParts()).isNull();
+        assertThat(requires.get(1)).isEmpty();
         assertThat(turn.mediaFormB()).isTrue();
     }
 
-    private IntentRequest request() {
+    private IntentRequest request(@Nullable String model) {
         return new IntentRequest(TurnScene.FRESH, false, "看这张图", null, null,
-            List.of(), null, List.of(), null, "demo-model", ZoneId.systemDefault(), turn);
+            List.of(), null, List.of(), null, model, ZoneId.systemDefault(), turn);
     }
 
     private static ChatMessage userOf(ChatCompletionRequest request) {

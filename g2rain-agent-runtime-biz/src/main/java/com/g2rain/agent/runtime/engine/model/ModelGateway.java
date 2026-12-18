@@ -12,6 +12,8 @@ import com.g2rain.model.nexus.vo.ImageGenerationResponse;
 import com.g2rain.model.nexus.vo.VideoGenerationResponse;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+
 /**
  * ModelGateway（模型网关）：对大模型服务的统一出站口。
  * <p>
@@ -53,11 +55,11 @@ public interface ModelGateway {
      * @param model                本轮选用的模型名；可空
      * @param request              聊天补全请求
      * @param estimatedInputTokens 已算好的估算输入 token；可空
-     * @param require              所需多模态能力；空则不带 {@code X-G2rain-Require}
+     * @param require              所需多模态能力；空列表则不带 {@code X-G2rain-Require}
      * @return 聊天补全响应
      */
     ChatCompletionResponse chat(ModelUse use, @Nullable String model, ChatCompletionRequest request,
-                                @Nullable Integer estimatedInputTokens, @Nullable ModelCapability require);
+                                @Nullable Integer estimatedInputTokens, List<ModelCapability> require);
 
     /**
      * 拼好的提示 → chat → 取首条 → 判空 → 抽取 JSON 对象 → 反序列化为指定类型。
@@ -70,6 +72,20 @@ public interface ModelGateway {
      * @return 结构化结果；取不到或无法解析时为 {@code null}
      */
     <T> @Nullable T chatObject(ModelUse use, @Nullable String model, ChatCompletionRequest request, Class<T> type);
+
+    /**
+     * 同 {@link #chatObject(ModelUse, String, ChatCompletionRequest, Class)}，可带能力声明头。
+     *
+     * @param use     调用用途
+     * @param model   本轮选用的模型名；可空
+     * @param request 已拼好的聊天补全请求
+     * @param type    目标类型
+     * @param require 所需多模态能力；空列表则不带 {@code X-G2rain-Require}
+     * @param <T>     目标类型参数
+     * @return 结构化结果；取不到或无法解析时为 {@code null}
+     */
+    <T> @Nullable T chatObject(ModelUse use, @Nullable String model, ChatCompletionRequest request, Class<T> type,
+                               List<ModelCapability> require);
 
     /**
      * 发起一次 Embeddings 向量化请求。

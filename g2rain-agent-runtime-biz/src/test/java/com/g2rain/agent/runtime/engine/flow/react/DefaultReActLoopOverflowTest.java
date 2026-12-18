@@ -37,6 +37,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
@@ -57,7 +58,7 @@ class DefaultReActLoopOverflowTest {
     @Test
     void retriesOnceThenContinues() {
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class)))
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class), anyList()))
             .thenThrow(new BusinessException(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW))
             .thenReturn(reply());
         PromptAssembler.Round round = mock(PromptAssembler.Round.class);
@@ -68,7 +69,7 @@ class DefaultReActLoopOverflowTest {
         ReActLoopResult result = loop.run(context());
 
         assertThat(result.errorCode()).isNotEqualTo(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code());
-        verify(modelGateway, times(2)).chat(any(), any(), any(), nullable(Integer.class));
+        verify(modelGateway, times(2)).chat(any(), any(), any(), nullable(Integer.class), anyList());
         ArgumentCaptor<Integer> keep = ArgumentCaptor.forClass(Integer.class);
         verify(historyCompactor, times(2)).compact(any(), eq(100), keep.capture(), any(), any());
         assertThat(keep.getAllValues()).containsExactly(2, 1);
@@ -81,7 +82,7 @@ class DefaultReActLoopOverflowTest {
     @Test
     void secondOverflow_thrown() {
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class)))
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class), anyList()))
             .thenThrow(new BusinessException(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW));
         DefaultReActLoop loop = loop(modelGateway, assembler(mock(PromptAssembler.Round.class)), compactor(), 1);
 
@@ -89,14 +90,14 @@ class DefaultReActLoopOverflowTest {
             .isInstanceOf(BusinessException.class)
             .extracting(ex -> ((BusinessException) ex).getErrorCode())
             .isEqualTo(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code());
-        verify(modelGateway, times(2)).chat(any(), any(), any(), nullable(Integer.class));
+        verify(modelGateway, times(2)).chat(any(), any(), any(), nullable(Integer.class), anyList());
     }
 
     /** overflow-retries=0 时不重试，首次溢出即抛出。 */
     @Test
     void zeroRetries_throwsImmediately() {
         ModelGateway modelGateway = mock(ModelGateway.class);
-        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class)))
+        when(modelGateway.chat(any(), any(), any(), nullable(Integer.class), anyList()))
             .thenThrow(new BusinessException(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW));
         DefaultReActLoop loop = loop(modelGateway, assembler(mock(PromptAssembler.Round.class)), compactor(), 0);
 
@@ -104,7 +105,7 @@ class DefaultReActLoopOverflowTest {
             .isInstanceOf(BusinessException.class)
             .extracting(ex -> ((BusinessException) ex).getErrorCode())
             .isEqualTo(RuntimeErrorCode.MODEL_CONTEXT_OVERFLOW.code());
-        verify(modelGateway, times(1)).chat(any(), any(), any(), nullable(Integer.class));
+        verify(modelGateway, times(1)).chat(any(), any(), any(), nullable(Integer.class), anyList());
     }
 
     private static DefaultReActLoop loop(ModelGateway modelGateway, PromptAssembler promptAssembler,
