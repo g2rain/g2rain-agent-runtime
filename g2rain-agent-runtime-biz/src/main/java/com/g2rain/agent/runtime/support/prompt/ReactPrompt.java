@@ -54,6 +54,11 @@ public final class ReactPrompt {
     public static final String MEDIA_VIDEO_SUBMITTED = "已提交，完成后会出现在对话中。";
 
     /**
+     * 媒体能力失败时的下一步：不重试，把原因如实告诉用户。
+     */
+    public static final String MEDIA_FAILURE_NEXT = "不要重试，把原因如实告诉用户";
+
+    /**
      * 用户原文与本轮附件描述的拼接：先用户原文，再每条「文件名：描述」。
      */
     public static final String USER_WITH_ATTACHMENT_SEP = "\n\n";
@@ -144,7 +149,7 @@ public final class ReactPrompt {
         - `<upstream_evidence>`：上游节点查到的结果原文（按抽取项给出），可直接使用，不必重复查询。取用时来源为 `EVIDENCE`，`sourceRef` 填其 `evidenceId`，`sourcePath` 填其 `path`。
         - `<dependency_outputs>`：上游节点的产出，可直接使用。
         - `<shared>`：任务级（`task`）和会话级（`session`）共享值。
-        - `<prior>`：之前任务的摘要（`tasks`）和实体（`entities`），用于定位对象。`request` 是该任务的用户原话；`rejected` 是用户拒绝执行的动作及其参数，用户要求沿用之前给过的内容时从这里取。
+        - `<prior>`：之前任务的摘要（`tasks`）和实体（`entities`），用于定位对象。`request` 是该任务的用户原话；`rejected` 是用户拒绝执行的动作及其参数，用户要求沿用之前给过的内容时从这里取。`files` 是该任务生成或收到的文件，需要引用时用其中的 `fileId`。
         - `<delegate_result>`：委派的前置步骤未成功时的结果。
         - `<input_schema>`：节点输入的声明（`declared`）与已绑定的值（`bound`）。
         - `<output_schema>`：节点产出的声明（`declared`）与已写入的值（`written`）。

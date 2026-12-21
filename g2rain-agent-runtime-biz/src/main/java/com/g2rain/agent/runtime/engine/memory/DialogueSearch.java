@@ -5,9 +5,11 @@ import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.dao.ChatMessageDao;
 import com.g2rain.agent.runtime.dao.po.DialogueHit;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueScope;
+import com.g2rain.agent.runtime.engine.flow.react.ReactProjection;
+import com.g2rain.agent.runtime.engine.state.StateCodec;
+import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
-import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.common.utils.Strings;
 import lombok.RequiredArgsConstructor;
@@ -154,7 +156,8 @@ public class DialogueSearch {
         String time = TIME.format(Instant.ofEpochMilli(Objects.requireNonNullElse(hit.getCreatedAtMs(), 0L))
             .atZone(clock.zone(zone)));
         return new Item(hit.getMessageId(), hit.getConversationId(), hit.getTitle(), hit.getRole(), time,
-            snippet(content, words, properties.getState().getDialogueSearchSnippetChars()));
+            snippet(content, words, properties.getState().getDialogueSearchSnippetChars()),
+            ReactProjection.FileView.listOf(StateCodec.attachments(hit.getAttachments())));
     }
 
     static String snippet(String content, List<String> words, int chars) {
@@ -209,10 +212,11 @@ public class DialogueSearch {
      * @param role           发言角色
      * @param time           消息时间
      * @param snippet        关键词附近的摘录
+     * @param files          消息上带 fileId 的附件；没有时不出现
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Item(String messageId, String conversationId, @Nullable String title, String role, String time,
-                       String snippet) {
+                       String snippet, @Nullable List<ReactProjection.FileView> files) {
 
     }
 }

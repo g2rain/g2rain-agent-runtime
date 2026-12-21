@@ -55,6 +55,7 @@ class TaskRecordsTest {
         assertThat(record.request()).hasSize(300);
         assertThat(record.goalMet()).isTrue();
         assertThat(record.entityKeys()).containsExactly("article:a", "article:b");
+        assertThat(record.attachments()).isEmpty();
         assertThat(record.closedAt()).isPositive();
     }
 }

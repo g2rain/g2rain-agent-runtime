@@ -75,7 +75,8 @@ class ReactProjectionFactoryBlockOrderTest {
             "sharedKey", new Sourced<>("sv", new Source(SourceType.USER, "m1", ""), false)));
         when(turn.sessionShared()).thenReturn(Map.of());
         when(turn.prior()).thenReturn(Optional.of(new Prior(
-            List.of(new TaskRecord("t0", 1L, "旧目标", TaskStatus.SUCCEEDED, "摘要", "原话", null, null, List.of(), 1L)),
+            List.of(new TaskRecord("t0", 1L, "旧目标", TaskStatus.SUCCEEDED, "摘要", "原话", null, null, List.of(),
+                List.of(), 1L)),
             Map.of("article:1", new EntityEntry("article", "1", "标题", JsonNodeFactory.instance.objectNode(),
                 "t0", null, 1L, 1)))));
 

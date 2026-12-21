@@ -144,7 +144,7 @@ public class MediaVideoGenerateCapability implements Capability {
                 AttachmentStatus.GENERATING));
             return CapabilityResult.success(ReactPrompt.MEDIA_VIDEO_SUBMITTED);
         } catch (BusinessException ex) {
-            return CapabilityResult.failure("提交失败", "换个描述再试一次");
+            return CapabilityResult.failure(ex.getMessage(), ReactPrompt.MEDIA_FAILURE_NEXT);
         }
     }
 

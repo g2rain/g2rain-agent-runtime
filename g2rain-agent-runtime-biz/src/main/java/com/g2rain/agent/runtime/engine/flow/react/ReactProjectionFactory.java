@@ -415,7 +415,8 @@ public class ReactProjectionFactory {
                 Strings.blankToNull(record.request()),
                 Optional.ofNullable(record.rejected())
                     .map(rejected -> new ReactProjection.RejectedView(rejected.toolName(), rejected.args()))
-                    .orElse(null)
+                    .orElse(null),
+                ReactProjection.FileView.listOf(record.attachments())
             ))
             .toList();
         List<ReactProjection.PriorEntityView> entities = prior.entities().entrySet().stream()

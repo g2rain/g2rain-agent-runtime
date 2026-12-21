@@ -149,8 +149,10 @@ public class MediaImageGenerateCapability implements Capability {
             }
             String ids = String.join(",", fileIds.stream().map(String::valueOf).toList());
             return CapabilityResult.success(ReactPrompt.MEDIA_IMAGE_GENERATED.formatted(ids));
-        } catch (BusinessException | IllegalArgumentException | IOException ex) {
-            return CapabilityResult.failure("生成或入库失败", "换个描述再试一次");
+        } catch (BusinessException ex) {
+            return CapabilityResult.failure(ex.getMessage(), ReactPrompt.MEDIA_FAILURE_NEXT);
+        } catch (IllegalArgumentException | IOException ex) {
+            return CapabilityResult.failure("图片入库失败", ReactPrompt.MEDIA_FAILURE_NEXT);
         }
     }
 

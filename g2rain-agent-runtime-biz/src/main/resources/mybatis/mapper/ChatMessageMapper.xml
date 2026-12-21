@@ -500,6 +500,7 @@
                c.title AS title,
                m.role AS role,
                m.content AS content,
+               m.attachments AS attachments,
                m.created_at_ms AS createdAtMs
         FROM chat_message m
         LEFT JOIN chat_conversation c

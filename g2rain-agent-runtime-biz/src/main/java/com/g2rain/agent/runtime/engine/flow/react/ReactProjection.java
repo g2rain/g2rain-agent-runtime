@@ -9,11 +9,15 @@ import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
+import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.common.utils.Collections;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * ReAct 模型可见投影块的序列化模型。
@@ -309,8 +313,41 @@ public final class ReactProjection {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PriorTaskView(String taskId, @Nullable String goal, TaskStatus status, @Nullable String summary,
-                                @Nullable String request, @Nullable RejectedView rejected) {
+                                @Nullable String request, @Nullable RejectedView rejected,
+                                @Nullable List<FileView> files) {
 
+    }
+
+    /**
+     * 前情或检索命中里一个可引用文件的最小视图。
+     *
+     * @param fileId 文件库 ID
+     * @param type   附件类型名（如 {@code IMAGE}、{@code VIDEO}）
+     * @param name   文件名或标题
+     */
+    public record FileView(Long fileId, String type, String name) {
+
+        /**
+         * 只保留带 fileId 的附件，转成文件视图；没有时为 {@code null}。
+         *
+         * @param attachments 附件；可空
+         * @return 文件视图；空则为 {@code null}
+         */
+        public static @Nullable List<FileView> listOf(@Nullable List<Attachment> attachments) {
+            if (Collections.isEmpty(attachments)) {
+                return null;
+            }
+            List<FileView> files = new ArrayList<>();
+            for (Attachment attachment : attachments) {
+                Long fileId = attachment.fileId();
+                // 无 fileId 的（表格、生成中）不进视图
+                if (Objects.isNull(fileId)) {
+                    continue;
+                }
+                files.add(new FileView(fileId, attachment.type().name(), attachment.title()));
+            }
+            return files.isEmpty() ? null : files;
+        }
     }
 
     /**

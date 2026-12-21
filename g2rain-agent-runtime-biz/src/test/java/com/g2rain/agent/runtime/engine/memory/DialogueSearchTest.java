@@ -4,9 +4,12 @@ import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.dao.ChatMessageDao;
 import com.g2rain.agent.runtime.dao.po.DialogueHit;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueScope;
+import com.g2rain.agent.runtime.engine.state.StateCodec;
 import com.g2rain.agent.runtime.engine.tools.ToolRejectedException;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.spi.AttachmentType;
 import com.g2rain.agent.runtime.support.PromptClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +18,7 @@ import java.time.ZoneId;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -85,6 +89,23 @@ class DialogueSearchTest {
         assertEquals(RuntimeErrorCode.DIALOGUE_SEARCH_INVALID, rejected("订单", null, null, null, 0).error());
         verify(dao, never()).searchDialogue(any(), nullable(String.class), nullable(Long.class), any(),
             nullable(Long.class), nullable(Long.class), anyInt(), anyInt());
+    }
+
+    @Test
+    void hit_withImageAttachment_exposesFileId() {
+        DialogueHit withImage = hit("m1");
+        withImage.setAttachments(StateCodec.attachmentsJson(List.of(
+            new Attachment(AttachmentType.IMAGE, "a.png", "一只猫", 9L))));
+        when(dao.searchDialogue(any(), nullable(String.class), nullable(Long.class), any(), nullable(Long.class),
+            nullable(Long.class), anyInt(), anyInt())).thenReturn(List.of(withImage));
+
+        DialogueSearch.View result = search.search("订单 金额", null, null, null, null, 9L, 7L, "c1",
+            ZoneId.systemDefault());
+
+        assertEquals(1, result.items().size());
+        var files = result.items().getFirst().files();
+        assertNotNull(files);
+        assertEquals(9L, files.getFirst().fileId());
     }
 
     private ToolRejectedException rejected(String keywords, String scope, String since, String until, Integer page) {

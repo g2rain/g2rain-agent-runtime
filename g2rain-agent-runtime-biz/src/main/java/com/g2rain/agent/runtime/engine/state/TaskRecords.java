@@ -1,10 +1,15 @@
 package com.g2rain.agent.runtime.engine.state;
 
 
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
+import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
+import org.jspecify.annotations.Nullable;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -40,7 +45,7 @@ final class TaskRecords {
         return new TaskRecord(task.getTaskId(), task.getAgentId(), task.getGoalSummary(),
             task.getStatus(), task.getFinalMessage(), RuntimeUtils.clip(task.getRequest(), REQUEST_MAX_CHARS),
             task.getRejected(), task.getGoalMet(), entityKeys(task.getTaskId(), scope),
-            System.currentTimeMillis());
+            attachments(task.getTaskId(), scope), System.currentTimeMillis());
     }
 
     /**
@@ -56,5 +61,51 @@ final class TaskRecords {
             .map(Map.Entry::getKey)
             .sorted()
             .toList();
+    }
+
+    /**
+     * 本任务带 fileId 的附件：对话消息上的，加上本轮还没落成消息的回复附件，按 fileId 去重。
+     *
+     * @param taskId 任务 id
+     * @param scope  本轮视图
+     * @return 附件列表；没有时为空列表
+     */
+    private static List<Attachment> attachments(String taskId, DefaultTurnScope scope) {
+        // 保序去重：先对话里出现的，再补本轮回复附件
+        Map<Long, Attachment> byFileId = new LinkedHashMap<>();
+        for (DialogueMessage message : scope.allDialogue()) {
+            // 只收本任务的 USER / AGENT 发言
+            if (!Objects.equals(taskId, message.getTaskId())) {
+                continue;
+            }
+            DialogueRole role = message.getRole();
+            if (role != DialogueRole.USER && role != DialogueRole.AGENT) {
+                continue;
+            }
+            collect(byFileId, message.getAttachments());
+        }
+        // 本轮生成结果可能还没 append 成最终回复
+        collect(byFileId, scope.attachments());
+        return List.copyOf(byFileId.values());
+    }
+
+    /**
+     * 把带 fileId 的附件写入去重表。
+     *
+     * @param byFileId    按 fileId 去重的收集表
+     * @param attachments 附件；可空
+     */
+    private static void collect(Map<Long, Attachment> byFileId, @Nullable List<Attachment> attachments) {
+        if (Objects.isNull(attachments) || attachments.isEmpty()) {
+            return;
+        }
+        for (Attachment attachment : attachments) {
+            Long fileId = attachment.fileId();
+            // 无 fileId 的（表格、生成中）不进任务记录
+            if (Objects.isNull(fileId)) {
+                continue;
+            }
+            byFileId.putIfAbsent(fileId, attachment);
+        }
     }
 }

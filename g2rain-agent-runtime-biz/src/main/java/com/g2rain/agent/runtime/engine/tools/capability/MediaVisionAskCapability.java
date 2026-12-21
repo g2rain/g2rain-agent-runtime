@@ -159,7 +159,7 @@ public class MediaVisionAskCapability implements Capability {
                     RuntimeMessage.ERROR_MEDIA_MODEL_MISSING.text(),
                     "当前没有可用的看图模型，改为根据已有文字描述继续");
             }
-            return CapabilityResult.failure("读取文件或模型调用失败", "确认文件仍在本会话中后再试");
+            return CapabilityResult.failure(ex.getMessage(), ReactPrompt.MEDIA_FAILURE_NEXT);
         }
     }
 

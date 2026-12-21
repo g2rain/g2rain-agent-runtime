@@ -97,7 +97,7 @@ class PlanDrafterTest {
 
     private static TaskRecord record(String taskId, String goal, String summary, String request) {
         return new TaskRecord(taskId, 1L, goal, TaskStatus.SUCCEEDED, summary, request, null, null,
-            List.of(), 1L);
+            List.of(), List.of(), 1L);
     }
 
     private static Skill skill() {

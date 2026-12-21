@@ -397,7 +397,7 @@ class TurnFlushPlanChangeTest {
     }
 
     private static TaskRecord recordOf(String taskId, TaskStatus status) {
-        return new TaskRecord(taskId, 1L, "goal", status, "done", null, null, null, List.of(),
+        return new TaskRecord(taskId, 1L, "goal", status, "done", null, null, null, List.of(), List.of(),
             System.currentTimeMillis());
     }
 

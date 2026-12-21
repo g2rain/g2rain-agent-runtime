@@ -40,6 +40,11 @@ public class DialogueHit {
     private @Nullable String content;
 
     /**
+     * 附件 JSON；无附件时为空。
+     */
+    private @Nullable String attachments;
+
+    /**
      * 创建时间，毫秒。
      */
     private Long createdAtMs;
