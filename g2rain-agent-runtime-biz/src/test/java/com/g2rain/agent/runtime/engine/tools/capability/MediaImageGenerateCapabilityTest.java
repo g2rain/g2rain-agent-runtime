@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.tools.capability;
 
 import com.g2rain.agent.runtime.client.FileObjectClient;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.spi.AttachmentType;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -47,6 +49,8 @@ class MediaImageGenerateCapabilityTest {
 
     private ModelGateway gateway;
 
+    private TurnMediaSupport media;
+
     private MediaImageGenerateCapability capability;
 
     private CapabilityContext context;
@@ -57,7 +61,8 @@ class MediaImageGenerateCapabilityTest {
     void setUp() {
         files = mock(FileObjectClient.class);
         gateway = mock(ModelGateway.class);
-        capability = new MediaImageGenerateCapability(files, gateway, new RuntimeProperties());
+        media = mock(TurnMediaSupport.class);
+        capability = new MediaImageGenerateCapability(files, gateway, new RuntimeProperties(), media);
         context = mock(CapabilityContext.class);
         when(context.replyAttachments()).thenAnswer(_ -> List.copyOf(reply));
         org.mockito.Mockito.doAnswer(invocation -> {
@@ -128,6 +133,26 @@ class MediaImageGenerateCapabilityTest {
         verify(gateway).generateImage(captor.capture());
         assertThat(captor.getValue().getSize()).isEqualTo("1024x1024");
         assertThat(captor.getValue().getModel()).isNull();
+    }
+
+    @Test
+    void call_withImageFileIds_setsReferenceImages() {
+        ObjectNode args = args("按参考图生成");
+        ArrayNode ids = args.putArray("imageFileIds");
+        ids.add(9L);
+        ids.add(10L);
+        when(media.referenceImages(ids, context))
+            .thenReturn(List.of("data:image/png;base64,abc", "data:image/png;base64,def"));
+        when(gateway.generateImage(any())).thenReturn(responseUrl("https://cdn.example/a.png"));
+        when(files.importFromUrl(any())).thenReturn(Result.success(file(101L, "generated.png")));
+
+        CapabilityResult result = capability.call(new CapabilityCall(args, context));
+
+        assertThat(result.ok()).isTrue();
+        ArgumentCaptor<ImageGenerationRequest> captor = ArgumentCaptor.forClass(ImageGenerationRequest.class);
+        verify(gateway).generateImage(captor.capture());
+        assertThat(captor.getValue().getImages())
+            .containsExactly("data:image/png;base64,abc", "data:image/png;base64,def");
     }
 
     private static ObjectNode args(String prompt) {

@@ -55,7 +55,7 @@ class MediaVisionAskCapabilityTest {
         gateway = mock(ModelGateway.class);
         TurnMediaSupport media = new TurnMediaSupport(files, gateway, new RuntimeProperties(),
             mock(RuntimeStateFacade.class), mock(com.g2rain.agent.runtime.service.MediaGenerationService.class));
-        capability = new MediaVisionAskCapability(files, gateway, media);
+        capability = new MediaVisionAskCapability(gateway, media);
         context = mock(CapabilityContext.class);
         when(context.organId()).thenReturn(1L);
     }

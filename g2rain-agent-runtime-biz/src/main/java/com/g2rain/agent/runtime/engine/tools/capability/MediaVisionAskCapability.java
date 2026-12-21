@@ -1,6 +1,5 @@
 package com.g2rain.agent.runtime.engine.tools.capability;
 
-import com.g2rain.agent.runtime.client.FileObjectClient;
 import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
@@ -14,8 +13,6 @@ import com.g2rain.agent.runtime.spi.ToolKind;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.basis.vo.FileObjectVo;
 import com.g2rain.common.exception.BusinessException;
-import com.g2rain.common.model.Result;
-import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import com.g2rain.model.nexus.enums.ModelCapability;
@@ -53,11 +50,6 @@ public class MediaVisionAskCapability implements Capability {
     private static final String ARG_QUESTION = "question";
 
     /**
-     * 文件库。
-     */
-    private final FileObjectClient files;
-
-    /**
      * 模型网关。
      */
     private final ModelGateway modelGateway;
@@ -73,12 +65,10 @@ public class MediaVisionAskCapability implements Capability {
     private final CapabilitySpec spec;
 
     /**
-     * @param files        文件库客户端
      * @param modelGateway 模型网关
      * @param media        媒体支持
      */
-    public MediaVisionAskCapability(FileObjectClient files, ModelGateway modelGateway, TurnMediaSupport media) {
-        this.files = files;
+    public MediaVisionAskCapability(ModelGateway modelGateway, TurnMediaSupport media) {
         this.modelGateway = modelGateway;
         this.media = media;
         this.spec = new CapabilitySpec(
@@ -127,7 +117,7 @@ public class MediaVisionAskCapability implements Capability {
             return CapabilityResult.failure("文件不属于本会话", "改用本会话里出现过的附件文件 ID");
         }
         try {
-            FileObjectVo file = loadOwned(call.context().organId(), fileId);
+            FileObjectVo file = media.loadOwned(call.context().organId(), fileId);
             ModelCapability require = TurnMediaSupport.capabilityOf(file.getContentType());
             ContentPart part;
             if (require == ModelCapability.VIDEO) {
@@ -180,28 +170,5 @@ public class MediaVisionAskCapability implements Capability {
         question.put("description", "要就该图片或视频提出的问题");
         schema.putArray("required").add(ARG_FILE_ID).add(ARG_QUESTION);
         return schema;
-    }
-
-    /**
-     * 按 ID 取本机构的文件。
-     *
-     * @param organId 机构 ID
-     * @param fileId  文件 ID
-     * @return 文件；对不上时失败结果由调用方转成 capability 失败
-     */
-    private FileObjectVo loadOwned(Long organId, long fileId) {
-        Result<List<FileObjectVo>> result = files.selectByIds(List.of(fileId));
-        if (Objects.isNull(result) || result.getStatus() != Result.STATUS_SUCCESS) {
-            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "file select");
-        }
-        if (Collections.isEmpty(result.getData())) {
-            throw new BusinessException(RuntimeErrorCode.ATTACHMENT_INVALID);
-        }
-        for (FileObjectVo file : result.getData()) {
-            if (Objects.equals(file.getId(), fileId) && Objects.equals(file.getOrganId(), organId)) {
-                return file;
-            }
-        }
-        throw new BusinessException(RuntimeErrorCode.ATTACHMENT_INVALID);
     }
 }

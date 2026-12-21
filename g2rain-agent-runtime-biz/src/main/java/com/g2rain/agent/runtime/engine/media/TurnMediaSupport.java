@@ -16,6 +16,7 @@ import com.g2rain.agent.runtime.service.MediaGenerationService;
 import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.spi.AttachmentStatus;
 import com.g2rain.agent.runtime.spi.AttachmentType;
+import com.g2rain.agent.runtime.spi.CapabilityContext;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.agent.runtime.vo.MediaGenerationVo;
 import com.g2rain.basis.vo.FileObjectVo;
@@ -37,6 +38,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -429,6 +431,74 @@ public class TurnMediaSupport {
     }
 
     /**
+     * 按 ID 取本机构的文件；查不到或机构不符按附件无效。
+     *
+     * @param organId 机构 ID
+     * @param fileId  文件 ID
+     * @return 文件
+     */
+    public FileObjectVo loadOwned(Long organId, long fileId) {
+        Result<List<FileObjectVo>> result = files.selectByIds(List.of(fileId));
+        // 文件库调用失败按依赖不可用
+        if (Objects.isNull(result) || result.getStatus() != Result.STATUS_SUCCESS) {
+            throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "file select");
+        }
+        // 空结果：附件无效
+        if (Collections.isEmpty(result.getData())) {
+            throw new BusinessException(RuntimeErrorCode.ATTACHMENT_INVALID);
+        }
+        for (FileObjectVo file : result.getData()) {
+            // 同时对上 ID 与机构才算本机构文件
+            if (Objects.equals(file.getId(), fileId) && Objects.equals(file.getOrganId(), organId)) {
+                return file;
+            }
+        }
+        throw new BusinessException(RuntimeErrorCode.ATTACHMENT_INVALID);
+    }
+
+    /**
+     * 把本会话里的一张图片收成 data URL，供图片/视频生成当参考图。
+     * <p>
+     * 文件必须已出现在本会话，且 MIME 是图片；否则按附件无效。
+     * </p>
+     *
+     * @param context 能力调用现场（会话文件归属与机构）
+     * @param fileId  本会话图片文件 ID
+     * @return 图片 data URL
+     */
+    public String referenceImageDataUrl(CapabilityContext context, long fileId) {
+        // 不是本会话附件或生成结果：不能当参考图
+        if (!context.conversationContainsFile(fileId)) {
+            throw new BusinessException(RuntimeErrorCode.ATTACHMENT_INVALID);
+        }
+        FileObjectVo file = loadOwned(context.organId(), fileId);
+        // 非图片（如视频）不能作参考图
+        if (capabilityOf(file.getContentType()) != ModelCapability.VISION) {
+            throw new BusinessException(RuntimeErrorCode.ATTACHMENT_INVALID);
+        }
+        return imageDataUrl(null, fileId, file.getContentType());
+    }
+
+    /**
+     * 把入参里的文件 ID 收成参考图 data URL；节点为空、不是数组或为空数组时返回空列表。
+     *
+     * @param idsNode imageFileIds 节点；可空
+     * @param context 能力调用现场
+     * @return data URL 列表
+     */
+    public List<String> referenceImages(@Nullable JsonNode idsNode, CapabilityContext context) {
+        // 没传、不是数组、空数组：没有参考图
+        if (Objects.isNull(idsNode) || !idsNode.isArray() || idsNode.isEmpty()) {
+            return List.of();
+        }
+        List<String> images = new ArrayList<>(idsNode.size());
+        for (JsonNode idNode : idsNode) {
+            images.add(referenceImageDataUrl(context, idNode.longValue()));
+        }
+        return images;
+    }
+
+    /**
      * 取图片 data URL：本轮缓存命中则直接返回，否则读内容并缓存。
      *
      * @param turn        本轮视图；可空，空则不读写本轮缓存
@@ -486,7 +556,7 @@ public class TurnMediaSupport {
         if (Objects.isNull(fileId)) {
             throw new BusinessException(RuntimeErrorCode.ATTACHMENT_INVALID);
         }
-        FileObjectVo file = requireOwned(turn.organId(), fileId);
+        FileObjectVo file = loadOwned(turn.organId(), fileId);
         ModelCapability require = capabilityOf(file.getContentType());
         ContentPart part;
         if (require == ModelCapability.VIDEO) {
@@ -529,22 +599,6 @@ public class TurnMediaSupport {
     }
 
     /**
-     * 文件必须属于本机构，否则按附件无效。
-     *
-     * @param organId 本轮机构
-     * @param fileId  文件 ID
-     * @return 文件
-     */
-    private FileObjectVo requireOwned(Long organId, Long fileId) {
-        Map<Long, FileObjectVo> byId = filesById(List.of(fileId));
-        FileObjectVo file = byId.get(fileId);
-        if (Objects.isNull(file) || !Objects.equals(file.getOrganId(), organId)) {
-            throw new BusinessException(RuntimeErrorCode.ATTACHMENT_INVALID);
-        }
-        return file;
-    }
-
-    /**
      * 取 MIME，供还没缓存 data URL 时拼图片块。
      *
      * @param fileId  文件 ID
@@ -552,7 +606,7 @@ public class TurnMediaSupport {
      * @return MIME；可空
      */
     private @Nullable String contentTypeOf(Long fileId, Long organId) {
-        return requireOwned(organId, fileId).getContentType();
+        return loadOwned(organId, fileId).getContentType();
     }
 
     /**

@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.tools.capability;
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.dto.MediaGenerationAddDto;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.service.MediaGenerationService;
 import com.g2rain.agent.runtime.spi.Attachment;
@@ -14,14 +15,17 @@ import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.spi.ToolKind;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.common.exception.BusinessException;
+import com.g2rain.common.utils.Collections;
 import com.g2rain.common.utils.Moments;
 import com.g2rain.common.utils.Strings;
 import com.g2rain.common.web.PrincipalContextHolder;
 import com.g2rain.model.nexus.dto.VideoGenerationRequest;
+import com.g2rain.model.nexus.enums.VideoImageRole;
 import com.g2rain.model.nexus.vo.VideoGenerationResponse;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -54,6 +58,16 @@ public class MediaVideoGenerateCapability implements Capability {
     private static final String ARG_SIZE = "size";
 
     /**
+     * 入参：本会话参考图片文件 ID。
+     */
+    private static final String ARG_IMAGE_FILE_IDS = "imageFileIds";
+
+    /**
+     * 入参：参考图用法。
+     */
+    private static final String ARG_IMAGE_ROLE = "imageRole";
+
+    /**
      * 模型网关。
      */
     private final ModelGateway modelGateway;
@@ -69,6 +83,11 @@ public class MediaVideoGenerateCapability implements Capability {
     private final RuntimeProperties properties;
 
     /**
+     * 本轮媒体：把会话图片收成参考图 data URL。
+     */
+    private final TurnMediaSupport media;
+
+    /**
      * 启动时固定的工具说明。
      */
     private final CapabilitySpec spec;
@@ -77,12 +96,14 @@ public class MediaVideoGenerateCapability implements Capability {
      * @param modelGateway     模型网关
      * @param mediaGenerations 异步生成记录
      * @param properties       运行时配置
+     * @param media            媒体支持
      */
     public MediaVideoGenerateCapability(ModelGateway modelGateway, MediaGenerationService mediaGenerations,
-                                        RuntimeProperties properties) {
+                                        RuntimeProperties properties, TurnMediaSupport media) {
         this.modelGateway = modelGateway;
         this.mediaGenerations = mediaGenerations;
         this.properties = properties;
+        this.media = media;
         this.spec = new CapabilitySpec(
             "builtin_media_video",
             "生成视频",
@@ -112,6 +133,25 @@ public class MediaVideoGenerateCapability implements Capability {
         String prompt = promptNode.asString().trim();
         String seconds = optionalString(arguments.get(ARG_SECONDS));
         String size = optionalString(arguments.get(ARG_SIZE));
+        JsonNode idsNode = arguments.get(ARG_IMAGE_FILE_IDS);
+        int imageCount = Objects.nonNull(idsNode) && idsNode.isArray() ? idsNode.size() : 0;
+        String imageRoleRaw = optionalString(arguments.get(ARG_IMAGE_ROLE));
+        // 传了参考图文件 ID 就必须带 imageRole
+        if (imageCount > 0 && Objects.isNull(imageRoleRaw)) {
+            return CapabilityResult.failure("缺少 imageRole", "生成视频带参考图时请指定 imageRole");
+        }
+        VideoImageRole imageRole = null;
+        if (Objects.nonNull(imageRoleRaw)) {
+            try {
+                imageRole = VideoImageRole.valueOf(imageRoleRaw);
+            } catch (IllegalArgumentException ex) {
+                return CapabilityResult.failure("imageRole 无效", "请使用 FIRST_FRAME 或 REFERENCE");
+            }
+        }
+        // 首帧只能正好 1 张
+        if (imageRole == VideoImageRole.FIRST_FRAME && imageCount != 1) {
+            return CapabilityResult.failure("首帧参考图必须正好 1 张", "FIRST_FRAME 只能传 1 张图片");
+        }
         int max = properties.getMedia().getVideoMaxPerTurn();
         if (countVideos(call.context().replyAttachments()) >= max) {
             return CapabilityResult.failure("本轮生成视频已达上限", "本轮不要再生成视频");
@@ -124,6 +164,11 @@ public class MediaVideoGenerateCapability implements Capability {
             }
             if (Objects.nonNull(size)) {
                 request.setSize(size);
+            }
+            List<String> images = media.referenceImages(idsNode, call.context());
+            if (Collections.isNotEmpty(images)) {
+                request.setImages(images);
+                request.setImageRole(imageRole);
             }
             VideoGenerationResponse response = modelGateway.submitVideo(request);
             if (Strings.isBlank(response.getId())) {
@@ -176,7 +221,7 @@ public class MediaVideoGenerateCapability implements Capability {
     }
 
     /**
-     * 入参 Schema：prompt 必填，seconds、size 可选。
+     * 入参 Schema：prompt 必填，seconds、size、imageFileIds、imageRole 可选。
      *
      * @return JSON Schema
      */
@@ -193,6 +238,18 @@ public class MediaVideoGenerateCapability implements Capability {
         ObjectNode size = properties.putObject(ARG_SIZE);
         size.put("type", "string");
         size.put("description", "输出尺寸或比例");
+        ObjectNode imageFileIds = properties.putObject(ARG_IMAGE_FILE_IDS);
+        imageFileIds.put("type", "array");
+        imageFileIds.put("description", "本会话中作为参考的图片文件 ID");
+        imageFileIds.putObject("items").put("type", "integer");
+        ObjectNode imageRole = properties.putObject(ARG_IMAGE_ROLE);
+        imageRole.put("type", "string");
+        imageRole.put("description",
+            "FIRST_FRAME 以该图作为视频开头画面（仅 1 张）；REFERENCE 让视频中的主体保持参考图的样子");
+        ArrayNode roleEnum = imageRole.putArray("enum");
+        for (VideoImageRole role : VideoImageRole.values()) {
+            roleEnum.add(role.name());
+        }
         schema.putArray("required").add(ARG_PROMPT);
         return schema;
     }

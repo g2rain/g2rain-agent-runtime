@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.engine.tools.capability;
 
 import com.g2rain.agent.runtime.client.FileObjectClient;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.spi.AttachmentType;
@@ -56,6 +57,11 @@ public class MediaImageGenerateCapability implements Capability {
     private static final String ARG_SIZE = "size";
 
     /**
+     * 入参：本会话参考图片文件 ID。
+     */
+    private static final String ARG_IMAGE_FILE_IDS = "imageFileIds";
+
+    /**
      * 按地址导入时的缺省文件名。
      */
     private static final String DEFAULT_NAME = "generated.png";
@@ -76,6 +82,11 @@ public class MediaImageGenerateCapability implements Capability {
     private final RuntimeProperties properties;
 
     /**
+     * 本轮媒体：把会话图片收成参考图 data URL。
+     */
+    private final TurnMediaSupport media;
+
+    /**
      * 启动时固定的工具说明。
      */
     private final CapabilitySpec spec;
@@ -84,12 +95,14 @@ public class MediaImageGenerateCapability implements Capability {
      * @param files        文件库客户端
      * @param modelGateway 模型网关
      * @param properties   运行时配置
+     * @param media        媒体支持
      */
     public MediaImageGenerateCapability(FileObjectClient files, ModelGateway modelGateway,
-                                        RuntimeProperties properties) {
+                                        RuntimeProperties properties, TurnMediaSupport media) {
         this.files = files;
         this.modelGateway = modelGateway;
         this.properties = properties;
+        this.media = media;
         this.spec = new CapabilitySpec(
             "builtin_media_image",
             "生成图片",
@@ -98,7 +111,7 @@ public class MediaImageGenerateCapability implements Capability {
             false,
             ToolKind.SESSION,
             "按描述生成图片",
-            "写清画面内容；可选 size。本轮张数有上限。");
+            "写清画面内容；可选 size。本轮张数有上限。要以会话中的图片为参考时传 imageFileIds。");
     }
 
     @Override
@@ -128,6 +141,11 @@ public class MediaImageGenerateCapability implements Capability {
             request.setPrompt(prompt);
             if (Objects.nonNull(size)) {
                 request.setSize(size);
+            }
+            // 有参考图文件 ID：逐个收成 data URL 交给 nexus
+            List<String> images = media.referenceImages(arguments.get(ARG_IMAGE_FILE_IDS), call.context());
+            if (Collections.isNotEmpty(images)) {
+                request.setImages(images);
             }
             ImageGenerationResponse response = modelGateway.generateImage(request);
             List<ImageGenerationResponse.ImageData> data = response.getData();
@@ -219,7 +237,7 @@ public class MediaImageGenerateCapability implements Capability {
     }
 
     /**
-     * 入参 Schema：prompt 必填，size 可选。
+     * 入参 Schema：prompt 必填，size、imageFileIds 可选。
      *
      * @return JSON Schema
      */
@@ -233,6 +251,10 @@ public class MediaImageGenerateCapability implements Capability {
         ObjectNode size = properties.putObject(ARG_SIZE);
         size.put("type", "string");
         size.put("description", "输出尺寸，如 1024x1024");
+        ObjectNode imageFileIds = properties.putObject(ARG_IMAGE_FILE_IDS);
+        imageFileIds.put("type", "array");
+        imageFileIds.put("description", "本会话中作为参考的图片文件 ID");
+        imageFileIds.putObject("items").put("type", "integer");
         schema.putArray("required").add(ARG_PROMPT);
         return schema;
     }
