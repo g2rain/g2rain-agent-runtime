@@ -64,9 +64,14 @@ public final class ReactPrompt {
     public static final String USER_WITH_ATTACHMENT_SEP = "\n\n";
 
     /**
-     * 单条附件描述行：占位符依次为文件名、描述（或生成状态名）。
+     * 单条附件描述行（无文件 ID）：占位符依次为文件名、描述（或生成状态名）。
      */
     public static final String ATTACHMENT_DESC_LINE = "%s：%s";
+
+    /**
+     * 有画面描述且带文件 ID 的附件行：占位符依次为文件名、文件 ID、描述。
+     */
+    public static final String ATTACHMENT_DESC_WITH_ID_LINE = "%s（文件 ID：%s）：%s";
 
     /**
      * 已完成或已有文件的附件行：占位符依次为文件名、文件 ID。
@@ -74,7 +79,7 @@ public final class ReactPrompt {
     public static final String ATTACHMENT_FILE_ID_LINE = "%s：文件 ID：%s";
 
     /**
-     * 正文拼上图片/视频附件信息。有描述写描述；已完成写文件 ID；生成中、失败写状态。
+     * 正文拼上图片/视频附件信息。有描述写描述（有文件 ID 时一并带上）；已完成写文件 ID；生成中、失败写状态。
      *
      * <p>已经以同一段结尾时不再追加，调度和分类各拼一次也不会重复。</p>
      *
@@ -95,9 +100,14 @@ public final class ReactPrompt {
                 continue;
             }
             String title = Objects.toString(attachment.title(), "");
-            // 有画面描述：优先拼描述（用户上传）
+            // 有画面描述：有文件 ID 时一并写出，方便参考图等引用；否则只写描述
             if (Strings.isNotBlank(attachment.content())) {
-                lines.add(ATTACHMENT_DESC_LINE.formatted(title, attachment.content().trim()));
+                if (Objects.nonNull(attachment.fileId())) {
+                    lines.add(ATTACHMENT_DESC_WITH_ID_LINE.formatted(title, attachment.fileId(),
+                        attachment.content().trim()));
+                } else {
+                    lines.add(ATTACHMENT_DESC_LINE.formatted(title, attachment.content().trim()));
+                }
                 continue;
             }
             AttachmentStatus status = attachment.status();

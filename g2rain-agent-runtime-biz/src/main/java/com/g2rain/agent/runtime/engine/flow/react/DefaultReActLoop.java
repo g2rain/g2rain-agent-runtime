@@ -811,6 +811,7 @@ public class DefaultReActLoop implements ReActLoop {
 
     /**
      * 用户诉求：开任务时的用户原文，摘要会丢细节；续跑补参时追问回答另经历史传入，不替换总诉求。
+     * 诉求原文后会附上本轮图片和视频附件行（含文件 ID）。
      *
      * @param context 循环上下文
      * @return 诉求原文；可空
@@ -819,6 +820,7 @@ public class DefaultReActLoop implements ReActLoop {
         return context.frame().turn().task()
             .map(TaskMetadata::getRequest)
             .filter(Strings::isNotBlank)
+            .map(request -> context.frame().turn().userInputWithAttachments(request))
             .orElseGet(() -> Strings.blankToNull(Strings.trim(context.frame().userInputWithAttachments())));
     }
 

@@ -112,7 +112,7 @@ public class MediaVideoGenerateCapability implements Capability {
             false,
             ToolKind.SESSION,
             "按描述生成视频",
-            "写清画面内容；可选 seconds、size。本轮条数有上限。");
+            "写清画面内容；可选 seconds、size。本轮条数有上限。要以会话中的图片为参考时传 imageFileIds，并指定 imageRole。");
     }
 
     @Override
