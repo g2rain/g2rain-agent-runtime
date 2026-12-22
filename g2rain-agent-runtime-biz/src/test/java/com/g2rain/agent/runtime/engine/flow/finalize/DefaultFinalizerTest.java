@@ -1,5 +1,6 @@
 package com.g2rain.agent.runtime.engine.flow.finalize;
 
+import com.g2rain.agent.runtime.domain.decision.IntentResult;
 import com.g2rain.agent.runtime.domain.decision.TurnMode;
 import com.g2rain.agent.runtime.domain.execute.ExecutorResult;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
@@ -117,6 +118,31 @@ class DefaultFinalizerTest {
         assertThat(result.getStatus()).isEqualTo(TurnStatus.WAITING);
         assertThat(result.getContent()).isEqualTo("请补充订单号");
         assertThat(result.getAllowedActions()).containsExactly(ResumeAction.REPLY, ResumeAction.CANCEL);
+        assertThat(meta.getStatus()).isEqualTo(TaskStatus.SUSPENDED);
+    }
+
+    /**
+     * 挂起期间只回复：正文保留本轮答复，动作列表仍取自检查点，任务保持挂起。
+     */
+    @Test
+    void suspended_replyOnlyKeepsReply() {
+        TaskMetadata meta = meta(TaskStatus.SUSPENDED);
+        TaskCheckpoint checkpoint = new TaskCheckpoint();
+        checkpoint.setType(CheckpointType.APPROVAL);
+        checkpoint.setQuestion("请确认是否执行");
+        checkpoint.setAllowedActions(List.of(ResumeAction.CONFIRM, ResumeAction.REJECT));
+        TurnContext ctx = new TurnContext(request(), turn(meta, checkpoint));
+        ctx.setDecision(new TurnDecision(TurnMode.REPLY_ONLY, null));
+        IntentResult intent = new IntentResult();
+        intent.setMode(TurnMode.REPLY_ONLY);
+        intent.setUserReply("待确认的操作不能直接修改");
+        ctx.setIntentResult(intent);
+
+        TurnResult result = finalizer.finalize(ctx);
+
+        assertThat(result.getStatus()).isEqualTo(TurnStatus.WAITING);
+        assertThat(result.getContent()).isEqualTo("待确认的操作不能直接修改");
+        assertThat(result.getAllowedActions()).containsExactly(ResumeAction.CONFIRM, ResumeAction.REJECT);
         assertThat(meta.getStatus()).isEqualTo(TaskStatus.SUSPENDED);
     }
 

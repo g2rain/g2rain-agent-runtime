@@ -150,8 +150,10 @@ public final class DefaultFinalizer implements Finalizer {
         if (status == TaskStatus.SUSPENDED) {
             TaskCheckpoint checkpoint = turn.checkpoint().orElse(null);
             if (Objects.nonNull(checkpoint)) {
-                // 挂起时以检查点问题为准：审批问题已拼入待执行参数
-                if (Strings.isNotBlank(checkpoint.getQuestion())) {
+                // 本轮推进了任务才以检查点问题为准（审批问题已拼入待执行参数）；只回复时保留本轮答复
+                TurnDecision decision = ctx.getDecision();
+                boolean replyOnly = Objects.nonNull(decision) && decision.mode().skipsTask();
+                if (!replyOnly && Strings.isNotBlank(checkpoint.getQuestion())) {
                     content = checkpoint.getQuestion();
                 }
                 if (Collections.isEmpty(allowed) && Collections.isNotEmpty(checkpoint.getAllowedActions())) {

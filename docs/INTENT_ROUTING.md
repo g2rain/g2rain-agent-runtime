@@ -61,8 +61,8 @@ DefaultTurnDispatcher（调度器）
 DefaultAgentResolver（选人）
  显式 agentId → 续跑锁任务 Agent → 意图 agentId（仅选人模式）→ 当前任务 Agent → 前情 Agent → 租户唯一 Agent → 无人可选
 
-DefaultFinalizer（收口，不改动）
- UNCERTAIN / REPLY_ONLY 输出 IntentResult.userReply
+DefaultFinalizer（收口）
+ UNCERTAIN / REPLY_ONLY 输出 IntentResult.userReply，任务仍挂起时保留检查点的按钮
 ```
 
 ### 2.1 场景与可选模式
@@ -279,7 +279,7 @@ WRITE_PENDING（有进行中的任务，其中一项写操作在等用户确认�
 | `engine.flow.entry.DefaultTurnEntryGuard` | FOLLOW_UP 断点默认 REPLY 续跑 |
 | `i18n.RuntimeMessage` | `ROUTE_UNCERTAIN` 只改文案，不改名；用户可见文案按请求语言从 Infra 的 `AGENT_RUNTIME` 消息集中读取，缺失时回退中文 |
 
-`IntentResult.useContinuity` 保留，由 mode 推导；现有读取方不受影响。`DefaultFinalizer` 不改动：它对 UNCERTAIN / REPLY_ONLY 本就优先输出 `IntentResult.userReply`。
+`IntentResult.useContinuity` 保留，由 mode 推导；现有读取方不受影响。`DefaultFinalizer` 对 UNCERTAIN / REPLY_ONLY 输出 `IntentResult.userReply`；任务仍挂起时，按钮取自检查点，正文不用检查点问题替换。
 
 ### 5.1 TurnScene
 
