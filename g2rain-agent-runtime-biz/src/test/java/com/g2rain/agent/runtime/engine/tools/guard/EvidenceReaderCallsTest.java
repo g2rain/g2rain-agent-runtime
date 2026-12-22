@@ -125,6 +125,31 @@ class EvidenceReaderCallsTest {
             calls.getFirst().facts());
     }
 
+    /** 关联字段的值可作为所指类型对象的标识；类型不符或值不在其中不认。 */
+    @Test
+    void matchesEntityId_shouldAcceptRefFieldOfSameType() {
+        EvidenceHead read = head("e-read_local", "read_local", SideEffect.NONE, EvidenceStatus.SUCCESS, true);
+        when(scope.evidence()).thenReturn(List.of(read));
+        when(stateFacade.evidenceOf(turn, "n0")).thenReturn(List.of());
+        ExtractSpec extract = new ExtractSpec();
+        extract.setKey("items");
+        extract.setPath("data");
+        extract.setRefs(Map.of("groupId", "group", "ownerId", "owner"));
+        ToolSpec tool = new ToolSpec();
+        tool.setExtracts(List.of(extract));
+        SkillContract contract = mock(SkillContract.class);
+        when(contract.tool("read_local")).thenReturn(tool);
+        when(ctx.contract()).thenReturn(contract);
+        when(stateFacade.payload(turn, "t1", "e-read_local")).thenReturn(JsonCodecFactory.instance()
+            .str2node("{\"data\":[{\"id\":7,\"groupId\":\"21\",\"ownerId\":31}]}"));
+        JsonNodeFactory nodes = JsonNodeFactory.instance;
+
+        assertThat(reader.matchesEntityId(ctx, "group", nodes.stringNode("21"))).isTrue();
+        assertThat(reader.matchesEntityId(ctx, "owner", nodes.stringNode("31"))).isTrue();
+        assertThat(reader.matchesEntityId(ctx, "group", nodes.stringNode("31"))).isFalse();
+        assertThat(reader.matchesEntityId(ctx, "group", nodes.stringNode("99"))).isFalse();
+    }
+
     /** E8：完整入参未脱敏、未截短。 */
     @Test
     void e8_nodeCalls_argumentsMatchFullRequest() {

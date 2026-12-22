@@ -105,7 +105,7 @@ skill_contract
     │   └── entity
     ├── success { path, op, value }
     ├── error { code, message }
-    ├── extracts[] { key, path, fields, entity }
+    ├── extracts[] { key, path, fields, entity, refs }
     ├── verify { tool, args }
     └── returnDirect        直接作答的答复路径
 ```
@@ -227,7 +227,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | sources 中的值 | 匹配条件 |
 |---|---|
 | `USER` | 当前缺参追问断点（`MISSING_INPUT`）的 `expectedFields` 包含该参数；或最近对话中某条用户消息（归一化、去空白、小写后）包含该值（值长度 ≥ 2）；值首尾为英文字母或数字时，命中处前后不能紧挨英文字母或数字（「2012」中不认「12」），原文空白处视为边界 |
-| `EVIDENCE` | 值与本节点或任一上游节点（沿依赖边追溯，含委派）某条成功证据的抽取内容中的某个值完全相等；参数配置了 `entity` 时，改为值等于这些证据中该类型实体的标识。`builtin_evidence_read` 与来源核验都按此节点/上游范围校验；越界的 evidenceId 会被拒绝 |
+| `EVIDENCE` | 值与本节点或任一上游节点（沿依赖边追溯，含委派）某条成功证据的抽取内容中的某个值完全相等；参数配置了 `entity` 时，改为值等于这些证据中该类型实体的标识，或等于抽取项 `refs` 中指向该类型的字段的值。`builtin_evidence_read` 与来源核验都按此节点/上游范围校验；越界的 evidenceId 会被拒绝 |
 | `NODE_OUTPUT` / `SHARED` / `SESSION` | 以参数路径为键，在对应数据中查到相同的值 |
 | `PRIOR_TASK` | 值等于任务前情中某个实体的 id（实体来自查询或保存结果中配置了 `entity` 的抽取项）；参数配置了 `entity` 时还要求类型一致；配置了 `from: prior.*` 时按该路径比对 |
 | `PLATFORM` / `CONTRACT` | 不会匹配（这两类来源只能通过 `from`/`const` 产生） |
@@ -335,6 +335,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | `path` | 是 | 响应中的路径，如 `data`、`data.records` |
 | `fields` | 否 | 用于计数：`path` 指向对象时，任一字段有值算 1 条 |
 | `entity` | 否 | 实体识别：`{type, id, name, scalar}`，`id`/`name` 填字段名（默认 `id`、`name`）。对 `path` 下的对象或数组每一项生成实体；值为标量时按 `scalar` 命名成字段（如保存接口只回主键时 `"scalar":"id"`），未配 `scalar` 则标量不成实体。写工具以入参为底、返回为准合并后再按字段名取 id、name，其余简单值字段进入实体属性 |
+| `refs` | 否 | 关联字段：`{字段名: 实体类型}`，如 `{"categoryId":"category"}`，表示该字段的值是另一类对象的标识。只用于认定参数来源，不生成实体 |
 
 抽取结果的用途：
 

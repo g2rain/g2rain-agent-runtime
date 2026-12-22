@@ -146,12 +146,15 @@ public class EvidenceReader {
     }
 
     /**
-     * 参数值是否等于某条成功证据中指定类型实体的标识；按证据头上已抽出的实体比对，不读报文。
+     * 参数值是否等于某条成功证据中指定类型实体的标识。
+     *
+     * <p>先按证据头上已抽出的实体比对；没有时再看报文中指向该类型的关联字段，
+     * 如查到的文章带有所属分类的标识，可据此查询该分类。</p>
      *
      * @param ctx    当前工具执行上下文
      * @param type   实体类型
      * @param argVal 待比对的入参值
-     * @return 存在类型与标识都一致的实体
+     * @return 存在类型与标识都一致的实体或关联字段
      */
     public boolean matchesEntityId(ToolExecutionContext ctx, String type, JsonNode argVal) {
         if (!JSON.hasValue(argVal) || !argVal.isValueNode()) {
@@ -159,14 +162,77 @@ public class EvidenceReader {
         }
 
         String id = argVal.asString().trim();
-        for (OwnedEvidence owned : successfulEvidenceNewestFirst(ctx)) {
+        List<OwnedEvidence> evidence = successfulEvidenceNewestFirst(ctx);
+        for (OwnedEvidence owned : evidence) {
             List<EntitySeed> seeds = owned.head().entities();
-            if (seeds.isEmpty()) {
+            if (seeds.stream().anyMatch(seed -> type.equals(seed.type()) && id.equals(seed.id()))) {
+                return true;
+            }
+        }
+
+        return evidence.stream().anyMatch(owned -> refersTo(ctx, owned, type, id));
+    }
+
+    /**
+     * 证据的关联字段中是否有指向该类型且值等于标识的；工具没有这类字段时不读报文。
+     *
+     * @param ctx   当前工具执行上下文
+     * @param owned 带所属节点的证据
+     * @param type  实体类型
+     * @param id    对象标识
+     * @return 存在匹配的关联字段
+     */
+    private boolean refersTo(ToolExecutionContext ctx, OwnedEvidence owned, String type, String id) {
+        ToolSpec tool = toolOf(ctx, owned.ownerNodeId(), owned.head().toolName());
+        if (Objects.isNull(tool)) {
+            return false;
+        }
+
+        for (ExtractSpec extract : tool.getExtracts()) {
+            List<String> fields = extract.getRefs().entrySet().stream()
+                .filter(ref -> type.equals(ref.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+            if (fields.isEmpty() || Strings.isBlank(extract.getPath())) {
                 continue;
             }
 
-            if (seeds.stream().anyMatch(seed -> type.equals(seed.type()) && id.equals(seed.id()))) {
+            JsonNode payload = stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), owned.head().evidenceId());
+            JsonNode records = JSON.lookupNode(payload, extract.getPath().trim());
+            if (hasFieldValue(records, fields, id)) {
                 return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 记录的指定字段中是否有等于期望值的。
+     *
+     * @param records 一条记录或记录数组；可空
+     * @param fields  字段名
+     * @param id      期望值
+     * @return 存在相等的字段值
+     */
+    private static boolean hasFieldValue(@Nullable JsonNode records, List<String> fields, String id) {
+        if (!JSON.hasValue(records)) {
+            return false;
+        }
+
+        List<JsonNode> items = new ArrayList<>();
+        if (records.isArray()) {
+            records.forEach(items::add);
+        } else {
+            items.add(records);
+        }
+
+        for (JsonNode item : items) {
+            for (String field : fields) {
+                JsonNode value = item.path(field);
+                if (value.isValueNode() && id.equals(value.asString().trim())) {
+                    return true;
+                }
             }
         }
 
