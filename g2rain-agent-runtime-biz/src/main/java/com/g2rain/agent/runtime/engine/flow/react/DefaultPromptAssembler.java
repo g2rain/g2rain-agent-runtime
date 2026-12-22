@@ -163,8 +163,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
      */
     private Prepared compute(PromptAssembleRequest request) {
         ZoneId zone = request.node().turn().zone();
-        String system = ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today(zone),
-            runtimeProperties.getReact().getListInlineMax());
+        String system = ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today(zone));
         List<ReactProjection.TaggedBlock> blocks = new ArrayList<>(projectionFactory.blocks(request));
         // 每轮都变，放在数据块最后
         blocks.add(new ReactProjection.TaggedBlock(ReactProjection.BlockTag.NOW, promptClock.now(zone)));

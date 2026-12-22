@@ -175,12 +175,12 @@ public class ControlBuiltinTools implements BuiltinTools {
     @Tool(
         name = "builtin_node_finish",
         description = """
-            结束本节点并标记完成。节点目标已达成时调用；平台会检查完成条件（如完成目标是否已调用成功），不满足时拒绝并给出下一步。output 写给用户看的结论：判断、汇总、需要注意的点，不能为空。数字只写数据中直接给出的，不自己数或推算。列表用表格展示时，用 tables 引用对应的证据，系统会把完整数据作为表格附在答复后面。
+            结束本节点并标记完成。节点目标已达成时调用；平台会检查完成条件（如完成目标是否已调用成功），不满足时拒绝并给出下一步。output 直接回答用户的问题，并写明需要注意的点，不能为空。数字只写数据中直接给出的，不自己数或推算。tables 引用对应的证据，系统会把完整数据作为表格附在答复后面；只用于 output 中没有逐条列出的列表。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.FINISH, step = RuntimeMessage.STEP_FINISH)
-    public NodeActionResult finish(@ToolParam(description = "给用户看的结论：判断、汇总、需要注意的点") String output,
-                                   @ToolParam(required = false, description = "作为表格附在答复后的数据，每项给出证据 evidenceId、数据所在的 path、表格标题 title 与要显示的列 columns。columns 每项的 field 为数据中的字段名，title 为给用户看的列名；只列用户关心的字段，不列内部主键和长正文")
+    public NodeActionResult finish(@ToolParam(description = "直接回答用户的问题，并写明需要注意的点") String output,
+                                   @ToolParam(required = false, description = "作为表格附在答复后的数据，已经写进 output 的列表不再填。每项给出证据 evidenceId、数据所在的 path、表格标题 title 与要显示的列 columns。columns 每项的 field 为数据中的字段名，title 为给用户看的列名；只列用户关心的字段，不列内部主键和长正文")
                                    @Nullable List<TableRef> tables,
                                    ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);

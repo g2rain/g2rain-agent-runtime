@@ -21,7 +21,7 @@
  *    user:   PlanPrompt.USER（填入 PromptClock.now()、DefaultPlanner.PlanView JSON）
  *
  * 4. ReAct 节点执行
- *    system: ReactPrompt.TEXT（填入 RequestLocale.tag()、PromptClock.today()、react.list-inline-max）
+ *    system: ReactPrompt.TEXT（填入 RequestLocale.tag()、PromptClock.today()）
  *    user:   带标签的 JSON 块（+ history + tools[]）
  *
  * 5. 最终答复整理

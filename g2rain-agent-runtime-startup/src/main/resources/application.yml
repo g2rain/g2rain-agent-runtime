@@ -76,8 +76,6 @@ g2rain:
         max-rounds: 32
         max-no-progress-rounds: 3
         finish-tables-max: 3
-        # 列表直接写进结论的最大条数；超过时用表格附件展示
-        list-inline-max: 20
         budget-ratio:
           data: 3
           history: 5

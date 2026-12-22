@@ -35,7 +35,7 @@ class PromptClockTest {
         String today = "2026-12-01 Asia/Shanghai";
 
         assertThat(PlanPrompt.SYSTEM.formatted(today)).contains("当前日期为 " + today);
-        assertThat(ReactPrompt.TEXT.formatted("en-US", today, 20))
-            .contains("语言标签 en-US").contains("当前日期为 " + today).contains("不超过 20 条");
+        assertThat(ReactPrompt.TEXT.formatted("en-US", today))
+            .contains("语言标签 en-US").contains("当前日期为 " + today);
     }
 }
