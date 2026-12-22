@@ -15,6 +15,7 @@ import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -102,6 +103,11 @@ public final class ToolCapabilityContext implements CapabilityContext {
     @Override
     public String locale() {
         return RequestLocale.tag();
+    }
+
+    @Override
+    public ZoneId zone() {
+        return execution.scope().turn().zone();
     }
 
     @Override

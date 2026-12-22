@@ -3,6 +3,7 @@ package com.g2rain.agent.runtime.spi;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -49,6 +50,11 @@ public interface CapabilityContext {
      * @return 请求语言标签（如 {@code zh-CN}）
      */
     String locale();
+
+    /**
+     * @return 本轮用户时区，用于格式化给用户看的时间
+     */
+    ZoneId zone();
 
     /**
      * 按请求语言取用户可见文案；取不到时用 {@code fallback}。
