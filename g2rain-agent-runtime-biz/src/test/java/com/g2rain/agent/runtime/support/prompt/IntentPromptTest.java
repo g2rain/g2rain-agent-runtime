@@ -38,6 +38,16 @@ class IntentPromptTest {
         assertThat(IntentPrompt.SYSTEM).doesNotContain(TurnMode.UNCERTAIN.name());
     }
 
+    /** 上下文说明与选人规则都覆盖通用能力。 */
+    @Test
+    void capabilitiesTakePartInAgentSelection() {
+        String system = IntentPrompt.SYSTEM;
+        assertThat(system.substring(system.indexOf("<input_notes>"), system.indexOf("</input_notes>")))
+            .contains("`capabilities`");
+        assertThat(system.substring(system.indexOf("<agent_rules>"), system.indexOf("</agent_rules>")))
+            .contains("`capabilities`");
+    }
+
     /** WRITE_PENDING 下“要求修改”在“同意执行”之前，且为 REPLY_ONLY；reply_rules 有修改说明。 */
     @Test
     void writePending_modifyBeforeContinue_replyOnly() {

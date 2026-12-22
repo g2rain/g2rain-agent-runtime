@@ -31,6 +31,7 @@ import java.util.Objects;
  * agentCandidates — 可选 Agent 名单与人设；模型只能从这里选 agentId。
  * dialogue — 交互历史窗口：折叠文本 + 近期原文，看指代与追问。
  * skillCatalog — 候选 Agent 的技能短目录，供选人语义匹配。
+ * capabilities — 每位员工都能使用的通用能力说明，判断能否处理诉求时一并考虑；为空不输出。
  * activeTask — 活动任务与断点摘要，供续跑、换题、换人、取消判断。
  * </pre>
  *
@@ -42,6 +43,7 @@ import java.util.Objects;
  * @param agentCandidates   可选 Agent 画像列表
  * @param dialogue          交互历史窗口；无可空
  * @param skillCatalog      技能短目录
+ * @param capabilities      通用能力说明；没有能力时为空列表，不进入上下文 JSON
  * @param activeTask        活动任务与断点摘要；无活动任务为 {@code null}
  * @param model             本轮选用的模型名；不进入上下文 JSON，可空
  * @param zone              本轮时区；不进入上下文 JSON
@@ -54,6 +56,7 @@ public record IntentRequest(@JsonIgnore TurnScene scene, boolean agentLocked, @J
                             @Nullable Long continuityAgentId, @Nullable ContinuitySnippet continuation,
                             List<AgentSelection> agentCandidates, @Nullable DialogueWindow dialogue,
                             List<SkillCatalogItem> skillCatalog,
+                            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> capabilities,
                             @Nullable ActiveTask activeTask, @JsonIgnore @Nullable String model,
                             @JsonIgnore ZoneId zone, @JsonIgnore @Nullable TurnScope turn) {
 

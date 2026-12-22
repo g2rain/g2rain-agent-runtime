@@ -2,6 +2,7 @@ package com.g2rain.agent.runtime.support.tool;
 
 import com.g2rain.agent.runtime.spi.Capability;
 import com.g2rain.agent.runtime.spi.CapabilitySpec;
+import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
@@ -76,5 +77,21 @@ public final class CapabilityCatalog {
      */
     public List<CapabilitySpec> specs() {
         return List.copyOf(specs.values());
+    }
+
+    /**
+     * 全部能力的一句话说明，供意图分类与规划介绍通用能力；说明为空的能力不介绍。
+     *
+     * <pre>{@code
+     * catalog.summaries();   // ["搜索公开网页，获取最新的公开资料"]
+     * }</pre>
+     *
+     * @return 按注册顺序的说明列表；没有时为空列表
+     */
+    public List<String> summaries() {
+        return specs.values().stream()
+            .map(CapabilitySpec::summary)
+            .filter(Strings::isNotBlank)
+            .toList();
     }
 }

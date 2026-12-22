@@ -139,7 +139,7 @@ class DefaultIntentClassifierMediaTest {
 
     private IntentRequest request(@Nullable String model) {
         return new IntentRequest(TurnScene.FRESH, false, "看这张图", null, null,
-            List.of(), null, List.of(), null, model, ZoneId.systemDefault(), turn);
+            List.of(), null, List.of(), List.of(), null, model, ZoneId.systemDefault(), turn);
     }
 
     private static ChatMessage userOf(ChatCompletionRequest request) {

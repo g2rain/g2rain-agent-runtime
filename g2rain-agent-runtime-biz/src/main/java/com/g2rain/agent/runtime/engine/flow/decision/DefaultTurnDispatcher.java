@@ -18,6 +18,7 @@ import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnDecision;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.agent.studio.vo.AgentCatalogItemVo;
@@ -70,6 +71,11 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
      * 意图候选技能条数上限：每 Agent 上限与跨 Agent 总上限。
      */
     private final RuntimeProperties runtimeProperties;
+
+    /**
+     * 能力说明目录：向意图分类介绍每位员工都能使用的通用能力。
+     */
+    private final CapabilityCatalog capabilityCatalog;
 
     /**
      * 完成本轮决策：模式 + 选人。
@@ -274,6 +280,7 @@ public final class DefaultTurnDispatcher implements TurnDispatcher {
             IntentRequest.DialogueWindow.from(
                 turn.dialogue(runtimeProperties.getState().getDialogueIntentLimit()), turn.summary().orElse(null)),
             resolveSkillCatalog(catalog, locked),
+            capabilityCatalog.summaries(),
             activeTaskOf(turn, scene == TurnScene.ACTIVE_TASK || scene == TurnScene.WRITE_PENDING, writePending),
             ctx.getRequest().getModel(),
             turn.zone(),

@@ -139,6 +139,12 @@ DefaultFinalizer（收口，不改动）
 - **备选**：统一返回固定文案"好的。"。
 - **理由**：同一次模型调用顺带产出回复，没有额外成本；固定文案对"你好"之类的输入不自然。
 
+### D10 通用能力参与选人
+
+- **采用**：全部能力的 `summary`（非空）以 `capabilities` 写入上下文，与规划使用同一份内容（`CapabilityCatalog.summaries()`）；判断能否处理诉求时，员工职责与通用能力一起考虑。
+- **备选**：在每位员工的职责或技能描述里逐一写明通用能力。
+- **理由**：能力工具对所有节点可见，意图模型看不到它们，就会拒绝执行环节本可完成的诉求。列表由实际加载的能力得出，增减能力、新建员工都不用改描述。
+
 ---
 
 ## 4. 提示词
@@ -159,6 +165,7 @@ DefaultFinalizer（收口，不改动）
   - `agentLocked`：为 true 表示用户已指定数字员工，`agentCandidates` 中只有这一位。
   - `agentCandidates`：可选的数字员工；`profileText` 是其职责说明。
   - `skillCatalog`：候选数字员工的技能目录；`shortDesc` 说明技能负责什么、何时适用。
+  - `capabilities`：每位数字员工都能使用的通用能力及用途，不属于某个技能。
   - `continuation`：上一个任务的目标（`goalSummary`）、结论（`synthesis`）与涉及的对象（`entities`）。
   - `continuityAgentId`：上一个任务的数字员工。
   - `activeTask`：进行中的任务。`goalSummary` 是目标；`checkpointType` 为 `FOLLOW_UP` 表示在等用户补充或选择，为 `APPROVAL` 表示有写操作在等用户确认；`expectedFields` 是仍缺的信息；`writePending` 为 true 表示有待确认的写操作。
@@ -199,7 +206,8 @@ WRITE_PENDING（有进行中的任务，其中一项写操作在等用户确认�
 - 按候选的 `profileText` 与其技能的 `shortDesc` 做语义匹配。说法口语化或模糊时选最贴近的；难以区分时选排在前面的；只有一个候选时直接选它。
 - `START_WITH_CONTEXT` 优先选 `continuityAgentId`，因为接续的事项由原来的数字员工处理最连贯。
 - `agentLocked` 为 true 时，寒暄或说法模糊但可能相关的输入，都视为这位数字员工能处理。
-- 诉求与所有候选的职责明显无关时，`agentId` 为 null，并在 `userReply` 里说明能办理的事项，举一两个例子。
+- 判断数字员工能否处理诉求时，把 `capabilities` 算在内：职责说明里没有写、但用通用能力可以完成的诉求，视为能处理。涉及业务数据时，选负责这些数据的数字员工；不涉及时，选职责与诉求主题最贴近的。
+- 只有诉求与所有候选的职责明显无关，且用 `capabilities` 也无法完成时，`agentId` 才为 null，并在 `userReply` 里说明能办理的事项，举一两个例子。
 </agent_rules>
 
 <reply_rules>
@@ -250,7 +258,7 @@ WRITE_PENDING（有进行中的任务，其中一项写操作在等用户确认�
 
 - 结尾指令同时包含任务和格式；输出格式只给字段说明，不给可能被照抄的具体值。
 - 每个场景都有 REPLY_ONLY 出口；"必须选人"与"无法匹配时为 null"在同一条规则链中先后说明，不矛盾。
-- 规则引用的字段名与上下文 JSON 的键一致：`continuation`、`activeTask`、`agentCandidates`、`skillCatalog`、`continuityAgentId`、`agentLocked`。
+- 规则引用的字段名与上下文 JSON 的键一致：`continuation`、`activeTask`、`agentCandidates`、`skillCatalog`、`capabilities`、`continuityAgentId`、`agentLocked`。
 
 ---
 
@@ -435,12 +443,14 @@ public record IntentRequest(@JsonIgnore TurnScene scene, boolean agentLocked, @J
                             @Nullable Long continuityAgentId, @Nullable ContinuitySnippet continuation,
                             List<AgentSelection> agentCandidates, @Nullable DialogueWindow dialogue,
                             List<SkillCatalogItem> skillCatalog,
+                            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> capabilities,
                             @Nullable ActiveTask activeTask) {
 }
 ```
 
 - `scene` 与 `userInput` 在提示词中有独立段落，不重复进入 JSON。
 - 嵌套记录同样加 `NON_NULL`。
+- `capabilities` 为空列表时不进入 JSON。
 - 类注释中的字段说明同步更新。
 
 ### 5.5 DefaultIntentClassifier
@@ -595,6 +605,7 @@ private IntentRequest buildIntentRequest(TurnContext ctx, TurnScene scene, @Null
         IntentRequest.DialogueWindow.from(turn.dialogue(DIALOGUE_LIMIT)),
         null,
         resolveSkillCatalog(catalog, locked),
+        capabilityCatalog.summaries(),
         activeTaskOf(turn, scene == TurnScene.ACTIVE_TASK || scene == TurnScene.WRITE_PENDING, writePending)
     );
 }
@@ -688,7 +699,9 @@ ROUTE_UNCERTAIN("route.uncertain", "还有一项操作等待您确认，请确�
 | 2 | 新对话 | "你好" | FRESH → REPLY_ONLY | 返回模型 userReply |
 | 3 | 新对话，模型返回空 | 任意 | FRESH → 兜底 START_FRESH | 走选人回退链；日志 `empty reply` |
 | 4 | 新对话，指定 agentId | "帮我开张发票" | 候选仅该员工 → START_FRESH | 绑定指定员工 |
-| 5 | 指定 agentId，诉求无关 | "今天天气怎样" | START_FRESH + agentId=null + userReply → REPLY_ONLY | 返回"它能办理的事项" |
+| 5 | 指定 agentId，诉求与职责无关，通用能力也无法完成 | "帮我订一张机票" | START_FRESH + agentId=null + userReply → REPLY_ONLY | 返回"它能办理的事项" |
+| 5a | 指定 agentId，职责未写明，但通用能力可以完成 | "调研一下某个主题的趋势"（已加载网页搜索能力） | START_FRESH + agentId | 绑定指定员工，建任务 |
+| 5b | 新对话，多员工，对业务数据做统计 | "统计各分类的记录数并生成报告"（已加载数据分析能力） | START_FRESH + 负责该数据的 agentId | 绑定匹配员工，建任务 |
 | 6 | 指定 agentId，模型返回空 | 任意 | 兜底 START_FRESH | 绑定指定员工 |
 | 7 | 上一任务已结束 | "那退款进度呢" | CONTINUITY → START_WITH_CONTEXT | 优先前情员工，带前情建任务 |
 | 8 | FOLLOW_UP 挂起 | "上海" | 入口按 REPLY 续跑 | 不调用意图模型 |
@@ -716,7 +729,9 @@ ROUTE_UNCERTAIN("route.uncertain", "还有一项操作等待您确认，请确�
 | `IntentResultTest` | 非选人模式清空 agentId；候选外 agentId 清空；空候选清空 |
 | `DefaultTurnDispatcherTest` | 用例 3、5、6、9、12、14、15、17 对应的 `settle()` 分支；UNCERTAIN 时写入确认文案并替换模型结论，VERIFY 与 APPROVAL 文案区分 |
 | `DefaultTurnEntryGuardTest` | 用例 8、11、18；APPROVAL 无文字时拒绝 |
-| `IntentPromptTest` | `USER.formatted(...)` 恰好三个占位符；结尾为输出指令 |
+| `IntentPromptTest` | `USER.formatted(...)` 恰好三个占位符；结尾为输出指令；说明 `capabilities` 并用于选人 |
+| `IntentRequestTest` | `capabilities` 有内容时进入 JSON，为空时不出现 |
+| `CapabilityCatalogTest` | `summaries()` 按注册顺序返回，跳过空说明 |
 
 ---
 

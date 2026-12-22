@@ -14,7 +14,6 @@ import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
-import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.support.FailureCategory;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.prompt.PlanPrompt;
@@ -24,7 +23,6 @@ import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Collections;
-import com.g2rain.common.utils.Strings;
 import com.g2rain.model.nexus.support.ChatCompletionRequests;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -106,7 +104,7 @@ public class PlanDrafter {
                 priorTasksOf(ctx),
                 agentItem,
                 planSkills,
-                capabilitySummaries(),
+                capabilityCatalog.summaries(),
                 ctx.getTurn().summary().map(DialogueSummary::text).orElse(null)
             ));
 
@@ -255,19 +253,6 @@ public class PlanDrafter {
     }
 
     /**
-     * 通用能力的一句话说明；空串不介绍。
-     *
-     * @return 能力说明列表；没有时为 {@code null}，不进规划输入
-     */
-    private @Nullable List<String> capabilitySummaries() {
-        List<String> summaries = capabilityCatalog.specs().stream()
-            .map(CapabilitySpec::summary)
-            .filter(Strings::isNotBlank)
-            .toList();
-        return summaries.isEmpty() ? null : summaries;
-    }
-
-    /**
      * 任务规划的 user JSON。
      *
      * <pre>
@@ -284,19 +269,20 @@ public class PlanDrafter {
      * @param priorTasks 接续前情时的最近任务；不接续为 {@code null}
      * @param agent      人设摘抄
      * @param skills       规划技能手册目录
-     * @param capabilities    通用能力说明；没有为 {@code null}
+     * @param capabilities    通用能力说明；没有时为空列表，不出现
      * @param dialogueSummary 较早对话的摘要；没有时不出现
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record PlanView(@Nullable String input, @Nullable String goal, @Nullable List<PriorTaskItem> priorTasks,
-                            AgentItem agent, List<PlanSkillItem> skills, @Nullable List<String> capabilities,
+                            AgentItem agent, List<PlanSkillItem> skills,
+                            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> capabilities,
                             @Nullable String dialogueSummary) {
         PlanView {
             input = Objects.toString(input, "");
             goal = Objects.toString(goal, "");
             priorTasks = Objects.isNull(priorTasks) ? null : List.copyOf(priorTasks);
             skills = List.copyOf(skills);
-            capabilities = Objects.isNull(capabilities) ? null : List.copyOf(capabilities);
+            capabilities = List.copyOf(capabilities);
         }
     }
 

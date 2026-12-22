@@ -22,7 +22,7 @@ class CapabilityCatalogTest {
 
     @Test
     void catalog_registersAndLooksUpSpec() {
-        Capability capability = capability("builtin_sample_lookup", "示例查询", true);
+        Capability capability = capability("builtin_sample_lookup", "示例查询", true, "");
         CapabilityCatalog catalog = new CapabilityCatalog(List.of(capability));
 
         assertThat(catalog.spec("builtin_sample_lookup")).isEqualTo(capability.spec());
@@ -32,12 +32,25 @@ class CapabilityCatalogTest {
         assertThat(catalog.spec("unknown")).isNull();
     }
 
-    private static Capability capability(String name, String label, boolean external) {
+    /**
+     * 说明按注册顺序返回，跳过空说明。
+     */
+    @Test
+    void summaries_keepsOrderAndSkipsBlank() {
+        CapabilityCatalog catalog = new CapabilityCatalog(List.of(
+            capability("builtin_sample_b", "示例乙", false, "说明乙"),
+            capability("builtin_sample_none", "示例空", false, ""),
+            capability("builtin_sample_a", "示例甲", false, "说明甲")));
+
+        assertThat(catalog.summaries()).containsExactly("说明乙", "说明甲");
+    }
+
+    private static Capability capability(String name, String label, boolean external, String summary) {
         return new Capability() {
             @Override
             public CapabilitySpec spec() {
                 return new CapabilitySpec(name, label, "desc",
-                    JsonNodeFactory.instance.objectNode(), external, ToolKind.SEARCH, "", "");
+                    JsonNodeFactory.instance.objectNode(), external, ToolKind.SEARCH, summary, "");
             }
 
             @Override

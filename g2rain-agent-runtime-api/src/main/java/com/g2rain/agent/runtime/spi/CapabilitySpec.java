@@ -3,9 +3,9 @@ package com.g2rain.agent.runtime.spi;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 能力工具的说明：名称、展示名、给模型的描述与入参 Schema，以及给规划与节点执行的提示词片段。
+ * 能力工具的说明：名称、展示名、给模型的描述与入参 Schema，以及给意图分类、规划与节点执行的提示词片段。
  *
- * <p>{@code summary} 拼入规划提示词，让规划知道任一技能节点都能用这项能力；{@code guide} 拼入节点执行提示词，
+ * <p>{@code summary} 拼入意图分类与规划提示词，说明每位员工、任一技能节点都能用这项能力；{@code guide} 拼入节点执行提示词，
  * 说明这项能力的通用用法。两段都只写能力本身，不写任何业务场景。</p>
  *
  * <pre>{@code
@@ -19,7 +19,7 @@ import tools.jackson.databind.JsonNode;
  * @param inputSchema 入参的 JSON Schema
  * @param external    结果是否为外部内容
  * @param kind        工具种类；决定执行步骤的展示图标
- * @param summary     一句话说明能做什么，拼入规划提示词；空串表示不向规划介绍
+ * @param summary     一句话说明能做什么，拼入意图分类与规划提示词；空串表示不介绍
  * @param guide       通用用法，拼入节点执行提示词；空串表示无额外用法
  * @author alpha
  * @since 2026/11/24

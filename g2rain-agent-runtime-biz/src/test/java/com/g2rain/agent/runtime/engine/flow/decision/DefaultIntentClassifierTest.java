@@ -90,6 +90,6 @@ class DefaultIntentClassifierTest {
     private static IntentRequest request() {
         AgentSelection candidate = AgentSelection.of(7L, "助手", "简介");
         return new IntentRequest(TurnScene.FRESH, false, "帮我查一下", null, null,
-            List.of(candidate), null, List.of(), null, "demo-model", ZoneId.systemDefault(), null);
+            List.of(candidate), null, List.of(), List.of(), null, "demo-model", ZoneId.systemDefault(), null);
     }
 }

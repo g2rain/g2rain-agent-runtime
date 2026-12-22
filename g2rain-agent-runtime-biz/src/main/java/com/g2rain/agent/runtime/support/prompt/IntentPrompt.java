@@ -24,6 +24,7 @@ public final class IntentPrompt {
               - `agentLocked`：为 true 表示用户已指定数字员工，`agentCandidates` 中只有这一位。
               - `agentCandidates`：可选的数字员工；`profileText` 是其职责说明。
               - `skillCatalog`：候选数字员工的技能目录；`shortDesc` 说明技能负责什么、何时适用。
+              - `capabilities`：每位数字员工都能使用的通用能力及用途，不属于某个技能。
               - `continuation`：上一个任务的目标（`goalSummary`）、结论（`synthesis`）与涉及的对象（`entities`）。
               - `continuityAgentId`：上一个任务的数字员工。
               - `activeTask`：进行中的任务。`goalSummary` 是目标；`checkpointType` 为 `FOLLOW_UP` 表示在等用户补充或选择，为 `APPROVAL` 表示有写操作在等用户确认；`expectedFields` 是仍缺的信息；`writePending` 为 true 表示有待确认的写操作。
@@ -64,7 +65,8 @@ public final class IntentPrompt {
             - 按候选的 `profileText` 与其技能的 `shortDesc` 做语义匹配。说法口语化或模糊时选最贴近的；难以区分时选排在前面的；只有一个候选时直接选它。
             - `START_WITH_CONTEXT` 优先选 `continuityAgentId`，因为接续的事项由原来的数字员工处理最连贯。
             - `agentLocked` 为 true 时，寒暄或说法模糊但可能相关的输入，都视为这位数字员工能处理。
-            - 诉求与所有候选的职责明显无关时，`agentId` 为 null，并在 `userReply` 里说明能办理的事项，举一两个例子。
+            - 判断数字员工能否处理诉求时，把 `capabilities` 算在内：职责说明里没有写、但用通用能力可以完成的诉求，视为能处理。涉及业务数据时，选负责这些数据的数字员工；不涉及时，选职责与诉求主题最贴近的。
+            - 只有诉求与所有候选的职责明显无关，且用 `capabilities` 也无法完成时，`agentId` 才为 null，并在 `userReply` 里说明能办理的事项，举一两个例子。
             </agent_rules>
 
             <reply_rules>
