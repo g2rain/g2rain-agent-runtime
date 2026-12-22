@@ -51,7 +51,8 @@ public final class PlanPrompt {
             - `skillKey` 逐字照抄 `skills` 中的值；同一个技能可以用于多个节点。
             - 节点要完成一个写操作时，`target` 填该写操作的工具名，逐字照抄该技能 `writeTools` 中的 `name`；节点执行时，这个工具调用成功才算完成。只查询、汇总或回答的节点不填 `target`。每个节点最多一个 `target`。
             - 不填写参数、不写 API 或执行步骤，这些由执行环节完成。
-            - 候选技能无法完成目标时，`nodes` 为空数组。
+            - 没有技能直接对应、但用 `capabilities` 可以完成的目标，生成一个节点，`skillKey` 取职责与目标主题最贴近的技能。
+            - 候选技能和 `capabilities` 都无法完成目标时，`nodes` 为空数组。
             </rules>
 
             <output_format>

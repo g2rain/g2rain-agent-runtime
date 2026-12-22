@@ -1,12 +1,14 @@
 package com.g2rain.agent.runtime.engine.flow.plan;
 
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.support.FailureCategory;
 import com.g2rain.agent.runtime.support.prompt.SkillCandidatePrompt;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.json.JsonCodec;
@@ -54,6 +56,12 @@ public class SkillSelector {
 
 
     /**
+     * 能力说明目录：向筛选介绍任一技能都能使用的通用能力。
+     */
+    private final CapabilityCatalog capabilityCatalog;
+
+
+    /**
      * 从白名单筛本轮候选技能。
      *
      * <p>白名单只有 1 个则全用；多个才调模型缩名单，失败退回全量。
@@ -74,7 +82,7 @@ public class SkillSelector {
             String rawInput = ctx.getRequest().getUserInput();
             String combined = ctx.getTurn().userInputWithAttachments(rawInput);
             String userPrompt = JSON.obj2str(new SkillCandidateView(
-                combined, goal, whitelist
+                combined, goal, whitelist, capabilityCatalog.summaries()
             ));
 
             CandidateSkillsAnswer answer = modelGateway.chatObject(
@@ -144,17 +152,21 @@ public class SkillSelector {
      * input  — 用户原话，用来匹配相关技能
      * goal   — 目标摘要，与 input 互补（要对准办成什么）
      * skills — skillKey + semanticDesc：只能从这里挑候选；短描述做相关判断
+     * capabilities — 任一技能都能用的通用能力；不是技能，为空不输出
      * </pre>
      *
      * @param input  用户原话；可空时按空串入模型
      * @param goal   目标摘要；可空时按空串入模型
      * @param skills 候选短目录
+     * @param capabilities 通用能力说明；没有时为空列表，不出现
      */
-    private record SkillCandidateView(@Nullable String input, @Nullable String goal, List<SkillItem> skills) {
+    private record SkillCandidateView(@Nullable String input, @Nullable String goal, List<SkillItem> skills,
+                                      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> capabilities) {
         SkillCandidateView {
             input = Objects.toString(input, "");
             goal = Objects.toString(goal, "");
             skills = List.copyOf(skills);
+            capabilities = List.copyOf(capabilities);
         }
     }
 }

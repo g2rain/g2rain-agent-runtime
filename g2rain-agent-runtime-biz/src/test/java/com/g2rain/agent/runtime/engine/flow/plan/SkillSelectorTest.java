@@ -4,8 +4,11 @@ import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
+import com.g2rain.model.nexus.dto.ChatCompletionRequest;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.List;
 
@@ -14,9 +17,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
- * {@link SkillSelector} 用例 P7～P9。
+ * {@link SkillSelector} 用例 P7～P9，以及通用能力说明进入筛选输入。
  *
  * @author alpha
  * @since 2026/11/22
@@ -46,10 +51,29 @@ class SkillSelectorTest {
         assertThat(select(new SkillSelector.CandidateSkillsAnswer(null))).isEqualTo(WHITELIST);
     }
 
+    /** 通用能力说明随技能目录一起交给模型。 */
+    @Test
+    void capabilities_passedToModel() {
+        ModelGateway gateway = mock(ModelGateway.class);
+        CapabilityCatalog catalog = mock(CapabilityCatalog.class);
+        when(catalog.summaries()).thenReturn(List.of("示例能力说明"));
+
+        select(gateway, catalog);
+
+        ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
+        verify(gateway).chatObject(any(), any(), captor.capture(), eq(SkillSelector.CandidateSkillsAnswer.class));
+        assertThat(captor.getValue().getMessages().get(1).getContent())
+            .contains("\"capabilities\":[\"示例能力说明\"]");
+    }
+
     private static List<SkillItem> select(SkillSelector.@Nullable CandidateSkillsAnswer answer) {
         ModelGateway gateway = mock(ModelGateway.class);
         doReturn(answer).when(gateway).chatObject(any(), any(), any(), eq(SkillSelector.CandidateSkillsAnswer.class));
-        SkillSelector selector = new SkillSelector(gateway, new RuntimeProperties());
+        return select(gateway, new CapabilityCatalog(List.of()));
+    }
+
+    private static List<SkillItem> select(ModelGateway gateway, CapabilityCatalog catalog) {
+        SkillSelector selector = new SkillSelector(gateway, new RuntimeProperties(), catalog);
         TurnRequest request = new TurnRequest();
         TurnContext ctx = new TurnContext(request, mock(com.g2rain.agent.runtime.domain.state.TurnScope.class));
         return selector.select(ctx, WHITELIST, "goal");
