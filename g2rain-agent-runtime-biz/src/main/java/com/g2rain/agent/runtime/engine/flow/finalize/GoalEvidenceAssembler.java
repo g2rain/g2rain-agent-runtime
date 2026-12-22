@@ -136,7 +136,7 @@ public final class GoalEvidenceAssembler {
             }
             JsonNode body = Objects.requireNonNull(at);
             briefs.add(new GoalNodeSummary.TableBrief(Strings.blankToNull(ref.title()), TableMaterial.total(body),
-                TableMaterial.columns(body)));
+                TableMaterial.titles(ref.columns())));
         }
         return briefs;
     }

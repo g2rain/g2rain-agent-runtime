@@ -29,6 +29,7 @@ public final class IntentPrompt {
               - `continuityAgentId`：上一个任务的数字员工。
               - `activeTask`：进行中的任务。`goalSummary` 是目标；`checkpointType` 为 `FOLLOW_UP` 表示在等用户补充或选择，为 `APPROVAL` 表示有写操作在等用户确认；`expectedFields` 是仍缺的信息；`writePending` 为 true 表示有待确认的写操作。
               - `dialogue`：`hotTurns` 是最近的对话原文（`role` 为 `USER` 或 `AGENT`）；`dialogueSummary` 是较早对话的摘要，只用于理解指代，其中的业务数据以本轮查询为准。
+            - `<now>`：当前时间，精确到秒；涉及具体时刻时以此为准。
             - `<user_input>`：用户本轮输入。
             </input_notes>
 
@@ -104,16 +105,17 @@ public final class IntentPrompt {
             """;
 
     /**
-     * 本轮数据与任务指令。占位符依次为：当前场景、会话上下文 JSON、本轮用户输入。
+     * 本轮数据与任务指令。占位符依次为：当前场景、会话上下文 JSON、当前时间、本轮用户输入。
      *
      * <pre>{@code
-     * String user = IntentPrompt.USER.formatted(scene.name(), contextJson, userInput);
+     * String user = IntentPrompt.USER.formatted(scene.name(), contextJson, now, userInput);
      * }</pre>
      */
     public static final String USER =
         """
             <scene>%s</scene>
             <context>%s</context>
+            <now>%s</now>
             <user_input>%s</user_input>
 
             按 system 中的规则，判断 <user_input> 如何推进任务，输出 JSON。

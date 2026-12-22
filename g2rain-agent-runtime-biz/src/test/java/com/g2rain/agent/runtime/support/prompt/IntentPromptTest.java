@@ -15,15 +15,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class IntentPromptTest {
 
     @Test
-    void userTemplateHasExactlyThreePlaceholders() {
-        assertThat(IntentPrompt.USER.split("%s", -1)).hasSize(4);
+    void userTemplateHasExactlyFourPlaceholders() {
+        assertThat(IntentPrompt.USER.split("%s", -1)).hasSize(5);
     }
 
     @Test
     void userPromptEndsWithOutputInstruction() {
-        String user = IntentPrompt.USER.formatted(TurnScene.FRESH.name(), "{\"agentLocked\":false}", "帮我开张发票");
+        String user = IntentPrompt.USER.formatted(TurnScene.FRESH.name(), "{\"agentLocked\":false}",
+            "2026-12-01 09:30:05 Asia/Shanghai", "帮我开张发票");
 
-        assertThat(user).contains("<scene>FRESH</scene>", "<user_input>帮我开张发票</user_input>");
+        assertThat(user).contains("<scene>FRESH</scene>", "<now>2026-12-01 09:30:05 Asia/Shanghai</now>", "<user_input>帮我开张发票</user_input>");
         assertThat(user.strip()).endsWith("输出 JSON。");
     }
 

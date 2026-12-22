@@ -24,6 +24,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.NullNode;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -44,21 +45,21 @@ class TableRendererTest {
 
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
-    /** 数组按行、对象算一行，嵌套值写成紧凑 JSON，列按首次出现合并。 */
+    /** 数组按行、对象算一行，嵌套值写成紧凑 JSON，只取指定的列并按其顺序和标题显示。 */
     @Test
-    void arrayObjectNestedAndColumnOrder() {
+    void arrayObjectNestedAndChosenColumns() {
         JsonNode list = JSON.str2node("""
             {"data":{"list":[{"b":1,"a":{"x":2}},{"a":3,"c":"z"}]}}
             """);
         JsonNode one = JSON.str2node("{\"item\":{\"id\":9,\"name\":\"n\"}}");
         List<Attachment> attached = attach(List.of(
-            done("n1", 0, List.of(new TableRef("e-list", "data.list", "列表"))),
-            done("n2", 0, List.of(new TableRef("e-one", "item", "单条")))
+            done("n1", 0, List.of(new TableRef("e-list", "data.list", "列表", columns("c", "a", "b")))),
+            done("n2", 0, List.of(new TableRef("e-one", "item", "单条", List.of(new TableRef.Column("name", "名称")))))
         ), MapPayload.of("e-list", list, "e-one", one), 1000, 500000);
 
         assertThat(attached).hasSize(2);
         JsonNode rows = JSON.str2node(attached.getFirst().content());
-        assertThat(rows.get("columns").toString()).isEqualTo("[\"b\",\"a\",\"c\"]");
+        assertThat(rows.get("columns").toString()).isEqualTo("[\"c\",\"a\",\"b\"]");
         assertThat(rows.get("total").asInt()).isEqualTo(2);
         assertThat(rows.get("rows").get(0).get(1).asString()).isEqualTo("{\"x\":2}");
         assertThat(attached.getFirst().type()).isEqualTo(AttachmentType.TABLE);
@@ -66,7 +67,7 @@ class TableRendererTest {
 
         JsonNode objectRow = JSON.str2node(attached.get(1).content());
         assertThat(objectRow.get("total").asInt()).isEqualTo(1);
-        assertThat(objectRow.get("columns").toString()).isEqualTo("[\"id\",\"name\"]");
+        assertThat(objectRow.get("columns").toString()).isEqualTo("[\"名称\"]");
         assertThat(objectRow.get("rows")).hasSize(1);
     }
 
@@ -74,7 +75,7 @@ class TableRendererTest {
     @Test
     void rowCap_keepsTotal() {
         JsonNode payload = JSON.str2node("{\"rows\":[{\"id\":1},{\"id\":2},{\"id\":3}]}");
-        List<Attachment> attached = attach(List.of(done("n1", 0, List.of(new TableRef("e1", "rows", "三行")))),
+        List<Attachment> attached = attach(List.of(done("n1", 0, List.of(new TableRef("e1", "rows", "三行", columns("id"))))),
             MapPayload.of("e1", payload), 2, 500000);
 
         JsonNode body = JSON.str2node(attached.getFirst().content());
@@ -87,7 +88,7 @@ class TableRendererTest {
     void charCap_dropsRows() {
         String cell = "a".repeat(200);
         JsonNode payload = JSON.str2node("{\"rows\":[{\"id\":\"" + cell + "\"},{\"id\":\"" + cell + "\"},{\"id\":\"" + cell + "\"}]}");
-        List<Attachment> attached = attach(List.of(done("n1", 0, List.of(new TableRef("e1", "rows", null)))),
+        List<Attachment> attached = attach(List.of(done("n1", 0, List.of(new TableRef("e1", "rows", null, columns("id"))))),
             MapPayload.of("e1", payload), 1000, 400);
 
         JsonNode body = JSON.str2node(attached.getFirst().content());
@@ -110,7 +111,7 @@ class TableRendererTest {
         }
         raw.append("]}");
         int maxChars = 8000;
-        List<Attachment> attached = attach(List.of(done("n1", 0, List.of(new TableRef("e1", "rows", null)))),
+        List<Attachment> attached = attach(List.of(done("n1", 0, List.of(new TableRef("e1", "rows", null, columns("id"))))),
             MapPayload.of("e1", JSON.str2node(raw.toString())), 1000, maxChars);
 
         assertThat(attached).hasSize(1);
@@ -134,8 +135,8 @@ class TableRendererTest {
     void skipsDelegatedAndUnfinished() {
         JsonNode payload = JSON.str2node("{\"rows\":[{\"id\":1}]}");
         List<Attachment> attached = attach(List.of(
-            done("delegated", 1, List.of(new TableRef("e1", "rows", "委派"))),
-            running("open", List.of(new TableRef("e1", "rows", "未完成")))
+            done("delegated", 1, List.of(new TableRef("e1", "rows", "委派", columns("id")))),
+            running("open", List.of(new TableRef("e1", "rows", "未完成", columns("id"))))
         ), MapPayload.of("e1", payload), 1000, 500000);
 
         assertThat(attached).isEmpty();
@@ -151,7 +152,7 @@ class TableRendererTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            List<Attachment> attached = attach(List.of(done("n1", 0, List.of(new TableRef("gone", "rows", "缺")))),
+            List<Attachment> attached = attach(List.of(done("n1", 0, List.of(new TableRef("gone", "rows", "缺", columns("id"))))),
                 MapPayload.of("other", JSON.str2node("{\"rows\":[]}")), 1000, 500000);
             assertThat(attached).isEmpty();
             assertThat(appender.list.stream().map(ILoggingEvent::getFormattedMessage))
@@ -160,6 +161,10 @@ class TableRendererTest {
             logger.detachAppender(appender);
             logger.setLevel(previous);
         }
+    }
+
+    private static List<TableRef.Column> columns(String... fields) {
+        return Arrays.stream(fields).map(field -> new TableRef.Column(field, null)).toList();
     }
 
     private static TaskNode done(String nodeId, int depth, List<TableRef> tables) {

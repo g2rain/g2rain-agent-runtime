@@ -165,22 +165,22 @@ public class ControlBuiltinTools implements BuiltinTools {
      *
      * <p>有补查待完成时拒绝。先过 finish 门槛（必填产出、节点完成目标等）。通过则节点标 DONE、落下 output，并沉淀实体候选。
      * 未达标只记下拒绝原因，节点状态不变，循环可继续。{@code output} 写判断与汇总，列表用 {@code tables} 引用证据。
-     * 例：{@code finish("共 2 条待发货订单", List.of(new TableRef("e1", "data.list", "待发货")), toolContext)}</p>
+     * 例：{@code finish("共 2 条待发货订单", List.of(new TableRef("e1", "data.list", "待发货", List.of(new TableRef.Column("name", "名称")))), toolContext)}</p>
      *
      * @param output      节点正式产出
-     * @param tables      条数很多或多字段明细的引用；可空
+     * @param tables      用表格展示的列表引用；可空
      * @param toolContext Spring AI 工具上下文，内含本节点执行现场
      * @return 控流后的节点状态名；finish 被拒时 message 为拒绝原因，通过时 message 为空
      */
     @Tool(
         name = "builtin_node_finish",
         description = """
-            结束本节点并标记完成。节点目标已达成时调用；平台会检查完成条件（如完成目标是否已调用成功），不满足时拒绝并给出下一步。output 写给用户看的结论：判断、汇总、需要注意的点，不能为空。用户要查看列表时，按名称和关键信息逐条写进 output。条数很多，或用户要看多个字段的明细时，用 tables 引用对应的证据，系统会把完整数据作为表格附在答复后面，此时 output 只写结论。
+            结束本节点并标记完成。节点目标已达成时调用；平台会检查完成条件（如完成目标是否已调用成功），不满足时拒绝并给出下一步。output 写给用户看的结论：判断、汇总、需要注意的点，不能为空。数字只写数据中直接给出的，不自己数或推算。列表用表格展示时，用 tables 引用对应的证据，系统会把完整数据作为表格附在答复后面。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.FINISH, step = RuntimeMessage.STEP_FINISH)
     public NodeActionResult finish(@ToolParam(description = "给用户看的结论：判断、汇总、需要注意的点") String output,
-                                   @ToolParam(required = false, description = "作为表格附在答复后的数据，每项给出证据 evidenceId、数据所在的 path 与表格标题 title")
+                                   @ToolParam(required = false, description = "作为表格附在答复后的数据，每项给出证据 evidenceId、数据所在的 path、表格标题 title 与要显示的列 columns。columns 每项的 field 为数据中的字段名，title 为给用户看的列名；只列用户关心的字段，不列内部主键和长正文")
                                    @Nullable List<TableRef> tables,
                                    ToolContext toolContext) {
         ToolExecutionContext ctx = ToolExecutionContexts.requireSpring(toolContext);

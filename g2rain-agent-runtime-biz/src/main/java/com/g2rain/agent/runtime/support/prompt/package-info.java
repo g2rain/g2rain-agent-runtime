@@ -10,7 +10,7 @@
  *
  * 1. 意图分类
  *    system: IntentPrompt.SYSTEM（填入 RequestLocale.tag()、PromptClock.today()）
- *    user:   IntentPrompt.USER（填入场景、IntentRequest JSON、用户原文）
+ *    user:   IntentPrompt.USER（填入场景、IntentRequest JSON、PromptClock.now()、用户原文）
  *
  * 2. 技能候选筛选
  *    system: SkillCandidatePrompt.SYSTEM
@@ -18,15 +18,15 @@
  *
  * 3. 任务规划
  *    system: PlanPrompt.SYSTEM（填入 PromptClock.today()）
- *    user:   PlanPrompt.USER（填入 DefaultPlanner.PlanView JSON）
+ *    user:   PlanPrompt.USER（填入 PromptClock.now()、DefaultPlanner.PlanView JSON）
  *
  * 4. ReAct 节点执行
- *    system: ReactPrompt.TEXT（填入 RequestLocale.tag()、PromptClock.today()）
+ *    system: ReactPrompt.TEXT（填入 RequestLocale.tag()、PromptClock.today()、react.list-inline-max）
  *    user:   带标签的 JSON 块（+ history + tools[]）
  *
  * 5. 最终答复整理
  *    system: GoalGatePrompt.SYSTEM（填入 RequestLocale.tag()、PromptClock.today()）
- *    user:   GoalGatePrompt.USER（填入 DefaultGoalGate.GoalGateView JSON）
+ *    user:   GoalGatePrompt.USER（填入 PromptClock.now()、DefaultGoalGate.GoalGateView JSON）
  * </pre>
  *
  * @author alpha

@@ -106,6 +106,7 @@ public enum ModelHint {
     NEXT_FINISH_TABLE_COUNT("model.next.finish_table_count", "tables 条数超过上限，删减后重新调用 builtin_node_finish"),
     NEXT_FINISH_TABLE_EVIDENCE("model.next.finish_table_evidence", "evidenceId 须填写本节点或上游可达证据后重新调用 builtin_node_finish"),
     NEXT_FINISH_TABLE_REACHABLE("model.next.finish_table_reachable", "evidenceId 须为本节点或上游可达证据，修正后重新调用 builtin_node_finish"),
+    NEXT_FINISH_TABLE_COLUMNS("model.next.finish_table_columns", "columns 至少填一列，field 从以下字段中选取：{fields}；修正后重新调用 builtin_node_finish"),
     NEXT_FINISH_TABLE_PATH("model.next.finish_table_path", "path 须取到数组或对象，修正后重新调用 builtin_node_finish"),
     NEXT_DIALOGUE_SEARCH("model.next.dialogue_search", "keywords 以空格分隔且每个至少两个字，scope 取 CONVERSATION 或 MINE，日期用 yyyy-MM-dd，page 从 1 开始"),
     DIALOGUE_RECALL_NOTE("model.dialogue.recall_note", "历史对话，仅用于理解上下文；业务数据以本轮重新查询为准"),

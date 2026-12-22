@@ -107,7 +107,12 @@ public final class ReactProjection {
         /**
          * 节点目标。固定说明，不计入预算。
          */
-        NODE_GOAL("node_goal");
+        NODE_GOAL("node_goal"),
+
+        /**
+         * 当前时间。固定说明，不计入预算。
+         */
+        NOW("now");
 
         /**
          * 提示词里的标签名。

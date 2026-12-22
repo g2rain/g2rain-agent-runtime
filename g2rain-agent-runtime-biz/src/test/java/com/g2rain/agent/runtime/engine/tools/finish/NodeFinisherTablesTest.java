@@ -42,6 +42,8 @@ import static org.mockito.Mockito.when;
  */
 class NodeFinisherTablesTest {
 
+    private static final List<TableRef.Column> COLUMNS = List.of(new TableRef.Column("id", "编号"));
+
     private EvidenceReader evidenceReader;
 
     private RuntimeStateFacade stateFacade;
@@ -67,9 +69,9 @@ class NodeFinisherTablesTest {
         when(stateFacade.payload(any(), eq("t1"), eq("e1")))
             .thenReturn(JsonCodecFactory.instance().str2node("{\"data\":{\"list\":[{\"id\":1}]}}"));
 
-        assertThat(finisher.finish(ctx, "共 1 条", List.of(new TableRef("e1", "data.list", "订单")))).isTrue();
+        assertThat(finisher.finish(ctx, "共 1 条", List.of(new TableRef("e1", "data.list", "订单", COLUMNS)))).isTrue();
         assertThat(ctx.getNodeStatus()).isEqualTo(NodeStatus.DONE);
-        assertThat(ctx.getNode().getResultTables()).containsExactly(new TableRef("e1", "data.list", "订单"));
+        assertThat(ctx.getNode().getResultTables()).containsExactly(new TableRef("e1", "data.list", "订单", COLUMNS));
     }
 
     /** 路径取到对象也算一张表。 */
@@ -80,7 +82,7 @@ class NodeFinisherTablesTest {
         when(stateFacade.payload(any(), eq("t1"), eq("e1")))
             .thenReturn(JsonCodecFactory.instance().str2node("{\"data\":{\"id\":1}}"));
 
-        assertThat(finisher.finish(ctx, "已找到", List.of(new TableRef("e1", "data", null)))).isTrue();
+        assertThat(finisher.finish(ctx, "已找到", List.of(new TableRef("e1", "data", null, COLUMNS)))).isTrue();
         assertThat(ctx.getNode().getResultTables()).hasSize(1);
     }
 
@@ -89,10 +91,10 @@ class NodeFinisherTablesTest {
     void tooMany_rejects() {
         ToolExecutionContext ctx = context();
         List<TableRef> tables = List.of(
-            new TableRef("e1", "data", null),
-            new TableRef("e2", "data", null),
-            new TableRef("e3", "data", null),
-            new TableRef("e4", "data", null)
+            new TableRef("e1", "data", null, COLUMNS),
+            new TableRef("e2", "data", null, COLUMNS),
+            new TableRef("e3", "data", null, COLUMNS),
+            new TableRef("e4", "data", null, COLUMNS)
         );
 
         assertThatThrownBy(() -> finisher.finish(ctx, "太多", tables))
@@ -112,7 +114,7 @@ class NodeFinisherTablesTest {
         ToolExecutionContext ctx = context();
         when(evidenceReader.reachable(ctx, "e-miss")).thenReturn(false);
 
-        assertThatThrownBy(() -> finisher.finish(ctx, "没有", List.of(new TableRef("e-miss", "data", null))))
+        assertThatThrownBy(() -> finisher.finish(ctx, "没有", List.of(new TableRef("e-miss", "data", null, COLUMNS))))
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).next())
             .isEqualTo(ModelHint.NEXT_FINISH_TABLE_REACHABLE.text());
@@ -127,10 +129,28 @@ class NodeFinisherTablesTest {
         when(stateFacade.payload(any(), eq("t1"), eq("e1")))
             .thenReturn(JsonCodecFactory.instance().str2node("{\"n\":1}"));
 
-        assertThatThrownBy(() -> finisher.finish(ctx, "不是表", List.of(new TableRef("e1", "n", null))))
+        assertThatThrownBy(() -> finisher.finish(ctx, "不是表", List.of(new TableRef("e1", "n", null, COLUMNS))))
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).next())
             .isEqualTo(ModelHint.NEXT_FINISH_TABLE_PATH.text());
+        assertThat(ctx.getNodeStatus()).isEqualTo(NodeStatus.RUNNING);
+    }
+
+    /** 没有指定列，或字段不在数据中：拒绝，并给出可选字段。 */
+    @Test
+    void invalidColumns_rejects() {
+        ToolExecutionContext ctx = context();
+        when(evidenceReader.reachable(ctx, "e1")).thenReturn(true);
+        when(stateFacade.payload(any(), eq("t1"), eq("e1")))
+            .thenReturn(JsonCodecFactory.instance().str2node("{\"data\":[{\"id\":1,\"name\":\"示例\"}]}"));
+
+        for (List<TableRef.Column> columns : List.of(List.<TableRef.Column>of(),
+            List.of(new TableRef.Column("missing", "没有的字段")))) {
+            assertThatThrownBy(() -> finisher.finish(ctx, "列不对", List.of(new TableRef("e1", "data", null, columns))))
+                .isInstanceOf(ToolRejectedException.class)
+                .extracting(ex -> ((ToolRejectedException) ex).next())
+                .isEqualTo(ModelHint.NEXT_FINISH_TABLE_COLUMNS.text("fields", "id, name"));
+        }
         assertThat(ctx.getNodeStatus()).isEqualTo(NodeStatus.RUNNING);
     }
 
@@ -141,7 +161,7 @@ class NodeFinisherTablesTest {
         when(evidenceReader.reachable(ctx, "e1")).thenReturn(true);
         when(stateFacade.payload(any(), eq("t1"), eq("e1"))).thenReturn(NullNode.getInstance());
 
-        assertThatThrownBy(() -> finisher.finish(ctx, "空", List.of(new TableRef("e1", "", null))))
+        assertThatThrownBy(() -> finisher.finish(ctx, "空", List.of(new TableRef("e1", "", null, COLUMNS))))
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).next())
             .isEqualTo(ModelHint.NEXT_FINISH_TABLE_PATH.text());
@@ -152,7 +172,7 @@ class NodeFinisherTablesTest {
     void blankEvidence_rejects() {
         ToolExecutionContext ctx = context();
 
-        assertThatThrownBy(() -> finisher.finish(ctx, "空id", List.of(new TableRef(" ", "data", null))))
+        assertThatThrownBy(() -> finisher.finish(ctx, "空id", List.of(new TableRef(" ", "data", null, COLUMNS))))
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).next())
             .isEqualTo(ModelHint.NEXT_FINISH_TABLE_EVIDENCE.text());

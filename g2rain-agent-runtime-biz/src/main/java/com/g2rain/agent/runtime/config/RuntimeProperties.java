@@ -287,6 +287,11 @@ public class RuntimeProperties {
         private int finishTablesMax = 3;
 
         /**
+         * 列表直接写进结论的最大条数；超过时用表格附件展示
+         */
+        private int listInlineMax = 20;
+
+        /**
          * 数据块、节点历史、输出三份 token 预算的比例。
          */
         private final BudgetRatio budgetRatio = new BudgetRatio();

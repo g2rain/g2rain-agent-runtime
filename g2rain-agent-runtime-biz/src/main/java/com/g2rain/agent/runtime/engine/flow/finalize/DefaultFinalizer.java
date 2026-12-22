@@ -59,8 +59,9 @@ public final class DefaultFinalizer implements Finalizer {
     public TurnResult finalize(TurnContext ctx) {
         GoalEvaluation evaluation = evaluate(ctx);
         ctx.setGoalEvaluation(evaluation);
-        present(ctx, evaluation);
+        // 答复入历史时会带上已挂的附件，表格须先挂
         tableRenderer.attach(ctx);
+        present(ctx, evaluation);
         TurnResult result = ensureResult(ctx);
         if (evaluation.terminal() && ctx.getTurn().task().isPresent()) {
             ctx.getTurn().close(evaluation.taskStatus(),

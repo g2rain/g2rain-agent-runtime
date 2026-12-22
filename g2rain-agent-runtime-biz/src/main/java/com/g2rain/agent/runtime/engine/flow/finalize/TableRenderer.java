@@ -120,7 +120,7 @@ public class TableRenderer {
             missing(nodeId, ref.evidenceId());
             return false;
         }
-        String content = fit(TableMaterial.content(Objects.requireNonNull(at), rowMax), maxChars);
+        String content = fit(TableMaterial.content(Objects.requireNonNull(at), ref.columns(), rowMax), maxChars);
         if (Objects.isNull(content)) {
             return false;
         }

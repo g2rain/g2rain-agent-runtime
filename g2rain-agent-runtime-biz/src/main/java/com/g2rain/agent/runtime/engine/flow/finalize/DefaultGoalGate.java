@@ -239,7 +239,7 @@ public final class DefaultGoalGate implements GoalGate {
             model,
             ChatCompletionRequests.of()
                 .system(GoalGatePrompt.SYSTEM.formatted(RequestLocale.tag(), promptClock.today(zone)))
-                .user(GoalGatePrompt.USER.formatted(JSON.obj2str(view)))
+                .user(GoalGatePrompt.USER.formatted(promptClock.now(zone), JSON.obj2str(view)))
                 .build(),
             GoalGateAnswer.class
         );

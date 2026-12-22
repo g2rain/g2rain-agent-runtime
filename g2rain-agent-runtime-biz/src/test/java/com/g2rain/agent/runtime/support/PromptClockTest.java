@@ -25,11 +25,17 @@ class PromptClockTest {
     }
 
     @Test
-    void prompts_takeDateAsLastPlaceholder() {
+    void now_precisesToSecond() {
+        assertThat(new PromptClock().now(ZoneId.of("Asia/Shanghai")))
+            .matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} Asia/Shanghai");
+    }
+
+    @Test
+    void prompts_takeDate() {
         String today = "2026-12-01 Asia/Shanghai";
 
         assertThat(PlanPrompt.SYSTEM.formatted(today)).contains("当前日期为 " + today);
-        assertThat(ReactPrompt.TEXT.formatted("en-US", today))
-            .contains("语言标签 en-US").contains("当前日期为 " + today);
+        assertThat(ReactPrompt.TEXT.formatted("en-US", today, 20))
+            .contains("语言标签 en-US").contains("当前日期为 " + today).contains("不超过 20 条");
     }
 }

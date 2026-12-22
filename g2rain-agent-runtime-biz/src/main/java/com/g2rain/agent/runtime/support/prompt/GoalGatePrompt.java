@@ -20,6 +20,7 @@ public final class GoalGatePrompt {
             当前日期为 %s；理解和计算日期、时间时以此为准。
 
             <input_notes>
+            - `<now>`：当前时间，精确到秒；涉及具体时刻时以此为准。
             - `goal`：用户目标。
             - `nodes`：本轮各节点的执行事实，按执行顺序排列。
               - `title`、`objective`：节点要做的事。
@@ -73,14 +74,15 @@ public final class GoalGatePrompt {
             """;
 
     /**
-     * 本轮数据与任务指令。占位符为输入数据 JSON（goal、nodes、dialogueTail）。
+     * 本轮数据与任务指令。占位符依次为：当前时间、输入数据 JSON（goal、nodes、dialogueTail）。
      *
      * <pre>{@code
-     * String user = GoalGatePrompt.USER.formatted(JSON.obj2str(view));
+     * String user = GoalGatePrompt.USER.formatted(now, JSON.obj2str(view));
      * }</pre>
      */
     public static final String USER =
         """
+            <now>%s</now>
             <input>%s</input>
 
             按 system 中的规则核验目标是否达成，写出最终答复，输出 JSON。

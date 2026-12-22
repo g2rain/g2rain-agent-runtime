@@ -137,7 +137,7 @@ public final class DefaultIntentClassifier implements IntentClassifier {
      */
     private ChatCompletionRequest completion(IntentRequest request, String userText) {
         String user = IntentPrompt.USER.formatted(
-            request.scene().name(), JSON.obj2str(request), userText
+            request.scene().name(), JSON.obj2str(request), promptClock.now(request.zone()), userText
         );
         ChatMessage userMessage = Objects.isNull(request.turn())
             ? ChatMessages.user(user)

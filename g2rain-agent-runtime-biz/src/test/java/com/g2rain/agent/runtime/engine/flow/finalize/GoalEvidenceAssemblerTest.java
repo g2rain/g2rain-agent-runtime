@@ -66,7 +66,8 @@ class GoalEvidenceAssemblerTest {
         TaskNode node = new TaskNode();
         node.setNodeId("n1");
         node.setStatus(NodeStatus.DONE);
-        node.setResultTables(List.of(new TableRef("e1", "data.list", "订单")));
+        node.setResultTables(List.of(new TableRef("e1", "data.list", "订单",
+            List.of(new TableRef.Column("id", "编号"), new TableRef.Column("name", null)))));
         TaskGraph graph = new TaskGraph();
         graph.setNodes(List.of(node));
         TaskMetadata meta = new TaskMetadata();
@@ -82,6 +83,6 @@ class GoalEvidenceAssemblerTest {
             _ -> List.of(), evidenceId -> Objects.equals(evidenceId, "e1") ? payload : NullNode.getInstance());
 
         assertThat(pack.nodes().getFirst().tables()).containsExactly(
-            new GoalNodeSummary.TableBrief("订单", 2, List.of("id", "name")));
+            new GoalNodeSummary.TableBrief("订单", 2, List.of("编号", "name")));
     }
 }

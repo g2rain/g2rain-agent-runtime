@@ -17,6 +17,8 @@ import com.g2rain.agent.runtime.engine.TurnResult;
 import com.g2rain.agent.runtime.engine.state.DefaultTurnScope;
 import com.g2rain.agent.runtime.engine.state.TurnScopes;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
+import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.spi.AttachmentType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +30,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,13 +45,15 @@ import static org.mockito.Mockito.when;
 class DefaultFinalizerTest {
 
     private GoalGate goalGate;
+    private TableRenderer tableRenderer;
     private DefaultFinalizer finalizer;
 
     @BeforeEach
     void setUp() {
         goalGate = mock(GoalGate.class);
         when(goalGate.present(any(), any(), anyBoolean())).thenAnswer(inv -> inv.getArgument(1));
-        finalizer = new DefaultFinalizer(goalGate, mock(TableRenderer.class));
+        tableRenderer = mock(TableRenderer.class);
+        finalizer = new DefaultFinalizer(goalGate, tableRenderer);
     }
 
     /**
@@ -68,6 +73,26 @@ class DefaultFinalizerTest {
         assertThat(result.getContent()).isEqualTo("已完成");
         assertThat(meta.getStatus()).isEqualTo(TaskStatus.SUCCEEDED);
         assertThat(turn.reply()).isPresent();
+    }
+
+    /**
+     * 表格附件随答复一起写入。
+     */
+    @Test
+    void succeed_replyCarriesTables() {
+        DefaultTurnScope turn = turn(meta(TaskStatus.RUNNING));
+        TurnContext ctx = new TurnContext(request(), turn);
+        ctx.setExecutorResult(new ExecutorResult(TaskStatus.SUCCEEDED));
+        when(goalGate.present(any(), isNull(), eq(true))).thenReturn("已完成");
+        Attachment table = new Attachment(AttachmentType.TABLE, "示例", "{}");
+        doAnswer(_ -> {
+            turn.attach(table);
+            return null;
+        }).when(tableRenderer).attach(ctx);
+
+        finalizer.finalize(ctx);
+
+        assertThat(turn.reply().orElseThrow().getAttachments()).containsExactly(table);
     }
 
     /**

@@ -505,7 +505,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 |---|---|---|
 | `builtin_node_follow_up` | `question`、`expectedFields?`、`suggestions?` | 向用户追问，节点挂起（`FOLLOW_UP`），停顿原因由 Runtime 判定。有补查待完成时拒绝（`LOOKUP_PENDING`）。有拒绝待用户决定时为 `DENIED`，不校验也不保存 `expectedFields`，挂起后清除拒绝便签。否则追问须有依据（`FOLLOW_UP_UNGROUNDED`）：带 `expectedFields` 时，每个字段须是本技能工具中允许来自 `USER` 的参数，或须来自 `EVIDENCE` 且本节点已有非空的成功查询，最近一次业务调用返回多条候选时为 `AMBIGUOUS`，否则为 `MISSING_INPUT`；不带时，最近一次业务调用返回多条候选为 `AMBIGUOUS`，结果为空或业务失败为 `UNRESOLVED`。只有 `MISSING_INPUT` 的 `expectedFields` 在用户回答后视为来源 `USER`；回答进入历史时带上问题与对应参数；本轮刚回答的问题原样再问时拒绝（`FOLLOW_UP_ANSWERED`） |
 | `builtin_node_approval` | `summary` | 请求用户确认被写入闸门拦下的那次写调用，节点挂起（`APPROVAL`）。未先调用写工具时拒绝（`APPROVAL_NOT_GATED`）。只在本节点有被写闸门拦下待确认的写调用时提供给模型 |
-| `builtin_node_finish` | `output` | 声明完成；有补查待完成时拒绝（`LOOKUP_PENDING`）；通过完成判定（10.2）后节点 `DONE`，写入共享值和实体 |
+| `builtin_node_finish` | `output`、`tables?`（`evidenceId`、`path`、`title`、`columns[]{field,title}`） | 声明完成；有补查待完成时拒绝（`LOOKUP_PENDING`）；通过完成判定（10.2）后节点 `DONE`，写入共享值和实体 |
 | `builtin_node_skip` | `reason` | 查询结果表明本节点的写操作不需要执行时调用；只有节点有完成目标、目标工具尚未成功、本节点已有非空的成功读查询时才可调用；有补查待完成时拒绝（`LOOKUP_PENDING`）；调用后节点 `SKIPPED` |
 | `builtin_node_fail` | `reason` | 声明失败，节点 `FAILED`；有补查待完成（`LOOKUP_PENDING`）或有拒绝待用户决定（`DECISION_PENDING`，须追问用户）时拒绝 |
 | `builtin_node_delegate` | `skillKey`、`objective?` | 委派一个只读技能作为前置节点（见第 15 节）。没有可委派技能或已到委派层级上限时不提供 |

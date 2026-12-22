@@ -19,6 +19,7 @@ public final class PlanPrompt {
             当前日期为 %s；理解和计算日期、时间时以此为准。
 
             <input_notes>
+            - `<now>`：当前时间，精确到秒；涉及具体时刻时以此为准。
             - `input`：用户本轮原话；空串表示没有。
             - `goal`：任务目标摘要，节点要对准它；空串表示没有单独摘要。
             - `priorTasks`：接续前情时最近结束的任务（目标、状态、结论、用户原话），新的在前。新计划要接上已有结论，避免重做或冲突。
@@ -78,14 +79,15 @@ public final class PlanPrompt {
             """;
 
     /**
-     * 本轮数据与任务指令。占位符为输入数据 JSON（input、goal、priorTasks、agent、skills 含 writeTools、capabilities）。
+     * 本轮数据与任务指令。占位符依次为：当前时间、输入数据 JSON（input、goal、priorTasks、agent、skills 含 writeTools、capabilities）。
      *
      * <pre>{@code
-     * String user = PlanPrompt.USER.formatted(JSON.obj2str(view));
+     * String user = PlanPrompt.USER.formatted(now, JSON.obj2str(view));
      * }</pre>
      */
     public static final String USER =
         """
+            <now>%s</now>
             <input>%s</input>
 
             按 system 中的规则，把用户目标拆成业务节点，输出 JSON。

@@ -114,7 +114,7 @@ public class PlanDrafter {
                 ctx.getRequest().getModel(),
                 ChatCompletionRequests.of()
                     .system(PlanPrompt.SYSTEM.formatted(promptClock.today(ctx.getTurn().zone())))
-                    .user(PlanPrompt.USER.formatted(userPrompt))
+                    .user(PlanPrompt.USER.formatted(promptClock.now(ctx.getTurn().zone()), userPrompt))
                     .build(),
                 LlmPlanAnswer.class
             );

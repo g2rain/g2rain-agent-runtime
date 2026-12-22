@@ -103,7 +103,7 @@ public class NodeFinisher {
     }
 
     /**
-     * 校验 tables：条数、证据可达，且路径取到数组或对象。
+     * 校验 tables：条数、证据可达、路径取到数组或对象，且要显示的列都是数据中的字段。
      *
      * @param ctx  节点执行现场
      * @param refs 表格引用
@@ -124,9 +124,27 @@ public class NodeFinisher {
                 throw rejected(ModelHint.NEXT_FINISH_TABLE_REACHABLE);
             }
             JsonNode payload = stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), evidenceId);
-            if (TableMaterial.notTabular(TableMaterial.locate(payload, ref.path()))) {
+            JsonNode at = TableMaterial.locate(payload, ref.path());
+            if (TableMaterial.notTabular(at)) {
                 throw rejected(ModelHint.NEXT_FINISH_TABLE_PATH);
             }
+            requireColumns(ref.columns(), TableMaterial.fields(Objects.requireNonNull(at)));
+        }
+    }
+
+    /**
+     * 校验要显示的列：至少一列，字段须在数据中存在；数据为空时没有字段可对照，只要求有列。
+     *
+     * @param columns 要显示的列
+     * @param fields  数据中的字段
+     */
+    private static void requireColumns(List<TableRef.Column> columns, List<String> fields) {
+        // 模型可能漏填 field，用数据中的字段名去比对
+        boolean known = fields.isEmpty()
+            || columns.stream().allMatch(column -> fields.stream().anyMatch(field -> field.equals(column.field())));
+        if (columns.isEmpty() || !known) {
+            throw new ToolRejectedException(RuntimeErrorCode.FINISH_TABLE_INVALID,
+                ModelHint.NEXT_FINISH_TABLE_COLUMNS.text("fields", String.join(", ", fields)));
         }
     }
 

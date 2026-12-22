@@ -29,6 +29,7 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -161,8 +162,12 @@ public class DefaultPromptAssembler implements PromptAssembler {
      * @return 系统提示、投影块、工具定义和预算
      */
     private Prepared compute(PromptAssembleRequest request) {
-        String system = ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today(request.node().turn().zone()));
-        List<ReactProjection.TaggedBlock> blocks = projectionFactory.blocks(request);
+        ZoneId zone = request.node().turn().zone();
+        String system = ReactPrompt.TEXT.formatted(RequestLocale.tag(), promptClock.today(zone),
+            runtimeProperties.getReact().getListInlineMax());
+        List<ReactProjection.TaggedBlock> blocks = new ArrayList<>(projectionFactory.blocks(request));
+        // 每轮都变，放在数据块最后
+        blocks.add(new ReactProjection.TaggedBlock(ReactProjection.BlockTag.NOW, promptClock.now(zone)));
         List<ChatTool> tools = toChatTools(request.toolCallbacks());
         int fixed = fixedTokens(system, blocks, tools);
         RuntimeProperties.Capacity capacity = resolveCapacity(runtimeProperties.getCapacity(), request.capacity());

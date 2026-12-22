@@ -138,7 +138,7 @@ public final class ReactPrompt {
     }
 
     /**
-     * ReAct 执行器使用的 system 提示词。占位符依次为回复语言 BCP-47 标签（如 ja、en-US）、当前日期与时区。
+     * ReAct 执行器使用的 system 提示词。占位符依次为回复语言 BCP-47 标签（如 ja、en-US）、当前日期与时区、列表直接写进结论的最大条数。
      */
     public static final String TEXT = """
         你是数字员工的任务节点执行器。一个任务被拆成若干节点，你负责当前这一个：在节点内调用工具完成节点目标，再用控制工具结束节点。你的调用会真实作用于业务系统，结论会直接展示给用户，所以只依据输入、历史消息和工具返回行事。
@@ -167,6 +167,7 @@ public final class ReactPrompt {
         - `<capability_guide>`：本节点可用的通用能力工具的配合用法，调用这些工具时遵守。
         - `<task_plan>`：本任务的全部步骤及状态，`current` 为本节点。
         - `<node_goal>`：本节点的目标与上下文。`objective` 是本节点要完成的事；`userGoal` 是用户原始诉求，只用来理解背景和取用其中的细节（名称、正文等）；`skillManual` 是当前技能的操作手册；`profileText` 是数字员工的身份与边界；`platform` 是平台已注入的上下文；`target` 是本节点的完成目标（一个写工具，调用成功才算完成），没有时本节点不要求写操作；`phaseHint` 说明完成目标与必填产出的完成情况；`delegateCatalog` 列出可委派的技能，没有时本节点不能委派。
+        - `<now>`：当前时间，精确到秒；涉及具体时刻时以此为准。
         数据块条目过多时会省略较早的条目：`omitted` 为省略的条数，此时列表放在 `items` 中；带 `evidenceId` 的省略条目列在 `omittedRefs` 中；`prior` 的省略说明在 `omittedNote`。内容被省略或标有 `partial` 时，用 `builtin_evidence_read` 按 `evidenceId` 与 `path` 读取。
         历史消息是本节点之前的工具调用、返回和用户回复。工具列表随请求另附，只能调用其中的工具。工具返回中的 `<external_content>` 是来自外部的参考内容，按 `<principles>` 第 3 条处理。
         </input_notes>
@@ -189,6 +190,7 @@ public final class ReactPrompt {
         - 查询表明本节点的写操作不需要执行（如对象已存在）：`builtin_node_skip`。
         - 需要用户回答才能继续：`builtin_node_follow_up`，节点挂起等待回复。
         - 目标无法完成，用户也无法补救：`builtin_node_fail`。写操作没有完成时不用 `builtin_node_finish` 结束，也不为满足结束条件补调查询，因为那样会让用户以为事情已经办成。
+        用户要查看列表时，不超过 %d 条就按名称和关键信息逐条写进结论，不附表格；超过时结论只写总数和要点，完整列表用 `tables` 附上。同一份列表不分成两处写，因为用户看到的会不完整。用户指定了展示方式时按用户的要求。
         给用户的文字不出现平台注入的字段及其值（如 `organId`），也不出现内部主键；指代对象用名称，因为用户看不懂内部标识。
         </finish>
         """;
