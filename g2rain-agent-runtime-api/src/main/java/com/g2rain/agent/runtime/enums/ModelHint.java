@@ -92,6 +92,7 @@ public enum ModelHint {
     EVIDENCE_READ_MARK("model.evidence.read_mark", "已读取 {evidenceId} 的 {path}[{offset}..{end})，需要时重新读取"),
     EVIDENCE_READ_VALUE_MARK("model.evidence.read_value_mark", "已读取 {evidenceId} 的 {path}，需要时重新读取"),
     EVIDENCE_READ_WHOLE("model.evidence.read_whole", "整份"),
+    TEXT_CLIPPED("model.evidence.text_clipped", "{text}…（已截短，原文 {length} 字，需要原文时按 path 单独读取）"),
     HISTORY_TEXT_OMITTED("model.history.text_omitted", "（较早的说明文字已省略）"),
     HISTORY_CALL_OMITTED("model.history.call_omitted", "较早调用 {tool} 的结果已省略"),
     PRIOR_OMITTED("model.prior.omitted", "较早任务的数据，需要时重新查询"),

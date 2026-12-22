@@ -15,6 +15,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -212,6 +213,47 @@ public final class EvidenceView {
         view.set(PREVIEW, JSON.parse(JsonClip.of(payload, cfg.getPreviewMaxChars())));
         view.put(READ, ModelHint.EVIDENCE_READ.text());
         return view;
+    }
+
+    /**
+     * 截短条目中过长的文本并注明原文长度，结构与其他值不变；没有过长文本时返回原节点。
+     *
+     * @param item     条目；不修改
+     * @param maxChars 单个文本保留的字符数
+     * @return 截短后的副本，或原节点
+     */
+    public static JsonNode clipTexts(JsonNode item, int maxChars) {
+        if (item.isString()) {
+            return item.asString().length() > maxChars ? clipped(item.asString(), maxChars) : item;
+        }
+
+        Map<String, String> texts = new LinkedHashMap<>();
+        JSON.walk(item, JsonCodec.Order.DEPTH_FIRST, (path, node, _) -> {
+            if (node.isString() && node.asString().length() > maxChars) {
+                texts.put(path, node.asString());
+            }
+            return JsonCodec.Visit.CONTINUE;
+        });
+        if (texts.isEmpty()) {
+            return item;
+        }
+
+        JsonNode copy = item.deepCopy();
+        texts.forEach((path, value) -> JSON.upsertNode(copy, path, clipped(value, maxChars)));
+        return copy;
+    }
+
+    /**
+     * 截短的文本，带原文长度说明。
+     *
+     * @param value    原文
+     * @param maxChars 保留的字符数
+     * @return 文本节点
+     */
+    private static JsonNode clipped(String value, int maxChars) {
+        return text(ModelHint.TEXT_CLIPPED.text(
+            "length", Integer.toString(value.length()),
+            "text", value.substring(0, Math.max(0, maxChars))));
     }
 
     /**

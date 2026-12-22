@@ -168,14 +168,14 @@ public class ControlBuiltinTools implements BuiltinTools {
      * 例：{@code finish("共 2 条待发货订单", List.of(new TableRef("e1", "data.list", "待发货")), toolContext)}</p>
      *
      * @param output      节点正式产出
-     * @param tables      列表或明细引用；可空
+     * @param tables      条数很多或多字段明细的引用；可空
      * @param toolContext Spring AI 工具上下文，内含本节点执行现场
      * @return 控流后的节点状态名；finish 被拒时 message 为拒绝原因，通过时 message 为空
      */
     @Tool(
         name = "builtin_node_finish",
         description = """
-            结束本节点并标记完成。节点目标已达成时调用；平台会检查完成条件（如完成目标是否已调用成功），不满足时拒绝并给出下一步。output 写给用户看的结论：判断、汇总、需要注意的点，不能为空。列表或明细不逐条写进 output，而是用 tables 引用对应的证据，系统会把完整数据作为表格附在答复后面，这样数据不会因为你看到的是省略过的内容而出错。
+            结束本节点并标记完成。节点目标已达成时调用；平台会检查完成条件（如完成目标是否已调用成功），不满足时拒绝并给出下一步。output 写给用户看的结论：判断、汇总、需要注意的点，不能为空。用户要查看列表时，按名称和关键信息逐条写进 output。条数很多，或用户要看多个字段的明细时，用 tables 引用对应的证据，系统会把完整数据作为表格附在答复后面，此时 output 只写结论。
             """
     )
     @BuiltinToolKind(category = BuiltinToolCategory.CONTROL, action = BuiltinToolAction.FINISH, step = RuntimeMessage.STEP_FINISH)

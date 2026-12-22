@@ -224,4 +224,4 @@
 | `preview` | 按 `react.preview-max-chars` 做的保结构预览 |
 | `read` | 提示用 `builtin_evidence_read` 按 `path` 分页读取全文 |
 
-触发条件只看成功报文。失败与拒绝仍是原来的「原因。下一步：…」，不走证据视图。完整报文留在证据里，模型用 `builtin_evidence_read` 按 `evidenceId` 与 `path` 再取；目标是数组时用 `offset`、`limit` 分页。
+触发条件只看成功报文。失败与拒绝仍是原来的「原因。下一步：…」，不走证据视图。完整报文留在证据里，模型用 `builtin_evidence_read` 按 `evidenceId` 与 `path` 再取；目标是数组时用 `offset`、`limit` 分页。一页有多条且超过上限时，先把条目中超过 `react.evidence-read-text-max-chars` 的文本截短并注明原文长度，仍超过再从尾部减条；只读一条时不截短。

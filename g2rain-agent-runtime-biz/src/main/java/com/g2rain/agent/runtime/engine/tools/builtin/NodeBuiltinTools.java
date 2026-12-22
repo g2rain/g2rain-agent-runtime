@@ -258,7 +258,7 @@ public class NodeBuiltinTools implements BuiltinTools {
     }
 
     /**
-     * 数组的一页。超 token 时从尾部减条，至少留 1 条；这一条仍超限时改为证据视图。
+     * 数组的一页。超 token 时先截短各条中的长文本，仍超再从尾部减条，至少留 1 条；这一条仍超限时改为证据视图。
      *
      * @param ctx        工具上下文
      * @param evidenceId 证据 id
@@ -285,16 +285,21 @@ public class NodeBuiltinTools implements BuiltinTools {
             items.add(array.get(i));
         }
 
-        // 一页超限就少给几条；计数的就是返回的这一页，next、more 随剩下的条数变化
         int cap = cfg.getObservationMaxTokens();
         ObjectNode page = itemsPage(evidenceId, path, total, start, items);
+        // 多条放不下时先截短长文本，让一页尽量多放几条；只读一条时不截
+        if (items.size() > 1 && tokenMeter.count(page) > cap) {
+            items.replaceAll(item -> EvidenceView.clipTexts(item, cfg.getEvidenceReadTextMaxChars()));
+            page = itemsPage(evidenceId, path, total, start, items);
+        }
+        // 仍超限就少给几条；计数的就是返回的这一页，next、more 随剩下的条数变化
         while (items.size() > 1 && tokenMeter.count(page) > cap) {
             items.removeLast();
             page = itemsPage(evidenceId, path, total, start, items);
         }
         // 只剩一条仍超限时换成该条的证据视图，下一页位置保持不变
         if (items.size() == 1 && tokenMeter.count(page) > cap) {
-            items.set(0, EvidenceView.of(evidenceId, items.getFirst(), cfg));
+            items.set(0, EvidenceView.of(evidenceId, array.get(start), cfg));
             page = itemsPage(evidenceId, path, total, start, items);
         }
         String shown = Strings.isBlank(path) ? ModelHint.EVIDENCE_READ_WHOLE.text() : path;

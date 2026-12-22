@@ -342,6 +342,11 @@ public class RuntimeProperties {
         private int evidenceReadMaxRows = 100;
 
         /**
+         * 回读数组一页放不下时，条目中单个文本保留的字符数；放得下的页不截短
+         */
+        private int evidenceReadTextMaxChars = 100;
+
+        /**
          * 数据块省略条目里列出的证据 id 上限
          */
         private int omittedRefsMax = 20;

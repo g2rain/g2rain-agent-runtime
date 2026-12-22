@@ -176,6 +176,42 @@ class EvidenceReadTest {
             "end", "1"));
     }
 
+    /** 一页放不下时先截短长文本，条数不减；短字段原样，原报文不变。 */
+    @Test
+    void pageOverTokenClipsLongTextFirst() {
+        String body = "正".repeat(3000);
+        ArrayNode rows = JsonNodeFactory.instance.arrayNode();
+        for (int i = 0; i < 5; i++) {
+            rows.addObject().put("id", i).put("title", "示例" + i).put("content", body);
+        }
+        stub("e1", rows);
+
+        JsonNode page = tools.evidenceRead("e1", null, 0, 20, toolContext);
+
+        assertThat(page.get(EvidenceView.ITEMS).size()).isEqualTo(5);
+        assertThat(page.get(EvidenceView.MORE).asBoolean()).isFalse();
+        JsonNode first = page.get(EvidenceView.ITEMS).get(0);
+        assertThat(first.get("title").asString()).isEqualTo("示例0");
+        assertThat(first.get("content").asString()).isEqualTo(ModelHint.TEXT_CLIPPED.text(
+            "text", "正".repeat(properties.getReact().getEvidenceReadTextMaxChars()),
+            "length", "3000"));
+        assertThat(rows.get(0).get("content").asString()).isEqualTo(body);
+    }
+
+    /** 放得下的页不截短。 */
+    @Test
+    void pageWithinTokenKeepsText() {
+        String body = "正".repeat(200);
+        ArrayNode rows = JsonNodeFactory.instance.arrayNode();
+        rows.addObject().put("content", body);
+        rows.addObject().put("content", body);
+        stub("e1", rows);
+
+        JsonNode page = tools.evidenceRead("e1", null, 0, 20, toolContext);
+
+        assertThat(page.get(EvidenceView.ITEMS).get(1).get("content").asString()).isEqualTo(body);
+    }
+
     @Test
     void singleItemOverTokenBecomesEvidenceView() {
         properties.getReact().setObservationMaxTokens(1);

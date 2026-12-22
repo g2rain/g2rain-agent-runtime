@@ -90,6 +90,8 @@ g2rain:
         preview-max-chars: 2000
         evidence-read-page-size: 20
         evidence-read-max-rows: 100
+        # 一页放不下时，条目中单个文本保留的字符数
+        evidence-read-text-max-chars: 100
         omitted-refs-max: 20
         brief-max-chars: 200
         fingerprint-trip-limit: 3
