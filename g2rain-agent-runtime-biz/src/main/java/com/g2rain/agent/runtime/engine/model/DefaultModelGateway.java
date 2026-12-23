@@ -47,6 +47,9 @@ import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -215,7 +218,7 @@ public class DefaultModelGateway implements ModelGateway {
         try {
             // POST /v1/chat/completions
             ResponseEntity<ChatCompletionResponse> entity =
-                exchange("/v1/chat/completions", request, ChatCompletionResponse.class, require);
+                exchange("/v1/chat/completions", request, ChatCompletionResponse.class, require, true);
             ChatCompletionResponse rsp = entity.getBody();
             if (Objects.isNull(rsp)) {
                 throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
@@ -338,7 +341,7 @@ public class DefaultModelGateway implements ModelGateway {
     @Override
     public EmbeddingsResponse embed(EmbeddingsRequest request) {
         // POST /v1/embeddings
-        EmbeddingsResponse body = exchange("/v1/embeddings", request, EmbeddingsResponse.class, List.of()).getBody();
+        EmbeddingsResponse body = exchange("/v1/embeddings", request, EmbeddingsResponse.class, List.of(), true).getBody();
         if (Objects.isNull(body)) {
             throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
         }
@@ -354,7 +357,7 @@ public class DefaultModelGateway implements ModelGateway {
     @Override
     public ImageGenerationResponse generateImage(ImageGenerationRequest request) {
         ImageGenerationResponse body =
-            exchange("/v1/images/generations", request, ImageGenerationResponse.class, List.of()).getBody();
+            exchange("/v1/images/generations", request, ImageGenerationResponse.class, List.of(), false).getBody();
         if (Objects.isNull(body)) {
             throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
         }
@@ -369,7 +372,7 @@ public class DefaultModelGateway implements ModelGateway {
      */
     @Override
     public VideoGenerationResponse submitVideo(VideoGenerationRequest request) {
-        VideoGenerationResponse body = exchange("/v1/videos", request, VideoGenerationResponse.class, List.of()).getBody();
+        VideoGenerationResponse body = exchange("/v1/videos", request, VideoGenerationResponse.class, List.of(), false).getBody();
         if (Objects.isNull(body)) {
             throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, "Model Gateway empty body");
         }
@@ -492,19 +495,24 @@ public class DefaultModelGateway implements ModelGateway {
      * 带重试的 JSON POST，解析响应体；Principal 头由 modelRestClient 上的拦截器透传。
      * <p>
      * 总尝试次数 = 1 + max(0, maxRetries)。
-     * 连接失败与可重试的类别（502、503）按 {@code retryBackoffMs} 退避后进入下一次；其余按类别抛出模型错误码，
-     * nexus 返回 500 不重试；全部失败后以最后一次访问错误为 cause 抛依赖不可用。
+     * {@code idempotent=true} 时：连接失败与可重试的类别（502、503）按 {@code retryBackoffMs} 退避后进入下一次；
+     * 其余按类别抛出模型错误码，nexus 返回 500 不重试；全部失败后以最后一次访问错误为 cause 抛依赖不可用。
+     * {@code idempotent=false}（图片/视频生成）时：仅 {@link ResourceAccessException} 且原因为
+     * {@link ConnectException} 或 {@link UnknownHostException} 才重试；
+     * 其他访问失败与 502、503 不重试，直接抛 {@link RuntimeErrorCode#DEPENDENCY_UNAVAILABLE}。
+     * 连接超时与读超时同为 {@link SocketTimeoutException}，无法区分，所以生成请求遇到超时也不重试。
      * </p>
      *
      * @param path         相对路径，如 {@code /v1/chat/completions}
      * @param body         请求体
      * @param responseType 响应类型
      * @param require      所需多模态能力；空列表则不带 {@link SupportConstants#HEADER_REQUIRE}
+     * @param idempotent   请求能否安全重发
      * @param <T>          响应类型参数
      * @return 非空响应体与响应头
      */
     private <T> ResponseEntity<T> exchange(String path, Object body, Class<T> responseType,
-                                           List<ModelCapability> require) {
+                                           List<ModelCapability> require, boolean idempotent) {
         // 记录最后一次可重试失败，耗尽后作为 cause
         RuntimeException lastAccessError = null;
         RuntimeProperties.Model cfg = runtimeProperties.getModel();
@@ -531,7 +539,10 @@ public class DefaultModelGateway implements ModelGateway {
                 }
                 return entity;
             } catch (ResourceAccessException ex) {
-                // 网络/连接类失败：记下，退避后重试
+                // 非幂等：仅建连失败可重试；超时等同 SocketTimeoutException，不重试以免重复生成
+                if (!idempotent && !connectFailure(ex)) {
+                    throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, ex, "Model Gateway");
+                }
                 lastAccessError = ex;
                 log.warn(
                     "Model Nexus {} access failed, will retry ({}/{}): {}",
@@ -543,6 +554,10 @@ public class DefaultModelGateway implements ModelGateway {
                 String type = Objects.isNull(detail) ? null : detail.type().value();
                 ErrorKind kind = OpenAiErrorBody.kindOf(ex.getStatusCode().value(), type);
                 if (kind.retryable()) {
+                    // 非幂等：502/503 上游可能已受理，不重试
+                    if (!idempotent) {
+                        throw new BusinessException(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE, ex, "Model Gateway");
+                    }
                     lastAccessError = ex;
                     log.warn(
                         "Model Nexus {} 5xx, will retry ({}/{}): {}",
@@ -569,6 +584,17 @@ public class DefaultModelGateway implements ModelGateway {
             RuntimeErrorCode.DEPENDENCY_UNAVAILABLE,
             lastAccessError, "Model Gateway"
         );
+    }
+
+    /**
+     * 是否为建连阶段失败（可安全重试非幂等请求）。
+     *
+     * @param ex 访问异常
+     * @return 原因为 {@link ConnectException} 或 {@link UnknownHostException} 时为 {@code true}
+     */
+    private static boolean connectFailure(ResourceAccessException ex) {
+        Throwable cause = ex.getMostSpecificCause();
+        return cause instanceof ConnectException || cause instanceof UnknownHostException;
     }
 
     /**

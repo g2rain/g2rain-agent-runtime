@@ -42,19 +42,17 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * 从热态和冷存储重建一次请求的会话视图。
  *
- * <p>任务组按哨兵定组：元数据与图都在且组内 key 完整时只读 Redis（热组）；
- * 否则整组以 MySQL 为准（冷组），并删除 Redis 残留。会话级 key 仍按缺失回落。
- * 旧 {@code lastTraceId} 非空或本轮为冷组时做中断规整。</p>
+ * <p>有活动任务时一次读入任务 Hash：{@code metadata} 与 {@code graph} 都在则只读 Redis；
+ * 否则整份以 MySQL 为准。会话级 key 仍按缺失回落。
+ * 旧 {@code lastTraceId} 非空或本轮从 MySQL 恢复任务时做中断规整。</p>
  *
  * @author alpha
  * @since 2026/10/3
@@ -89,16 +87,6 @@ public class TurnSessionHydrate {
     private final CallRepository calls;
 
     /**
-     * 节点空间编解码（含溢出还原）。
-     */
-    private final SpaceCodec spaces;
-
-    /**
-     * 任务组 TTL 与续期。
-     */
-    private final GroupTtl groupTtl;
-
-    /**
      * 状态窗口与 TTL 配置。
      */
     private final RuntimeProperties properties;
@@ -114,21 +102,17 @@ public class TurnSessionHydrate {
      * @param tasks         任务仓储
      * @param graphs        图仓储
      * @param calls         工具调用仓储
-     * @param spaces        节点空间编解码
-     * @param groupTtl      任务组 TTL
      * @param properties    TTL 与窗口配置
      * @param mediaSupport  媒体支持
      */
     public TurnSessionHydrate(StateStore store, ConversationRepository conversations, TaskRepository tasks,
-                              GraphRepository graphs, CallRepository calls, SpaceCodec spaces, GroupTtl groupTtl,
-                              RuntimeProperties properties, TurnMediaSupport mediaSupport) {
+                              GraphRepository graphs, CallRepository calls, RuntimeProperties properties,
+                              TurnMediaSupport mediaSupport) {
         this.store = store;
         this.conversations = conversations;
         this.tasks = tasks;
         this.graphs = graphs;
         this.calls = calls;
-        this.spaces = spaces;
-        this.groupTtl = groupTtl;
         this.properties = properties;
         this.mediaSupport = mediaSupport;
     }
@@ -171,9 +155,13 @@ public class TurnSessionHydrate {
         turn.restoreModelCapacities(dialogueLoad.modelCapacities(), dialogueLoad.defaultSelectedModel());
         turn.rememberSummary(summaryOf(fenceLoad.hash(), fenceLoad.row()));
         turn.markCreated(createdTitle);
-        seedSession(turn, keys, dialogueLoad.entitiesHash(), dialogueLoad.sessionSharedHash(),
-            dialogueLoad.modelCapacitiesHash());
-        attachTaskGroup(turn, keys, groupLoad);
+        if (dialogueLoad.dialogueFromMysql()) {
+            turn.markDialogueRewritten();
+        }
+        if (dialogueLoad.recordsFromMysql()) {
+            turn.markRecordsRewritten();
+        }
+        attachTaskGroup(turn, groupLoad);
         return renewTurn(turn, keys, fence, groupLoad.cold());
     }
 
@@ -230,13 +218,17 @@ public class TurnSessionHydrate {
         int dialogueMax = properties.getState().getDialogueMax();
         List<DialogueMessage> dialogue = StateCodec.dialogue(
             store.lRange(keys.dialogue(), 0, dialogueMax - 1L));
+        boolean dialogueFromMysql = false;
         if (Collections.isEmpty(dialogue)) {
             dialogue = conversations.loadDialogue(conversationId, dialogueMax);
+            dialogueFromMysql = Collections.isNotEmpty(dialogue);
         }
         List<TaskRecord> records = StateCodec.records(
             store.lRange(keys.records(), 0, properties.getState().getRecordsMax() - 1L));
+        boolean recordsFromMysql = false;
         if (Collections.isEmpty(records)) {
             records = tasks.loadRecords(conversationId, properties.getState().getRecordsMax());
+            recordsFromMysql = Collections.isNotEmpty(records);
         }
         Map<String, String> entitiesHash = store.hGetAll(keys.entities());
         Map<String, EntityEntry> entities = StateCodec.entities(entitiesHash);
@@ -254,16 +246,16 @@ public class TurnSessionHydrate {
             defaultSelectedModel = conversations.loadDefaultSelectedModel(row);
         }
         return new DialogueLoad(dialogue, records, entities, sessionShared, modelCapacities, defaultSelectedModel,
-            entitiesHash, sessionSharedHash, modelCapacitiesHash);
+            dialogueFromMysql, recordsFromMysql);
     }
 
     /**
-     * 装载活动任务组（热或冷）；悬空或终态时清掉 activeTaskId。
+     * 装载活动任务（热态或冷态）；悬空或终态时清掉 activeTaskId。
      *
      * @param keys           会话 Redis key
      * @param fence          当前栅栏
      * @param conversationId 会话 id
-     * @return 任务组装载结果
+     * @return 任务装载结果
      */
     private TaskGroupLoad loadTaskGroup(SessionKeys keys, ConversationFence fence, String conversationId) {
         TaskMetadata task = null;
@@ -272,13 +264,12 @@ public class TurnSessionHydrate {
         Map<String, Sourced<?>> shared = new LinkedHashMap<>();
         Prior prior = null;
         boolean cold = false;
-        String coldTaskId = null;
-        TaskGroup hotLoaded = null;
+        Map<String, String> taskHash = Map.of();
         String activeTaskId = fence.activeTaskId();
         if (Strings.isNotBlank(activeTaskId)) {
             TaskGroup group = hotGroup(keys, activeTaskId);
             if (Objects.isNull(group)) {
-                group = coldGroup(keys, activeTaskId);
+                group = coldGroup(activeTaskId);
             }
             // 活动任务标识悬空（热/冷都取不到元数据，或元数据已是终态）：清掉标识，本轮按无活动任务处理
             if (Objects.isNull(group) || TaskStatus.isTerminal(group.metadata().getStatus())) {
@@ -295,56 +286,47 @@ public class TurnSessionHydrate {
                 checkpoint = group.checkpoint();
                 shared = group.shared();
                 prior = group.prior();
-                if (cold) {
-                    coldTaskId = task.getTaskId();
-                } else {
-                    hotLoaded = group;
-                }
+                taskHash = group.taskHash();
             }
         }
-        return new TaskGroupLoad(fence, task, graph, checkpoint, shared, prior, cold, coldTaskId, hotLoaded);
+        return new TaskGroupLoad(fence, task, graph, checkpoint, shared, prior, cold, taskHash);
     }
 
     /**
-     * 热组登记校验节点；冷组挂上全部节点空间。
+     * 热/冷装载后立即还原图中全部节点。
      *
      * @param turn  本轮视图
-     * @param keys  会话 key
-     * @param group 任务组装载结果
+     * @param group 任务装载结果
      */
-    private void attachTaskGroup(DefaultTurnScope turn, SessionKeys keys, TaskGroupLoad group) {
-        TaskGroup hotLoaded = group.hotLoaded();
-        // 热组：记下加载时已校验的节点，轮中 key 缺失即视为淘汰；并用 hotGroup 已读数据登记
-        if (Objects.nonNull(hotLoaded)) {
-            List<String> verifiedIds = new ArrayList<>();
-            for (TaskNode node : group.graph().getNodes()) {
-                verifiedIds.add(node.getNodeId());
-            }
-            turn.markVerified(verifiedIds);
-            seedHotGroup(turn, keys, hotLoaded.metadata().getTaskId(), hotLoaded);
+    private void attachTaskGroup(DefaultTurnScope turn, TaskGroupLoad group) {
+        if (Objects.isNull(group.task())) {
+            return;
         }
-        String coldTaskId = group.coldTaskId();
-        // 冷组：图中全部节点立即从 MySQL 挂上，供本轮 begin flush 整组写回
-        if (Strings.isNotBlank(coldTaskId)) {
-            for (TaskNode node : group.graph().getNodes()) {
-                String nodeId = node.getNodeId();
-                attach(turn, nodeId, graphs.loadSpace(coldTaskId, nodeId), calls.loadNodeEvidence(coldTaskId, nodeId));
+        String taskId = group.task().getTaskId();
+        Map<String, String> hash = group.taskHash();
+        for (TaskNode node : group.graph().getNodes()) {
+            String nodeId = node.getNodeId();
+            if (group.cold()) {
+                attach(turn, nodeId, graphs.loadSpace(taskId, nodeId), calls.loadNodeEvidence(taskId, nodeId));
+            } else {
+                attach(turn, nodeId, StateCodec.space(hash.get(StateCodec.SPACE_PREFIX + nodeId)),
+                    StateCodec.evidence(hash.get(StateCodec.EVIDENCE_PREFIX + nodeId)));
             }
         }
     }
 
     /**
-     * 续期会话与任务组，并在中断或冷组时规整。
+     * 续期会话 key，并在中断或从 MySQL 恢复任务时规整。任务键不传给 renew，随后 flush 会整份写入并设置过期时间。
      *
      * @param turn  本轮视图
      * @param keys  会话 key
      * @param fence 续期前栅栏
-     * @param cold  是否冷组
+     * @param cold  是否从 MySQL 恢复任务
      * @return 续期后的本轮视图
      */
     private DefaultTurnScope renewTurn(DefaultTurnScope turn, SessionKeys keys, ConversationFence fence, boolean cold) {
         String traceId = turn.traceId();
-        List<KeyTtl> extra = new ArrayList<>(groupTtl.renewals(keys, turn, groupTtl.of(turn.task().orElse(null))));
+        List<KeyTtl> extra = new ArrayList<>();
         extra.add(new KeyTtl(keys.modelCapacities(), properties.getState().getConversationTtl().toMillis()));
         RenewResult renewed;
         try {
@@ -355,9 +337,9 @@ public class TurnSessionHydrate {
             throw new BusinessException(RuntimeErrorCode.STATE_UNAVAILABLE);
         }
         turn.replaceFence(fence.withVersion(renewed.version(), traceId));
-        // 上一轮未收尾，或本轮冷组：RUNNING→READY，STARTED→UNKNOWN
+        // 上一轮未收尾，或本轮从 MySQL 恢复：RUNNING→READY，STARTED→UNKNOWN
         if (renewed.interrupted() || cold) {
-            tidyInterrupt(turn, keys);
+            tidyInterrupt(turn);
         }
         return turn;
     }
@@ -378,48 +360,38 @@ public class TurnSessionHydrate {
     }
 
     /**
-     * 热组判定：哨兵与图都在，且组内 key 全部存在；通过则只读 Redis。
+     * 热态判定：任务 Hash 同时有 {@code metadata} 与 {@code graph} 时只读 Redis。
      *
      * @param keys   会话 Redis key
      * @param taskId 活动任务 id
-     * @return 热组；不完整为 {@code null}
+     * @return 热态；缺字段为 {@code null}
      */
     private @Nullable TaskGroup hotGroup(SessionKeys keys, String taskId) {
-        Map<String, String> metadataHash = store.hGetAll(keys.metadata(taskId));
-        TaskMetadata metadata = StateCodec.metadata(metadataHash);
+        Map<String, String> hash = store.hGetAll(keys.task(taskId));
+        TaskMetadata metadata = StateCodec.metadata(hash.get(StateCodec.FIELD_METADATA));
         if (Objects.isNull(metadata)) {
             return null;
         }
         if (Strings.isBlank(metadata.getTaskId())) {
             metadata.setTaskId(taskId);
         }
-        Map<String, String> graphHash = store.hGetAll(keys.graph(taskId));
-        TaskGraph graph = StateCodec.graph(graphHash);
+        TaskGraph graph = StateCodec.graph(hash.get(StateCodec.FIELD_GRAPH));
         if (Objects.isNull(graph)) {
             return null;
         }
-        List<String> groupKeys = keys.group(taskId, graph);
-        if (store.countExisting(groupKeys) != groupKeys.size()) {
-            return null;
-        }
-        String checkpointRaw = store.get(keys.checkpoint(taskId));
-        Map<String, String> sharedHash = store.hGetAll(keys.shared(taskId));
-        String priorRaw = store.get(keys.prior(taskId));
-        TaskCheckpoint checkpoint = StateCodec.checkpoint(checkpointRaw);
-        Map<String, Sourced<?>> shared = StateCodec.shared(sharedHash);
-        Prior prior = StateCodec.prior(priorRaw);
-        return new TaskGroup(metadata, graph, checkpoint, shared, prior, false, metadataHash, graphHash, sharedHash,
-            checkpointRaw, priorRaw);
+        TaskCheckpoint checkpoint = StateCodec.checkpoint(hash.get(StateCodec.FIELD_CHECKPOINT));
+        Map<String, Sourced<?>> shared = StateCodec.taskShared(hash.get(StateCodec.FIELD_SHARED));
+        Prior prior = StateCodec.prior(hash.get(StateCodec.FIELD_PRIOR));
+        return new TaskGroup(metadata, graph, checkpoint, shared, prior, false, hash);
     }
 
     /**
-     * 冷组：以 MySQL 为准，删除 Redis 残留后整组回灌；库中无元数据时返回 {@code null}。
+     * 冷态：以 MySQL 为准整份回灌；库中无元数据时返回 {@code null}。不预先删除 Redis 旧键。
      *
-     * @param keys   会话 Redis key
      * @param taskId 活动任务 id
-     * @return 冷组；MySQL 无元数据为 {@code null}
+     * @return 冷态；MySQL 无元数据为 {@code null}
      */
-    private @Nullable TaskGroup coldGroup(SessionKeys keys, String taskId) {
+    private @Nullable TaskGroup coldGroup(String taskId) {
         // 元数据 / 共享 / 前情共用一次 findInstance
         TaskInstanceVo row = tasks.findInstance(taskId);
         TaskMetadata metadata = tasks.metadataOf(row);
@@ -429,142 +401,35 @@ public class TurnSessionHydrate {
         if (Strings.isBlank(metadata.getTaskId())) {
             metadata.setTaskId(taskId);
         }
-        TaskGraph redisGraph = StateCodec.graph(store.hGetAll(keys.graph(taskId)));
         TaskGraph mysqlGraph = graphs.load(taskId);
         if (Objects.isNull(mysqlGraph)) {
             mysqlGraph = new TaskGraph();
         }
-        // 残留 key 按 Redis 图与 MySQL 图节点并集删除，避免旧字段混入
-        store.del(keys.group(taskId, unionGraph(redisGraph, mysqlGraph)).toArray(String[]::new));
         TaskCheckpoint checkpoint = tasks.loadCheckpoint(taskId);
         Map<String, Sourced<?>> shared = new LinkedHashMap<>(tasks.sharedOf(row));
         Prior prior = tasks.priorOf(row);
-        return new TaskGroup(metadata, mysqlGraph, checkpoint, shared, prior, true, Map.of(), Map.of(), Map.of(), null,
-            null);
-    }
-
-    /**
-     * Redis 图与 MySQL 图的节点并集（仅用于生成待删 key）。
-     *
-     * @param redis Redis 中的图；可空
-     * @param mysql MySQL 中的图
-     * @return 并集图
-     */
-    private static TaskGraph unionGraph(@Nullable TaskGraph redis, TaskGraph mysql) {
-        TaskGraph union = new TaskGraph();
-        Set<String> seen = new HashSet<>();
-        List<TaskNode> nodes = new ArrayList<>();
-        appendUnique(nodes, seen, redis);
-        appendUnique(nodes, seen, mysql);
-        union.setNodes(nodes);
-        return union;
-    }
-
-    /**
-     * 把来源图中尚未见过的节点追加到列表。
-     *
-     * @param nodes  目标列表
-     * @param seen   已收录的 nodeId
-     * @param source 来源图；可空
-     */
-    private static void appendUnique(List<TaskNode> nodes, Set<String> seen, @Nullable TaskGraph source) {
-        if (Objects.isNull(source)) {
-            return;
-        }
-        List<TaskNode> sourceNodes = source.getNodes();
-        for (TaskNode node : sourceNodes) {
-            if (seen.add(node.getNodeId())) {
-                nodes.add(node);
-            }
-        }
+        return new TaskGroup(metadata, mysqlGraph, checkpoint, shared, prior, true, Map.of());
     }
 
     /**
      * 中断规整：RUNNING 节点回 READY；图中全部节点的 STARTED 证据改 UNKNOWN（不论任务状态）。
      *
      * @param turn 本轮视图
-     * @param keys Redis key
      */
-    private void tidyInterrupt(DefaultTurnScope turn, SessionKeys keys) {
+    private void tidyInterrupt(DefaultTurnScope turn) {
         turn.task().ifPresent(meta -> {
             boolean running = Objects.equals(meta.getStatus(), TaskStatus.RUNNING);
             turn.graph().getNodes().forEach(node -> {
                 if (running && Objects.equals(node.getStatus(), NodeStatus.RUNNING)) {
                     turn.mark(node.getNodeId(), NodeStatus.READY, null, null);
                 }
-                DefaultNodeScope opened = openSpace(turn, keys, node.getNodeId());
+                DefaultNodeScope opened = turn.nodeOrCreate(node.getNodeId());
                 opened.evidence().stream()
                     .filter(head -> Objects.equals(head.status(), EvidenceStatus.STARTED))
                     .toList()
                     .forEach(head -> opened.addEvidence(head.withStatus(EvidenceStatus.UNKNOWN)));
             });
         });
-    }
-
-    /**
-     * 打开节点空间（hydrate / Facade.open 共用）。热路径只读 Redis；
-     * 已校验节点 key 缺失抛 {@code STATE_UNAVAILABLE}，本轮新建节点返回空视图。
-     *
-     * @param turn   本轮
-     * @param keys   key
-     * @param nodeId 节点 id
-     * @return 节点视图
-     */
-    public DefaultNodeScope openSpace(DefaultTurnScope turn, SessionKeys keys, String nodeId) {
-        return turn.node(nodeId).orElseGet(() -> {
-            String taskId = turn.task().map(TaskMetadata::getTaskId).orElse(null);
-            if (Strings.isBlank(taskId)) {
-                return attach(turn, nodeId, null, List.of());
-            }
-            Map<String, String> spaceHash = store.hGetAll(keys.space(taskId, nodeId));
-            Map<String, String> evidenceHash = store.hGetAll(keys.evidence(taskId, nodeId));
-            if (Collections.isEmpty(spaceHash) || Collections.isEmpty(evidenceHash)) {
-                // 已校验节点：轮中淘汰；否则为本轮新建节点，返回空视图
-                if (turn.verified(nodeId)) {
-                    throw new BusinessException(RuntimeErrorCode.STATE_UNAVAILABLE);
-                }
-                return attach(turn, nodeId, null, List.of());
-            }
-            NodeSpace space = spaces.decode(spaceHash);
-            DefaultNodeScope node = attach(turn, nodeId, space, StateCodec.evidence(evidenceHash));
-            // 热组按需打开：按溢出还原后的口径登记，与 flush 对比溢出前内容一致
-            turn.ledger().seedHash(keys.space(taskId, nodeId), spaces.expanded(spaceHash));
-            turn.ledger().seedHash(keys.evidence(taskId, nodeId), evidenceHash);
-            return node;
-        });
-    }
-
-    /**
-     * 登记会话级已确认内容：实体、会话共享与模型容量；栅栏不登记（每次 flush 全量写）。
-     *
-     * @param turn                 本轮
-     * @param keys                 key
-     * @param entitiesHash         读到的实体 Hash
-     * @param sessionSharedHash    读到的会话共享 Hash
-     * @param modelCapacitiesHash  读到的模型容量 Hash
-     */
-    private static void seedSession(DefaultTurnScope turn, SessionKeys keys, Map<String, String> entitiesHash,
-                                    Map<String, String> sessionSharedHash, Map<String, String> modelCapacitiesHash) {
-        turn.ledger().seedHash(keys.entities(), entitiesHash);
-        turn.ledger().seedHash(keys.sessionShared(), sessionSharedHash);
-        turn.ledger().seedHash(keys.modelCapacities(), modelCapacitiesHash);
-    }
-
-    /**
-     * 登记热组已确认内容：元数据、图、任务共享、断点、前情；写索引与节点只在打开时登记。
-     *
-     * @param turn   本轮
-     * @param keys   key
-     * @param taskId 任务 id
-     * @param group  hotGroup 已读到的原始数据
-     */
-    private static void seedHotGroup(DefaultTurnScope turn, SessionKeys keys, String taskId, TaskGroup group) {
-        FlushLedger ledger = turn.ledger();
-        ledger.seedHash(keys.metadata(taskId), group.metadataHash());
-        ledger.seedHash(keys.graph(taskId), group.graphHash());
-        ledger.seedHash(keys.shared(taskId), group.sharedHash());
-        ledger.seedString(keys.checkpoint(taskId), group.checkpointRaw());
-        ledger.seedString(keys.prior(taskId), group.priorRaw());
     }
 
     /**
@@ -576,6 +441,7 @@ public class TurnSessionHydrate {
      * @param evidence 证据列表
      * @return 已挂上的节点视图
      */
+    @SuppressWarnings("UnusedReturnValue")
     private DefaultNodeScope attach(DefaultTurnScope turn, String nodeId, @Nullable NodeSpace space,
                                     List<EvidenceHead> evidence) {
         if (Objects.isNull(space)) {
@@ -608,21 +474,19 @@ public class TurnSessionHydrate {
      * @param sessionShared         会话共享
      * @param modelCapacities       模型容量
      * @param defaultSelectedModel  缺省选中模型；可空
-     * @param entitiesHash          实体 Hash 原文
-     * @param sessionSharedHash     会话共享 Hash 原文
-     * @param modelCapacitiesHash   模型容量 Hash 原文
+     * @param dialogueFromMysql     对话是否从 MySQL 读回
+     * @param recordsFromMysql      任务记录是否从 MySQL 读回
      * @author alpha
      * @since 2026/12/10
      */
     private record DialogueLoad(List<DialogueMessage> dialogue, List<TaskRecord> records,
                                 Map<String, EntityEntry> entities, Map<String, Sourced<?>> sessionShared,
                                 Map<String, ModelCapacity> modelCapacities, @Nullable String defaultSelectedModel,
-                                Map<String, String> entitiesHash, Map<String, String> sessionSharedHash,
-                                Map<String, String> modelCapacitiesHash) {
+                                boolean dialogueFromMysql, boolean recordsFromMysql) {
     }
 
     /**
-     * 活动任务组装载结果。
+     * 活动任务装载结果。
      *
      * @param fence      可能已清空 activeTaskId 的栅栏
      * @param task       任务元数据；可空
@@ -630,40 +494,32 @@ public class TurnSessionHydrate {
      * @param checkpoint 断点；可空
      * @param shared     任务共享
      * @param prior      前情；可空
-     * @param cold       是否冷组
-     * @param coldTaskId 冷组任务 id；可空
-     * @param hotLoaded  热组原始数据；可空
+     * @param cold       是否从 MySQL 恢复
+     * @param taskHash   热态任务 Hash；冷态为空
      * @author alpha
      * @since 2026/12/10
      */
     private record TaskGroupLoad(ConversationFence fence, @Nullable TaskMetadata task, TaskGraph graph,
                                  @Nullable TaskCheckpoint checkpoint, Map<String, Sourced<?>> shared,
-                                 @Nullable Prior prior, boolean cold, @Nullable String coldTaskId,
-                                 @Nullable TaskGroup hotLoaded) {
+                                 @Nullable Prior prior, boolean cold, Map<String, String> taskHash) {
     }
 
     /**
-     * 任务组装载结果：热组只含 Redis 数据，冷组只含 MySQL 数据。
+     * 任务装载结果：热态只含 Redis 数据，冷态只含 MySQL 数据。
      *
-     * @param metadata      任务元数据
-     * @param graph         任务图
-     * @param checkpoint    断点；可空
-     * @param shared        任务共享
-     * @param prior         前情；可空
-     * @param cold          是否冷组
-     * @param metadataHash  热组读到的元数据 Hash；冷组为空
-     * @param graphHash     热组读到的图 Hash；冷组为空
-     * @param sharedHash    热组读到的任务共享 Hash；冷组为空
-     * @param checkpointRaw 热组读到的断点原文；冷组为 null
-     * @param priorRaw      热组读到的前情原文；冷组为 null
+     * @param metadata   任务元数据
+     * @param graph      任务图
+     * @param checkpoint 断点；可空
+     * @param shared     任务共享
+     * @param prior      前情；可空
+     * @param cold       是否从 MySQL 恢复
+     * @param taskHash   热态任务 Hash；冷态为空
      * @author alpha
      * @since 2026/11/22
      */
     private record TaskGroup(TaskMetadata metadata, TaskGraph graph, @Nullable TaskCheckpoint checkpoint,
                              Map<String, Sourced<?>> shared, @Nullable Prior prior, boolean cold,
-                             Map<String, String> metadataHash, Map<String, String> graphHash,
-                             Map<String, String> sharedHash, @Nullable String checkpointRaw,
-                             @Nullable String priorRaw) {
+                             Map<String, String> taskHash) {
 
     }
 }

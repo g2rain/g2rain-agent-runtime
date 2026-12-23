@@ -1,10 +1,8 @@
 package com.g2rain.agent.runtime.engine.state;
 
 
-import com.g2rain.agent.runtime.domain.graph.TaskEdge;
 import com.g2rain.agent.runtime.domain.task.TableRef;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
-import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.ModelCapacity;
@@ -12,11 +10,11 @@ import com.g2rain.agent.runtime.domain.state.Sourced;
 import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
 import com.g2rain.agent.runtime.domain.state.task.EntityEntry;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
+import com.g2rain.agent.runtime.domain.state.task.NodeSpace;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
-import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -31,7 +29,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,7 +39,7 @@ import java.util.Set;
 /**
  * Redis 结构与领域对象成对编解码。
  *
- * <p>每种结构的空值写法、{@link HashCodec#MARK} 处理和跳过字段都集中在此，供回灌与 flush 共用。</p>
+ * <p>每种结构的空值写法、任务 Hash 字段名和跳过字段都集中在此，供回灌与 flush 共用。</p>
  *
  * @author alpha
  * @since 2026/11/22
@@ -70,14 +67,39 @@ public final class StateCodec {
     public static final String SESSION_BLOB_DEFAULT_MODEL = "defaultSelectedModel";
 
     /**
-     * 任务图边列表在 Hash 中使用的 field 名称。
+     * 任务 Hash 字段：任务元数据 JSON。
      */
-    public static final String GRAPH_EDGES = "_edges";
+    public static final String FIELD_METADATA = "metadata";
 
     /**
-     * 任务图节点顺序在 Hash 中使用的 field 名称；Hash 本身无序，恢复时按此还原规划顺序。
+     * 任务 Hash 字段：任务图 JSON（节点与边保持原顺序）。
      */
-    public static final String GRAPH_ORDER = "_order";
+    public static final String FIELD_GRAPH = "graph";
+
+    /**
+     * 任务 Hash 字段：断点 JSON。
+     */
+    public static final String FIELD_CHECKPOINT = "checkpoint";
+
+    /**
+     * 任务 Hash 字段：任务级共享值 JSON。
+     */
+    public static final String FIELD_SHARED = "shared";
+
+    /**
+     * 任务 Hash 字段：前情 JSON。
+     */
+    public static final String FIELD_PRIOR = "prior";
+
+    /**
+     * 任务 Hash 字段前缀：节点空间，后接 nodeId。
+     */
+    public static final String SPACE_PREFIX = "space:";
+
+    /**
+     * 任务 Hash 字段前缀：节点证据数组，后接 nodeId。
+     */
+    public static final String EVIDENCE_PREFIX = "evidence:";
 
     /**
      * 栅栏与任务元数据 Hash 中的版本字段；由 Lua 维护，对象写入时跳过。
@@ -100,16 +122,6 @@ public final class StateCodec {
     private static final String LAST_TRACE_ID = "lastTraceId";
 
     /**
-     * 任务元数据的会话字段；身份在 key 上，不进 Hash。
-     */
-    private static final String CONVERSATION_ID = "conversationId";
-
-    /**
-     * 任务元数据的任务字段；身份在 key 上，不进 Hash。
-     */
-    private static final String TASK_ID = "taskId";
-
-    /**
      * 属性与嵌套 JSON 编解码。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
@@ -129,16 +141,16 @@ public final class StateCodec {
     };
 
     /**
-     * 边列表反序列化类型。
+     * 任务级共享值反序列化类型。
      */
-    private static final TypeReference<List<TaskEdge>> EDGES = new TypeReference<>() {
+    private static final TypeReference<Map<String, Sourced<Object>>> SHARED_MAP = new TypeReference<>() {
 
     };
 
     /**
-     * 节点顺序反序列化类型。
+     * 节点证据数组反序列化类型。
      */
-    private static final TypeReference<List<String>> ORDER = new TypeReference<>() {
+    private static final TypeReference<List<EvidenceHead>> EVIDENCE_LIST = new TypeReference<>() {
 
     };
 
@@ -376,7 +388,7 @@ public final class StateCodec {
     }
 
     /**
-     * 共享值 Hash → 带源值；跳过 {@link HashCodec#MARK}。
+     * 共享值 Hash → 带源值。
      *
      * @param hash Redis hGetAll
      * @return 带源值；空 Map 表示没有共享字段
@@ -384,9 +396,6 @@ public final class StateCodec {
     public static Map<String, Sourced<?>> shared(Map<String, String> hash) {
         Map<String, Sourced<?>> shared = new LinkedHashMap<>();
         hash.forEach((field, raw) -> {
-            if (Objects.equals(field, HashCodec.MARK)) {
-                return;
-            }
             Sourced<?> value = JSON.str2obj(raw, SOURCED);
             if (Objects.nonNull(value)) {
                 shared.put(field, value);
@@ -396,17 +405,13 @@ public final class StateCodec {
     }
 
     /**
-     * 共享值 → Hash；{@code marked} 为 true 时带 {@link HashCodec#MARK}（任务共享要，会话共享不要）。
+     * 共享值 → Hash。
      *
      * @param shared 带源值
-     * @param marked 是否写入占位字段
      * @return field → JSON 文本
      */
-    public static Map<String, String> sharedHash(Map<String, Sourced<?>> shared, boolean marked) {
+    public static Map<String, String> sharedHash(Map<String, Sourced<?>> shared) {
         Map<String, String> hash = new LinkedHashMap<>();
-        if (marked) {
-            hash.put(HashCodec.MARK, "");
-        }
         shared.forEach((field, value) -> hash.put(field, JSON.obj2str(value)));
         return hash;
     }
@@ -465,81 +470,29 @@ public final class StateCodec {
     }
 
     /**
-     * 任务元数据 Hash → 对象。
+     * 任务元数据 JSON → 对象。
      *
-     * @param hash Redis hGetAll
-     * @return 元数据；hash 空或只有占位为 {@code null}
+     * @param raw Hash 字段值；可空
+     * @return 元数据；空白为 {@code null}
      */
-    public static @Nullable TaskMetadata metadata(Map<String, String> hash) {
-        return HashCodec.toObject(hash, TaskMetadata.class);
+    public static @Nullable TaskMetadata metadata(@Nullable String raw) {
+        return Strings.isBlank(raw) ? null : JSON.str2obj(raw, TaskMetadata.class);
     }
 
     /**
-     * 任务元数据 → Hash：不含 {@code conversationId} / {@code taskId} / {@code version}，不含 null 字段。
+     * 任务图 JSON → 对象；节点与边保持写入时的顺序。
      *
-     * @param metadata 元数据
-     * @return field → JSON 文本
+     * @param raw Hash 字段值；可空
+     * @return 图；空白为 {@code null}
      */
-    public static Map<String, String> metadataHash(TaskMetadata metadata) {
-        return HashCodec.toHash(metadata, CONVERSATION_ID, TASK_ID, VERSION);
-    }
-
-    /**
-     * 任务图 → Hash：field = nodeId，另有 {@link #GRAPH_EDGES} 与 {@link #GRAPH_ORDER}。
-     *
-     * @param graph 任务图
-     * @return Hash
-     */
-    public static Map<String, String> graphHash(TaskGraph graph) {
-        Map<String, String> hash = new LinkedHashMap<>();
-        graph.getNodes().forEach(node -> hash.put(node.getNodeId(), JSON.obj2str(node)));
-        hash.put(GRAPH_EDGES, JSON.obj2str(graph.getEdges()));
-        hash.put(GRAPH_ORDER, JSON.obj2str(graph.getNodes().stream().map(TaskNode::getNodeId).toList()));
-        return hash;
-    }
-
-    /**
-     * Hash → 任务图。
-     *
-     * @param hash Redis hGetAll
-     * @return 图；hash 空为 {@code null}
-     */
-    public static @Nullable TaskGraph graph(Map<String, String> hash) {
-        if (Collections.isEmpty(hash)) {
-            return null;
-        }
-        TaskGraph graph = new TaskGraph();
-        Map<String, TaskNode> byId = new LinkedHashMap<>();
-        hash.forEach((field, raw) -> {
-            if (Objects.equals(field, GRAPH_EDGES) || Objects.equals(field, GRAPH_ORDER) || Strings.isBlank(raw)) {
-                return;
-            }
-            TaskNode node = JSON.str2obj(raw, TaskNode.class);
-            if (Objects.nonNull(node)) {
-                byId.put(node.getNodeId(), node);
-            }
-        });
-        // 按记下的规划顺序还原，顺序表之外的节点追加在后
-        List<TaskNode> nodes = new ArrayList<>();
-        String order = hash.get(GRAPH_ORDER);
-        if (Strings.isNotBlank(order)) {
-            List<String> nodeIds = Objects.requireNonNullElse(JSON.str2obj(order, ORDER), List.of());
-            nodeIds.stream().map(byId::remove).filter(Objects::nonNull).forEach(nodes::add);
-        }
-        nodes.addAll(byId.values());
-        graph.setNodes(nodes);
-        String edges = hash.get(GRAPH_EDGES);
-        if (Strings.isBlank(edges)) {
-            return graph;
-        }
-        graph.setEdges(Objects.requireNonNullElse(JSON.str2obj(edges, EDGES), List.of()));
-        return graph;
+    public static @Nullable TaskGraph graph(@Nullable String raw) {
+        return Strings.isBlank(raw) ? null : JSON.str2obj(raw, TaskGraph.class);
     }
 
     /**
      * 断点原始文本 → 对象；空白即没有。
      *
-     * @param raw Redis GET 结果；可空
+     * @param raw Hash 字段值；可空
      * @return 断点；空白为 {@code null}
      */
     public static @Nullable TaskCheckpoint checkpoint(@Nullable String raw) {
@@ -547,19 +500,9 @@ public final class StateCodec {
     }
 
     /**
-     * 断点 → Redis String 值；没有则写空串。
-     *
-     * @param checkpoint 断点；可空
-     * @return JSON 文本或 {@code ""}
-     */
-    public static String checkpointValue(@Nullable TaskCheckpoint checkpoint) {
-        return Objects.isNull(checkpoint) ? "" : JSON.obj2str(checkpoint);
-    }
-
-    /**
      * 前情原始文本 → 对象；空白即没有。
      *
-     * @param raw Redis GET 结果；可空
+     * @param raw Hash 字段值；可空
      * @return 前情；空白为 {@code null}
      */
     public static @Nullable Prior prior(@Nullable String raw) {
@@ -567,68 +510,88 @@ public final class StateCodec {
     }
 
     /**
-     * 前情 → Redis String 值；没有则写空串。
+     * 任务共享 JSON → 带源值。
      *
-     * @param prior 前情；可空
-     * @return JSON 文本或 {@code ""}
+     * @param raw Hash 字段值；可空
+     * @return 带源值；空白为空 Map
      */
-    public static String priorValue(@Nullable Prior prior) {
-        return Objects.isNull(prior) ? "" : JSON.obj2str(prior);
+    public static Map<String, Sourced<?>> taskShared(@Nullable String raw) {
+        if (Strings.isBlank(raw)) {
+            return new LinkedHashMap<>();
+        }
+        Map<String, Sourced<Object>> parsed = JSON.str2obj(raw, SHARED_MAP);
+        if (Objects.isNull(parsed) || parsed.isEmpty()) {
+            return new LinkedHashMap<>();
+        }
+        return new LinkedHashMap<>(parsed);
     }
 
     /**
-     * 节点证据 Hash → 列表；跳过 {@link HashCodec#MARK}，按轮次排序。
+     * 节点空间 JSON → 对象（与 {@link com.g2rain.agent.runtime.engine.state.repo.GraphRepository} 同口径）。
      *
-     * @param hash Redis hGetAll
-     * @return 证据列表
+     * @param raw Hash 字段值；可空
+     * @return 节点空间；空白为 {@code null}
      */
-    public static List<EvidenceHead> evidence(Map<String, String> hash) {
-        List<EvidenceHead> evidence = new ArrayList<>();
-        hash.forEach((id, raw) -> {
-            if (Objects.equals(id, HashCodec.MARK)) {
+    public static @Nullable NodeSpace space(@Nullable String raw) {
+        if (Strings.isBlank(raw)) {
+            return null;
+        }
+        return JSON.str2obj(raw, NodeSpace.class);
+    }
+
+    /**
+     * 节点证据 JSON 数组 → 列表，保持发生顺序。
+     *
+     * @param raw Hash 字段值；可空
+     * @return 证据列表；空白为空列表
+     */
+    public static List<EvidenceHead> evidence(@Nullable String raw) {
+        if (Strings.isBlank(raw)) {
+            return List.of();
+        }
+        List<EvidenceHead> parsed = JSON.str2obj(raw, EVIDENCE_LIST);
+        return Objects.isNull(parsed) ? List.of() : List.copyOf(parsed);
+    }
+
+    /**
+     * 把任务热状态编成一份 Hash：空值不写字段。
+     *
+     * @param metadata   任务元数据
+     * @param graph      任务图
+     * @param checkpoint 断点；可空
+     * @param shared     任务共享
+     * @param prior      前情；可空
+     * @param spaces     nodeId → 节点空间
+     * @param evidence   nodeId → 证据（发生顺序）
+     * @return field → JSON 文本
+     */
+    public static Map<String, String> taskHash(TaskMetadata metadata, TaskGraph graph,
+                                               @Nullable TaskCheckpoint checkpoint, Map<String, Sourced<?>> shared,
+                                               @Nullable Prior prior, Map<String, NodeSpace> spaces,
+                                               Map<String, List<EvidenceHead>> evidence) {
+        Map<String, String> hash = new LinkedHashMap<>();
+        // 元数据与图是热态判定的必要字段，始终写入
+        hash.put(FIELD_METADATA, JSON.obj2str(metadata));
+        hash.put(FIELD_GRAPH, JSON.obj2str(graph));
+        if (Objects.nonNull(checkpoint)) {
+            hash.put(FIELD_CHECKPOINT, JSON.obj2str(checkpoint));
+        }
+        if (Collections.isNotEmpty(shared)) {
+            hash.put(FIELD_SHARED, JSON.obj2str(shared));
+        }
+        if (Objects.nonNull(prior)) {
+            hash.put(FIELD_PRIOR, JSON.obj2str(prior));
+        }
+        spaces.forEach((nodeId, space) -> {
+            // 节点空间直接编码为 JSON，与 GraphRepository 落库口径一致
+            hash.put(SPACE_PREFIX + nodeId, JSON.obj2str(space));
+        });
+        evidence.forEach((nodeId, heads) -> {
+            if (Collections.isEmpty(heads)) {
                 return;
             }
-            EvidenceHead head = JSON.str2obj(raw, EvidenceHead.class);
-            if (Objects.nonNull(head)) {
-                evidence.add(head);
-            }
+            hash.put(EVIDENCE_PREFIX + nodeId, JSON.obj2str(heads));
         });
-        evidence.sort(Comparator.comparingInt(EvidenceHead::round));
-        return evidence;
-    }
-
-    /**
-     * 节点证据列表 → Hash；带 {@link HashCodec#MARK}。
-     *
-     * @param evidence 证据列表
-     * @return field → JSON 文本
-     */
-    public static Map<String, String> evidenceHash(List<EvidenceHead> evidence) {
-        Map<String, String> hash = new LinkedHashMap<>();
-        hash.put(HashCodec.MARK, "");
-        evidence.forEach(head -> hash.put(head.evidenceId(), JSON.obj2str(head)));
-        return hash;
-    }
-
-    /**
-     * 写索引：只含有幂等键的写证据，带 {@link HashCodec#MARK}。
-     *
-     * @param evidence 本任务已打开节点上的证据
-     * @return field → JSON 文本
-     */
-    public static Map<String, String> writesHash(List<EvidenceHead> evidence) {
-        Map<String, String> hash = new LinkedHashMap<>();
-        hash.put(HashCodec.MARK, "");
-        for (EvidenceHead head : evidence) {
-            if (!Objects.equals(head.sideEffect(), SideEffect.WRITE) || Strings.isBlank(head.idempotencyKey())) {
-                continue;
-            }
-            WriteIndexEntry entry = WriteIndexEntry.of(head);
-            if (Objects.isNull(entry)) {
-                continue;
-            }
-            hash.put(WriteIndexEntry.field(head.toolName(), head.idempotencyKey()), JSON.obj2str(entry));
-        }
         return hash;
     }
 

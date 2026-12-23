@@ -11,6 +11,7 @@ import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.tool.ToolExecutionContext;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
+import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.engine.tools.guard.SourceVerifier;
 import com.g2rain.agent.runtime.engine.tools.guard.WorkingTree;
 import com.g2rain.agent.runtime.enums.ModelHint;
@@ -30,7 +31,7 @@ import java.util.Objects;
  * 根据产出、完成目标和证据状态判断节点是否可以结束。
  *
  * <p>顺序：产出非空 → 未收口证据 → 必填 outputs 与来源 → 节点完成目标（target 工具须已完成）
- * → 无目标且无产出声明时至少完成过一次业务调用。target 可读本节点与委派前置节点的证据。</p>
+ * → 无目标且无必填产出时本节点或上游须有成功的业务结果。target 仍只认本节点与委派前置节点。</p>
  *
  * @author alpha
  * @since 2026/8/21
@@ -53,6 +54,11 @@ public class DefaultFinishPolicy implements FinishPolicy {
      * 读委派前置节点证据 / outputs。
      */
     private final RuntimeStateFacade stateFacade;
+
+    /**
+     * 读本节点与上游成功业务结果（含委派）。
+     */
+    private final EvidenceReader evidenceReader;
 
     /**
      * 评估是否允许 finish。
@@ -85,7 +91,7 @@ public class DefaultFinishPolicy implements FinishPolicy {
                 : FinishDecision.reject(ModelHint.FINISH_NEED_TARGET.text("tool", target));
         }
 
-        // 无完成目标、契约也没有必填产出：至少完成过一次业务调用（空结果也算）
+        // 无完成目标、契约也没有必填产出：本节点或上游须有成功业务结果（空结果也算）
         if (lacksRequiredOutputs(context.contract()) && context.expectsBusinessTools() && !anyBusinessDone(context)) {
             return FinishDecision.reject(ModelHint.FINISH_NEED_BUSINESS.text());
         }
@@ -183,13 +189,13 @@ public class DefaultFinishPolicy implements FinishPolicy {
     }
 
     /**
-     * 本节点是否已完成过任意业务调用。
+     * 本节点或上游（含委派）是否已有成功的业务结果；结果为空也算。
      *
      * @param context 结束判定现场
-     * @return 存在完成证据
+     * @return 存在成功业务结果
      */
-    private static boolean anyBusinessDone(FinishContext context) {
-        return context.node().evidence().stream().anyMatch(EvidenceHead::done);
+    private boolean anyBusinessDone(FinishContext context) {
+        return Collections.isNotEmpty(evidenceReader.successfulEvidenceNewestFirst(context.execution()));
     }
 
     /**

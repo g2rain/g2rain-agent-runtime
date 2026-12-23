@@ -16,13 +16,13 @@ import java.util.Map;
 public interface StateStore {
 
     /**
-     * 推进会话栅栏并续期会话 / 任务组 key。
+     * 推进会话栅栏并续期会话 / 任务 key。
      *
      * @param stateKey         会话 state Hash
      * @param traceId          本轮 traceId
      * @param conversationTtl  会话 TTL
      * @param sessionSharedKey 会话 shared key；空则不续期
-     * @param extraKeys        任务组 key 与各自 TTL
+     * @param extraKeys        额外 key 与各自 TTL（任务 Hash、模型容量等）
      * @param baseVersion      Redis 无 version 时的基线（MySQL {@code state_version}）
      * @return 新 version 与写入前的 lastTraceId
      */
@@ -69,15 +69,6 @@ public interface StateStore {
     Map<String, String> hGetAll(String key);
 
     /**
-     * 读 Hash 单个 field。
-     *
-     * @param key   Redis key
-     * @param field Hash 字段
-     * @return 值；不存在为 {@code null}
-     */
-    @Nullable String hGet(String key, String field);
-
-    /**
      * 写 Hash 单个 field。已有字段会被覆盖。
      *
      * @param key   Redis key
@@ -103,14 +94,6 @@ public interface StateStore {
      * @return 元素；键不存在为空 List
      */
     List<String> lRange(String key, long start, long end);
-
-    /**
-     * 统计给定 key 中实际存在的个数（同一 hash tag 下一次往返）。
-     *
-     * @param keys 待检查的 Redis key
-     * @return 实际存在的个数
-     */
-    long countExisting(List<String> keys);
 
     /**
      * 删除若干 key。

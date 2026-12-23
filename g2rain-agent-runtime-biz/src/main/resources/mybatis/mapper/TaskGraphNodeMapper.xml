@@ -22,7 +22,7 @@
         <result column="provider_inserted" property="providerInserted" jdbcType="TINYINT"/>
         <result column="delegate_depth" property="delegateDepth" jdbcType="INTEGER"/>
         <result column="status" property="status" jdbcType="VARCHAR"/>
-        <result column="result" property="result" jdbcType="VARCHAR"/>
+        <result column="result" property="result" jdbcType="LONGVARCHAR"/>
         <result column="result_tables" property="resultTables" jdbcType="LONGVARCHAR"/>
         <result column="error_code" property="errorCode" jdbcType="VARCHAR"/>
         <result column="error_message" property="errorMessage" jdbcType="VARCHAR"/>
@@ -140,7 +140,7 @@
         <!-- 基础字段值 -->
         #{createTime, jdbcType=TIMESTAMP}, #{updateTime, jdbcType=TIMESTAMP},
         <!-- 业务字段值 -->
-        #{organId, jdbcType=BIGINT}, #{taskId, jdbcType=VARCHAR}, #{nodeId, jdbcType=VARCHAR}, #{title, jdbcType=VARCHAR}, #{objective, jdbcType=VARCHAR}, #{skillKey, jdbcType=VARCHAR}, #{target, jdbcType=VARCHAR}, #{targetClaimed, jdbcType=TINYINT}, #{providerInserted, jdbcType=TINYINT}, #{delegateDepth, jdbcType=INTEGER}, #{status, jdbcType=VARCHAR}, #{result, jdbcType=VARCHAR}, #{resultTables, jdbcType=LONGVARCHAR}, #{errorCode, jdbcType=VARCHAR}, #{errorMessage, jdbcType=VARCHAR}, #{startedTime, jdbcType=TIMESTAMP}, #{finishedTime, jdbcType=TIMESTAMP}, #{state, jdbcType=LONGVARCHAR},
+        #{organId, jdbcType=BIGINT}, #{taskId, jdbcType=VARCHAR}, #{nodeId, jdbcType=VARCHAR}, #{title, jdbcType=VARCHAR}, #{objective, jdbcType=VARCHAR}, #{skillKey, jdbcType=VARCHAR}, #{target, jdbcType=VARCHAR}, #{targetClaimed, jdbcType=TINYINT}, #{providerInserted, jdbcType=TINYINT}, #{delegateDepth, jdbcType=INTEGER}, #{status, jdbcType=VARCHAR}, #{result, jdbcType=LONGVARCHAR}, #{resultTables, jdbcType=LONGVARCHAR}, #{errorCode, jdbcType=VARCHAR}, #{errorMessage, jdbcType=VARCHAR}, #{startedTime, jdbcType=TIMESTAMP}, #{finishedTime, jdbcType=TIMESTAMP}, #{state, jdbcType=LONGVARCHAR},
         <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
         0,
         <!-- version字段值（如果存在，设置默认值为0） -->
@@ -191,7 +191,7 @@
                 status = #{status, jdbcType=VARCHAR},
             </if>
             <if test="result != null">
-                result = #{result, jdbcType=VARCHAR},
+                result = #{result, jdbcType=LONGVARCHAR},
             </if>
             <if test="resultTables != null">
                 result_tables = #{resultTables, jdbcType=LONGVARCHAR},
@@ -361,7 +361,7 @@
             <!-- 基础字段值 -->
             #{item.createTime, jdbcType=TIMESTAMP}, #{item.updateTime, jdbcType=TIMESTAMP},
             <!-- 业务字段值 -->
-            #{item.organId, jdbcType=BIGINT}, #{item.taskId, jdbcType=VARCHAR}, #{item.nodeId, jdbcType=VARCHAR}, #{item.title, jdbcType=VARCHAR}, #{item.objective, jdbcType=VARCHAR}, #{item.skillKey, jdbcType=VARCHAR}, #{item.target, jdbcType=VARCHAR}, #{item.targetClaimed, jdbcType=TINYINT}, #{item.providerInserted, jdbcType=TINYINT}, #{item.delegateDepth, jdbcType=INTEGER}, #{item.status, jdbcType=VARCHAR}, #{item.result, jdbcType=VARCHAR}, #{item.resultTables, jdbcType=LONGVARCHAR}, #{item.errorCode, jdbcType=VARCHAR}, #{item.errorMessage, jdbcType=VARCHAR}, #{item.startedTime, jdbcType=TIMESTAMP}, #{item.finishedTime, jdbcType=TIMESTAMP}, #{item.state, jdbcType=LONGVARCHAR},
+            #{item.organId, jdbcType=BIGINT}, #{item.taskId, jdbcType=VARCHAR}, #{item.nodeId, jdbcType=VARCHAR}, #{item.title, jdbcType=VARCHAR}, #{item.objective, jdbcType=VARCHAR}, #{item.skillKey, jdbcType=VARCHAR}, #{item.target, jdbcType=VARCHAR}, #{item.targetClaimed, jdbcType=TINYINT}, #{item.providerInserted, jdbcType=TINYINT}, #{item.delegateDepth, jdbcType=INTEGER}, #{item.status, jdbcType=VARCHAR}, #{item.result, jdbcType=LONGVARCHAR}, #{item.resultTables, jdbcType=LONGVARCHAR}, #{item.errorCode, jdbcType=VARCHAR}, #{item.errorMessage, jdbcType=VARCHAR}, #{item.startedTime, jdbcType=TIMESTAMP}, #{item.finishedTime, jdbcType=TIMESTAMP}, #{item.state, jdbcType=LONGVARCHAR},
             <!-- deleteFlag字段值（如果存在，设置默认值为0） -->
             0,
             <!-- version字段值（如果存在，设置默认值为0） -->
@@ -418,7 +418,7 @@
                 status = #{status, jdbcType=VARCHAR},
             </if>
             <if test="result != null">
-                result = #{result, jdbcType=VARCHAR},
+                result = #{result, jdbcType=LONGVARCHAR},
             </if>
             <if test="resultTables != null">
                 result_tables = #{resultTables, jdbcType=LONGVARCHAR},

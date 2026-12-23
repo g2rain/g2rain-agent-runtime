@@ -118,6 +118,9 @@ public class RuntimeStatePersistence {
             written.put(closed.metadata().getTaskId(), record);
             persistClosed(closed, stateVersion, record);
         }
+        // 先消费旧断点，再写新断点，避免同轮恢复后再次挂起时按任务查到新断点并误删
+        scope.resumeMark().ifPresent(mark -> tasks.consumeCheckpoint(mark.taskId(), mark.action(),
+            Objects.toString(mark.messageId(), ""), mark.actedAt()));
         scope.task().ifPresent(task -> {
             TaskRecord record = terminal ? recordOf(task, scope) : null;
             if (Objects.nonNull(record)) {
@@ -130,9 +133,6 @@ public class RuntimeStatePersistence {
             calls.syncHeads(task.getTaskId(), headsOf(scope.nodes()));
             scope.checkpoint().ifPresent(checkpoint -> tasks.suspend(task.getTaskId(), checkpoint));
         });
-        // 按被恢复任务的 id 消费断点（换任务时仍是旧任务）
-        scope.resumeMark().ifPresent(mark -> tasks.consumeCheckpoint(mark.taskId(), mark.action(),
-            Objects.toString(mark.messageId(), ""), mark.actedAt()));
 
         scope.pendingPersistDialogue().forEach(message -> {
             if (Objects.equals(message.getRole(), DialogueRole.USER)) {

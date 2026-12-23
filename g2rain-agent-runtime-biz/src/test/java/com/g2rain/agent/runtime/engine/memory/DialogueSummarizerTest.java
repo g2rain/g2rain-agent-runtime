@@ -153,6 +153,36 @@ class DialogueSummarizerTest {
         verify(store, never()).hSet(any(), any(Map.class));
     }
 
+    @Test
+    void openMessages_keepsUserWithNodeId_andSkipsAgentWithNodeId() {
+        properties.getState().setDialogueSummaryTriggerTokens(1);
+        when(gateway.chat(eq(ModelUse.DIALOGUE_SUMMARY), any(), any())).thenReturn(response("摘要正文"));
+        ChatConversationPo row = new ChatConversationPo();
+        row.setVersion(3);
+        when(conversations.selectForSummary("c1")).thenReturn(row);
+        when(conversations.updateSummary(eq("c1"), eq(3), eq("摘要正文"), eq(21L), eq("a2"))).thenReturn(1);
+        List<DialogueMessage> messages = new ArrayList<>();
+        messages.add(message("u1", DialogueRole.USER, "用户一", 10, null));
+        messages.add(message("a1", DialogueRole.AGENT, "回复一", 11, null));
+        messages.add(message("u2", DialogueRole.USER, "用户二", 20, null));
+        messages.add(message("a2", DialogueRole.AGENT, "回复二", 21, null));
+        messages.add(message("u3", DialogueRole.USER, "追问回答", 30, "ask-node"));
+        messages.add(message("mid", DialogueRole.AGENT, "节点中间", 30, "ask-node"));
+        messages.add(message("a3", DialogueRole.AGENT, "最终回复", 31, null));
+        messages.add(message("u4", DialogueRole.USER, "用户四", 40, null));
+        messages.add(message("a4", DialogueRole.AGENT, "回复四", 41, null));
+
+        summarizer.summarize(job(messages, prior()));
+
+        ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
+        verify(gateway).chat(eq(ModelUse.DIALOGUE_SUMMARY), eq("dialogue-model"), captor.capture());
+        String prompt = userPrompt(captor.getValue());
+        assertTrue(prompt.contains("追问回答"));
+        assertTrue(prompt.contains("最终回复"));
+        assertFalse(prompt.contains("节点中间"));
+        assertFalse(prompt.contains("用户四"));
+    }
+
     private static DialogueSummarizer.SummaryJob job(List<DialogueMessage> messages, DialogueSummary prior) {
         return new DialogueSummarizer.SummaryJob("1", "c1", messages, prior, "zh-CN", "dialogue-model",
             ZoneId.systemDefault());

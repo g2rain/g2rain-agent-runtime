@@ -10,8 +10,7 @@ import java.util.Map;
 /**
  * 节点空间：inputs / outputs / 私有便签 / 计数 / 无证据动作。
  *
- * <p>节点之间通过明确的输出引用交接数据，不直接改对方空间。
- * 热状态过大时由 {@link SpaceSpill} 占位，完整 JSON 走冷存储。</p>
+ * <p>节点之间通过明确的输出引用交接数据，不直接改对方空间。</p>
  *
  * @param inputs  绑定输入（带来源证明）
  * @param outputs 节点产出（带来源证明）

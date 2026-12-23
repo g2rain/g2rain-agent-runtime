@@ -301,8 +301,6 @@ public enum RuntimeErrorCode implements ErrorCode {
 
     FOLLOW_UP_ANSWERED("agent_runtime.42247", ErrorKind.FAILED_PRECONDITION, "用户已回答该追问：{0:answer}"),
 
-    FOLLOW_UP_UNGROUNDED("agent_runtime.42248", ErrorKind.FAILED_PRECONDITION, "追问没有依据：{0:detail}"),
-
     WRITE_OUT_OF_SCOPE("agent_runtime.42249", ErrorKind.FAILED_PRECONDITION, "写操作不在本节点范围内：{0:toolName}"),
 
     SKIP_UNGROUNDED("agent_runtime.42250", ErrorKind.FAILED_PRECONDITION, "跳过没有依据：{0:detail}"),

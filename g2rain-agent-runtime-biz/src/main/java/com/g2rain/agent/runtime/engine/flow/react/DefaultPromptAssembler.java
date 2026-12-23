@@ -258,11 +258,11 @@ public class DefaultPromptAssembler implements PromptAssembler {
     }
 
     /**
-     * 将投影 record 序列化为带标签 JSON；数据块合计超出 token 预算时逐条省略最早的条目。
+     * 将投影 record 序列化为带标签 JSON；数据块合计超出 token 预算时按标签声明缩减。
      *
      * <p>目标、手册、工具目录等固定说明不计入预算，始终保留；证据、上游结果、依赖产出、共享值、前情等数据块
-     * 按 token 合计不超过数据块预算。超出时从优先级最低的数据块开始，每次省略一条最早的条目，
-     * 每个数组至少保留最近一条，不丢整块。</p>
+     * 按 token 合计不超过数据块预算。超出时从优先级最低的数据块开始：可先换引用的块先从末尾换引用，
+     * 仍超再按声明方向省略条目，每个数组至少保留一条。</p>
      *
      * @param blocks     投影块
      * @param dataBudget 数据块 token 预算
@@ -274,6 +274,7 @@ public class DefaultPromptAssembler implements PromptAssembler {
         List<DataBlock> dataBlocks = new ArrayList<>();
         List<Integer> dataSlots = new ArrayList<>();
         int dataTokens = 0;
+        RuntimeProperties.React react = runtimeProperties.getReact();
         for (ReactProjection.TaggedBlock taggedBlock : blocks) {
             if (!taggedBlock.budgeted()) {
                 rendered.add(DataBlock.render(taggedBlock.tag(), taggedBlock.payload()));
@@ -281,26 +282,47 @@ public class DefaultPromptAssembler implements PromptAssembler {
             }
 
             DataBlock dataBlock = new DataBlock(taggedBlock.tag(), taggedBlock.payload(),
-                runtimeProperties.getReact().getOmittedRefsMax(), tokenMeter);
+                react.getOmittedRefsMax(), tokenMeter, react);
             String text = dataBlock.render();
             dataBlocks.add(dataBlock);
             dataSlots.add(rendered.size());
             rendered.add(text);
-            dataTokens += dataBlock.tokens();
+            // 用已渲染文本计数，避免再调 tokens() 重渲
+            dataTokens += tokenMeter.count(text);
         }
 
-        // 超出预算时从队尾（优先级最低）的数据块开始逐条省略，避免整块丢失
-        int beforeTrim = dataTokens;
-        for (int i = dataBlocks.size() - 1; i >= 0 && dataTokens > max; i--) {
-            DataBlock dataBlock = dataBlocks.get(i);
-            int slot = dataSlots.get(i);
-            while (dataTokens > max && dataBlock.trimOldest()) {
-                String text = dataBlock.render();
-                int next = dataBlock.tokens();
-                dataTokens += next - tokenMeter.count(rendered.get(slot));
-                rendered.set(slot, text);
-            }
+        // 未超预算：不进入缩减，也不重渲核对
+        if (dataTokens <= max) {
+            return String.join("", rendered);
         }
+
+        // 超出预算时从队尾（优先级最低）缩减；每条只累加 lastDelta，一遍后再每块渲染一次核对
+        int beforeTrim = dataTokens;
+        boolean progressed;
+        do {
+            progressed = false;
+            for (int i = dataBlocks.size() - 1; i >= 0 && dataTokens > max; i--) {
+                DataBlock dataBlock = dataBlocks.get(i);
+                // 先换引用（标签声明时），再省略条目；循环中不重渲整块
+                while (dataTokens > max && dataBlock.replaceWithRef()) {
+                    dataTokens += dataBlock.lastDelta();
+                    progressed = true;
+                }
+                while (dataTokens > max && dataBlock.omitEntry()) {
+                    dataTokens += dataBlock.lastDelta();
+                    progressed = true;
+                }
+            }
+            // 差值可能有漂移：每块只渲染一次，用渲染结果计数
+            int actual = 0;
+            for (int i = 0, n = dataBlocks.size(); i < n; i++) {
+                String text = dataBlocks.get(i).render();
+                rendered.set(dataSlots.get(i), text);
+                actual += tokenMeter.count(text);
+            }
+            dataTokens = actual;
+        } while (dataTokens > max && progressed);
+
         if (dataTokens != beforeTrim) {
             Map<String, Integer> omitted = new LinkedHashMap<>();
             for (DataBlock dataBlock : dataBlocks) {

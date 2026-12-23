@@ -10,6 +10,7 @@ import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
+import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
 import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnDecision;
 import com.g2rain.agent.runtime.engine.TurnRequest;
@@ -24,6 +25,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -158,9 +160,70 @@ class DefaultPlannerTest {
         verify(turn, never()).plan(any());
     }
 
+    @Test
+    void emptySteps_failsWithoutPlan() {
+        TurnRequest request = new TurnRequest();
+        request.setChannel("web");
+        request.setUserInput("办不到");
+
+        TurnScope turn = mock(TurnScope.class);
+        TaskMetadata task = new TaskMetadata();
+        task.setTaskId("task-1");
+        task.setGoalSummary("办不到");
+        when(turn.task()).thenReturn(Optional.of(task));
+        when(turn.conversation()).thenReturn(new ConversationFence("c1", "u1", "task-1", 1L, null, 0L));
+        when(skillSelector.select(any(), any(), any())).thenReturn(List.of(new SkillItem("cms.read", "读")));
+        when(planDrafter.draft(any(), any(), any(), any())).thenReturn(List.of());
+
+        TurnContext ctx = new TurnContext(request, turn);
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, null));
+        ctx.setSkills(List.of(planSkill("cms.read")));
+
+        planner.plan(ctx);
+
+        assertThat(ctx.isFailed()).isTrue();
+        verify(turn).close(eq(TaskStatus.FAILED), anyString());
+        verify(turn, never()).plan(any());
+    }
+
+    @Test
+    void nullSteps_degradesFromCandidates() {
+        TurnRequest request = new TurnRequest();
+        request.setChannel("web");
+        request.setUserInput("查标签");
+
+        TurnScope turn = mock(TurnScope.class);
+        TaskMetadata task = new TaskMetadata();
+        task.setTaskId("task-1");
+        task.setGoalSummary("查标签");
+        when(turn.task()).thenReturn(Optional.of(task));
+        when(turn.conversation()).thenReturn(new ConversationFence("c1", "u1", "task-1", 1L, null, 0L));
+        when(turn.graph()).thenReturn(new TaskGraph());
+        when(skillSelector.select(any(), any(), any())).thenReturn(List.of(new SkillItem("cms.read", "读")));
+        when(planDrafter.draft(any(), any(), any(), any())).thenReturn(null);
+
+        TurnContext ctx = new TurnContext(request, turn);
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, null));
+        ctx.setSkills(List.of(planSkill("cms.read")));
+
+        planner.plan(ctx);
+
+        assertThat(ctx.isFailed()).isFalse();
+        ArgumentCaptor<TaskGraph> graphCaptor = ArgumentCaptor.forClass(TaskGraph.class);
+        verify(turn).plan(graphCaptor.capture());
+        assertThat(graphCaptor.getValue().getNodes()).hasSize(1);
+        assertThat(graphCaptor.getValue().getNodes().getFirst().getSkillKey()).isEqualTo("cms.read");
+    }
+
     private static Skill reactSkill(String key) {
         SkillContract contract = new SkillContract();
         contract.setMode(ExecutionMode.REACT);
+        return new Skill(key, key, "desc", null, contract, null);
+    }
+
+    private static Skill planSkill(String key) {
+        SkillContract contract = new SkillContract();
+        contract.setMode(ExecutionMode.PLAN);
         return new Skill(key, key, "desc", null, contract, null);
     }
 }

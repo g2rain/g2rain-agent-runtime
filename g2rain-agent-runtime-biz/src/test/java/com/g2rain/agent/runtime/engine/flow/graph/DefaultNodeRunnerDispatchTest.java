@@ -65,7 +65,7 @@ class DefaultNodeRunnerDispatchTest {
         NodeScope nodeScope = mock(NodeScope.class);
         when(nodeScope.rounds()).thenReturn(1);
         when(runtimeStateFacade.open(any(), any(), any())).thenReturn(nodeScope);
-        when(runtimeStateFacade.history(any(), anyList(), any())).thenReturn(List.of());
+        when(runtimeStateFacade.history(any(), anyList(), any(), any())).thenReturn(List.of());
 
         ToolInvoker toolInvoker = mock(ToolInvoker.class);
         when(toolInvoker.invoke(any())).thenReturn(Observation.success("ok", null));

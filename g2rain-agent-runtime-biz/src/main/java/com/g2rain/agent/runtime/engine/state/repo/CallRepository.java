@@ -152,7 +152,7 @@ public class CallRepository {
     }
 
     /**
-     * Redis writes 索引未命中时，按任务 + 工具 + 幂等键查有效写证据。
+     * 内存证据未命中时，按任务 + 工具 + 幂等键查有效写证据。
      *
      * @param taskId   任务 id
      * @param toolName 工具名

@@ -2,7 +2,6 @@ package com.g2rain.agent.runtime.engine.state.repo;
 
 import com.g2rain.agent.runtime.domain.state.task.PayloadType;
 import com.g2rain.agent.runtime.dto.TaskNodePayloadDto;
-import com.g2rain.agent.runtime.dto.TaskNodePayloadSelectDto;
 import com.g2rain.agent.runtime.service.TaskNodePayloadService;
 import com.g2rain.agent.runtime.vo.TaskNodePayloadVo;
 import com.g2rain.common.web.PrincipalContext;
@@ -20,7 +19,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link PayloadRepository} 证据报文与空间字段读写。
+ * {@link PayloadRepository} 证据报文读写。
  *
  * @author alpha
  * @since 2026/12/10
@@ -64,31 +63,5 @@ class PayloadRepositoryTest {
 
         when(service.selectList(any())).thenReturn(List.of());
         assertThat(repository.loadArtifact("missing")).isNull();
-    }
-
-    @Test
-    void saveSpaceField_persistsSpaceFieldRowWithFieldName() {
-        PrincipalContextHolder.runWith(PrincipalContext.of(), () ->
-            repository.saveSpaceField("p2", "t1", "n1", "outputs", "tr1", "{\"k\":1}"));
-
-        ArgumentCaptor<TaskNodePayloadDto> captor = ArgumentCaptor.forClass(TaskNodePayloadDto.class);
-        verify(service).save(captor.capture());
-        TaskNodePayloadDto dto = captor.getValue();
-        assertThat(dto.getPayloadType()).isEqualTo(PayloadType.SPACE_FIELD.name());
-        assertThat(dto.getFieldName()).isEqualTo("outputs");
-        assertThat(dto.getToolName()).isNull();
-        assertThat(dto.getPayloadData()).isEqualTo("{\"k\":1}");
-    }
-
-    @Test
-    void loadSpaceField_queriesSpaceFieldType() {
-        when(service.selectList(any())).thenReturn(List.of());
-
-        assertThat(repository.loadSpaceField("p2")).isNull();
-
-        ArgumentCaptor<TaskNodePayloadSelectDto> captor = ArgumentCaptor.forClass(TaskNodePayloadSelectDto.class);
-        verify(service).selectList(captor.capture());
-        assertThat(captor.getValue().getPayloadId()).isEqualTo("p2");
-        assertThat(captor.getValue().getPayloadType()).isEqualTo(PayloadType.SPACE_FIELD.name());
     }
 }

@@ -171,6 +171,23 @@ class RuntimeStatePersistenceTest {
         verify(tasks, never()).consumeCheckpoint(anyString(), any(), anyString(), anyLong());
     }
 
+    /** 同轮恢复后再挂起：先消费旧断点，再写新断点。 */
+    @Test
+    void persistTurn_resumeThenSuspend_consumesBeforeSuspend() {
+        when(conversations.advanceVersion(any(), anyLong(), any(), any())).thenReturn(1);
+        when(tasks.save(any(), anyMap(), any(), anyLong(), any())).thenReturn(false);
+        DefaultTurnScope scope = turn(true);
+        scope.suspend(checkpoint("n1"));
+        scope.resume(ResumeAction.CONFIRM, "msg-confirm");
+        scope.suspend(checkpoint("n2"));
+
+        persistence.persistTurn(scope);
+
+        InOrder order = inOrder(tasks);
+        order.verify(tasks).consumeCheckpoint(eq(TASK), eq(ResumeAction.CONFIRM), eq("msg-confirm"), anyLong());
+        order.verify(tasks).suspend(eq(TASK), any());
+    }
+
     private static TaskCheckpoint checkpoint(String nodeId) {
         TaskCheckpoint checkpoint = new TaskCheckpoint();
         checkpoint.setType(CheckpointType.APPROVAL);

@@ -45,11 +45,6 @@ import java.util.stream.Collectors;
 public class GraphRepository {
 
     /**
-     * 节点结论的长度上限（列宽 2000）。
-     */
-    private static final int NODE_RESULT_MAX = 2000;
-
-    /**
      * 节点标题的长度上限（列宽 256）。
      */
     private static final int NODE_TITLE_MAX = 256;
@@ -258,7 +253,7 @@ public class GraphRepository {
         dto.setTargetClaimed(node.isTargetClaimed());
         dto.setProviderInserted(node.isProviderInserted());
         dto.setStatus(node.getStatus().name());
-        dto.setResult(RuntimeUtils.clip(node.getResult(), NODE_RESULT_MAX));
+        dto.setResult(node.getResult());
         dto.setResultTables(TaskGraphNodeConverter.INSTANCE.resultTablesListToJson(node.getResultTables()));
         dto.setDelegateDepth(node.getDelegateDepth());
         dto.setErrorCode(node.getErrorCode());

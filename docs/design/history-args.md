@@ -44,7 +44,8 @@
 签名增加技能契约，用于打码：
 
 ```java
-List<ChatTurn> history(NodeScope node, List<ToolCallback> tools, @Nullable SkillContract contract);
+List<ChatTurn> history(NodeScope node, List<ToolCallback> tools, @Nullable SkillContract contract,
+                       @Nullable String model);
 ```
 
 `DefaultNodeRunner.historyFor` 传入 `skill.contract()`（技能为空时传 null）。

@@ -1,11 +1,13 @@
 package com.g2rain.agent.runtime.engine.tools.evidence;
 
 import com.g2rain.agent.runtime.config.RuntimeProperties;
+import com.g2rain.agent.runtime.domain.state.ModelCapacity;
+import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.enums.ModelHint;
-import com.g2rain.agent.runtime.support.JsonClip;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
+import com.g2rain.common.utils.Strings;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -15,15 +17,14 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * 超限成功报文给模型的证据视图，以及回读页、回读值的组装。
+ * 超限成功报文给模型的证据视图，以及回读页、回读值、文本分段的组装。
  *
- * <p>预览沿用保结构裁剪。完整报文不在这里，模型按提示用回读工具再取。</p>
+ * <p>完整报文不在这里，模型按提示用回读工具再取。</p>
  *
  * @author alpha
  * @since 2026/12/8
@@ -46,9 +47,9 @@ public final class EvidenceView {
     public static final String SHAPE = "shape";
 
     /**
-     * 保结构预览。
+     * 原文字符数：文本取文本长度，其余取 JSON 文本长度。
      */
-    public static final String PREVIEW = "preview";
+    public static final String LENGTH = "length";
 
     /**
      * 如何读完整内容。
@@ -89,6 +90,11 @@ public final class EvidenceView {
      * 非数组的值。
      */
     public static final String VALUE = "value";
+
+    /**
+     * 关键词命中摘要。
+     */
+    public static final String TEXT = "text";
 
     /**
      * 文本类型名。
@@ -136,7 +142,7 @@ public final class EvidenceView {
     private static final String ARRAY_OF = "array(%d) of %s";
 
     /**
-     * 把预览文本解析回节点。
+     * JSON 编解码。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
@@ -153,27 +159,74 @@ public final class EvidenceView {
     }
 
     /**
+     * 本轮模型窗口：优先用本轮已记下的容量，读不到时用配置缺省值。
+     *
+     * @param turn       本轮；用其中缓存的模型容量
+     * @param model      本轮模型名；可空
+     * @param properties 运行配置；读不到窗口时用缺省窗口
+     * @return 上下文窗口 token 数
+     */
+    public static int contextWindow(TurnScope turn, @Nullable String model, RuntimeProperties properties) {
+        // 先用配置缺省窗口
+        int window = properties.getCapacity().getContextWindowTokens();
+        ModelCapacity capacity = turn.capacityFor(model);
+        // 本轮已记下该模型窗口时改用它
+        if (Objects.nonNull(capacity) && Objects.nonNull(capacity.contextWindow()) && capacity.contextWindow() > 0) {
+            window = capacity.contextWindow();
+        }
+        return window;
+    }
+
+    /**
+     * 单条给模型的 token 上限：本轮模型窗口乘以配置比例，至少为 1。
+     *
+     * @param turn       本轮；用其中缓存的模型容量
+     * @param model      本轮模型名；可空
+     * @param properties 运行配置；读不到窗口时用缺省窗口
+     * @return token 上限
+     */
+    public static int itemLimit(TurnScope turn, @Nullable String model, RuntimeProperties properties) {
+        // 比例乘窗口后至少留 1，避免上限变成 0
+        return Math.max(1, (int) (contextWindow(turn, model, properties) * properties.getReact().getItemMaxRatio()));
+    }
+
+    /**
+     * 不超过 token 上限时返回原内容，超过时返回 {@link #of} 生成的引用。
+     *
+     * @param evidenceId 证据 id
+     * @param path       内容在证据中的路径；整份为空串
+     * @param content    原内容
+     * @param limit      token 上限
+     * @param cfg        结构摘要配置
+     * @param tokenMeter 判断是否超限
+     * @return 原文或引用
+     */
+    public static JsonNode bounded(String evidenceId, @Nullable String path, JsonNode content, int limit,
+                                   RuntimeProperties.React cfg, TokenMeter tokenMeter) {
+        return tokenMeter.count(content) <= limit ? content : of(evidenceId, path, content, cfg);
+    }
+
+    /**
      * 给模型看的结果：去掉响应信封噪声，超出 token 上限时改为证据视图；未改动时沿用原文。
      *
      * @param text       工具返回原文
      * @param data       解析后的 JSON；非 JSON 返回为文本节点
      * @param evidenceId 这条结果的证据 id
-     * @param cfg        回读与 token 上限配置
+     * @param cfg        回读与结构摘要配置
      * @param tokenMeter 判断报文是否超限
+     * @param limit      给模型的 token 上限
      * @return 给模型的文本
      */
     public static String visible(String text, JsonNode data, String evidenceId, RuntimeProperties.React cfg,
-                                 TokenMeter tokenMeter) {
-        int cap = cfg.getObservationMaxTokens();
-        if (data.isString()) {
-            return tokenMeter.count(data) <= cap ? text : JSON.obj2str(EvidenceView.of(evidenceId, data, cfg));
+                                 TokenMeter tokenMeter, int limit) {
+        // 纯文本不剥信封；对象先去掉 requestId 一类噪声再计上限
+        JsonNode content = data.isString() ? data : withoutEnvelope(data);
+        JsonNode shown = bounded(evidenceId, "", content, limit, cfg, tokenMeter);
+        // 未改动且就是原始节点时沿用工具返回原文，避免无意义的重序列化
+        if (shown == content && content == data) {
+            return text;
         }
-
-        JsonNode shown = withoutEnvelope(data);
-        if (tokenMeter.count(shown) <= cap) {
-            return shown == data ? text : JSON.obj2str(shown);
-        }
-        return JSON.obj2str(EvidenceView.of(evidenceId, shown, cfg));
+        return JSON.obj2str(shown);
     }
 
     /**
@@ -193,67 +246,59 @@ public final class EvidenceView {
     }
 
     /**
+     * 是否为平台生成的证据引用：对象、{@code partial} 为真，且带有非空的 {@code evidenceId} 与 {@code read}。
+     *
+     * <p>业务数据自带 {@code partial: true} 但没有完整引用字段时不算引用。</p>
+     *
+     * @param value 待判断的节点；可空
+     * @return 是引用为 {@code true}
+     */
+    public static boolean isRef(@Nullable JsonNode value) {
+        // 须同时满足对象形态、partial、证据 id 与回读说明，缺一即视为业务原文
+        return value instanceof ObjectNode object
+            && object.path(PARTIAL).asBoolean(false)
+            && Strings.isNotBlank(object.path(EVIDENCE_ID).asString())
+            && Strings.isNotBlank(object.path(READ).asString());
+    }
+
+    /**
      * 组装证据视图。
      *
      * <pre>{@code
-     * ObjectNode view = EvidenceView.of(evidenceId, payload, react);
+     * ObjectNode view = EvidenceView.of(evidenceId, path, payload, react);
      * }</pre>
      *
      * @param evidenceId 证据 id
+     * @param path       路径；整份为空
      * @param payload    完整报文
-     * @param cfg        结构深度、字段上限和预览字符预算
+     * @param cfg        结构深度与字段上限
      * @return 证据视图
      */
-    public static ObjectNode of(String evidenceId, JsonNode payload, RuntimeProperties.React cfg) {
+    public static ObjectNode of(String evidenceId, @Nullable String path, JsonNode payload, RuntimeProperties.React cfg) {
         ObjectNode view = JsonNodeFactory.instance.objectNode();
+        // 视图只给定位信息和结构摘要，正文留给回读
         view.put(EVIDENCE_ID, evidenceId);
+        view.put(PATH, Objects.toString(path, ""));
         view.put(PARTIAL, true);
         view.set(SHAPE, shape(payload, cfg.getShapeMaxDepth(), cfg.getShapeMaxFields()));
-        // 预览是合法 JSON，嵌回视图而不是再包一层字符串
-        view.set(PREVIEW, JSON.parse(JsonClip.of(payload, cfg.getPreviewMaxChars())));
+        view.put(LENGTH, lengthOf(payload));
         view.put(READ, ModelHint.EVIDENCE_READ.text());
         return view;
     }
 
     /**
-     * 截短条目中过长的文本并注明原文长度，结构与其他值不变；没有过长文本时返回原节点。
+     * 原文字符数：文本取文本长度，其余取 JSON 文本长度。
      *
-     * @param item     条目；不修改
-     * @param maxChars 单个文本保留的字符数
-     * @return 截短后的副本，或原节点
+     * @param payload 报文
+     * @return 长度
      */
-    public static JsonNode clipTexts(JsonNode item, int maxChars) {
-        if (item.isString()) {
-            return item.asString().length() > maxChars ? clipped(item.asString(), maxChars) : item;
+    private static int lengthOf(JsonNode payload) {
+        // 文本按字符数，方便按 offset 分段回读
+        if (payload.isString()) {
+            return payload.asString().length();
         }
-
-        Map<String, String> texts = new LinkedHashMap<>();
-        JSON.walk(item, JsonCodec.Order.DEPTH_FIRST, (path, node, _) -> {
-            if (node.isString() && node.asString().length() > maxChars) {
-                texts.put(path, node.asString());
-            }
-            return JsonCodec.Visit.CONTINUE;
-        });
-        if (texts.isEmpty()) {
-            return item;
-        }
-
-        JsonNode copy = item.deepCopy();
-        texts.forEach((path, value) -> JSON.upsertNode(copy, path, clipped(value, maxChars)));
-        return copy;
-    }
-
-    /**
-     * 截短的文本，带原文长度说明。
-     *
-     * @param value    原文
-     * @param maxChars 保留的字符数
-     * @return 文本节点
-     */
-    private static JsonNode clipped(String value, int maxChars) {
-        return text(ModelHint.TEXT_CLIPPED.text(
-            "length", Integer.toString(value.length()),
-            "text", value.substring(0, Math.max(0, maxChars))));
+        // 其余一律按序列化后的 JSON 字符数
+        return JSON.obj2str(payload).length();
     }
 
     /**
@@ -285,6 +330,36 @@ public final class EvidenceView {
         for (JsonNode item : items) {
             array.add(item);
         }
+        return node;
+    }
+
+    /**
+     * 文本的一段。
+     *
+     * @param evidenceId 证据 id
+     * @param path       路径；整份为空
+     * @param total      原文总字符数
+     * @param offset     本段起始下标
+     * @param next       下一段起始下标；没有下一段为空
+     * @param more       是否还有后续字符
+     * @param value      本段文本
+     * @return 回读段
+     */
+    public static ObjectNode segment(String evidenceId, @Nullable String path, int total, int offset,
+                                     @Nullable Integer next, boolean more, JsonNode value) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        // 与分页同一套定位字段，正文放在 value
+        node.put(EVIDENCE_ID, evidenceId);
+        node.put(PATH, Objects.toString(path, ""));
+        node.put(TOTAL, total);
+        node.put(OFFSET, offset);
+        if (Objects.isNull(next)) {
+            node.putNull(NEXT);
+        } else {
+            node.put(NEXT, next);
+        }
+        node.put(MORE, more);
+        node.set(VALUE, value);
         return node;
     }
 

@@ -56,7 +56,7 @@ class DefaultNodeRunnerErrorCodeTest {
         when(stepEvents.start(any(), any(), any(), any())).thenReturn("step-1");
         NodeToolset nodeToolset = mock(NodeToolset.class);
         when(nodeToolset.of(any(), any())).thenReturn(List.of());
-        when(runtimeStateFacade.history(any(), anyList(), any())).thenReturn(List.of());
+        when(runtimeStateFacade.history(any(), anyList(), any(), any())).thenReturn(List.of());
         when(runtimeStateFacade.open(any(), any(), any())).thenReturn(mock(NodeScope.class));
         runner = new DefaultNodeRunner(nodeStateMachine, nodeToolset, mock(WriteVerifier.class), reActLoop,
             mock(ToolInvoker.class), runtimeStateFacade, stepEvents);

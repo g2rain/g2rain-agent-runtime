@@ -132,6 +132,8 @@ public class ScheduleRunner {
 
     /**
      * 调度线程的到点入口。内部捕获全部异常，不抛回 db-scheduler。
+     * <p>{@code ONCE} 任务在校验启用之后、判断是否错过之前改为 {@code ENDED}，
+     * 因此正常执行、错过与重叠跳过都会结束任务；立即执行不经本方法，不影响原计划。</p>
      *
      * @param taskId 任务主键，即调度实例 id
      * @param fireAt 本次计划触发时刻
@@ -143,6 +145,10 @@ public class ScheduleRunner {
             // 任务不存在或已不是启用：结束。收口时 advance 会停掉实例
             if (Objects.isNull(task) || !Objects.equals(task.getStatus(), ScheduleTaskStatus.ACTIVE.name())) {
                 return;
+            }
+            // 只执行一次：到点触发即结束，避免错过或重叠后仍显示启用
+            if (Objects.equals(task.getScheduleType(), ScheduleType.ONCE.name())) {
+                taskDao.updateStatus(task.getId(), ScheduleTaskStatus.ENDED.name(), null);
             }
             Duration late = Duration.between(fireAt, Instant.now());
             // 晚于补跑宽限：记一条错过，不再补跑这次
@@ -162,6 +168,7 @@ public class ScheduleRunner {
      * <p>
      * 同一任务同一触发时刻只插入一条；同任务另有执行中的记录则本条记重叠跳过。
      * 身份失效会暂停任务。其他失败只记本条，并计入连续失败。
+     * {@code ONCE} 是否结束由 {@link #fire} 决定；本方法不改任务状态。
      * </p>
      *
      * @param task   任务行
@@ -178,11 +185,8 @@ public class ScheduleRunner {
             settle(task, run, ScheduleRunStatus.SKIPPED, null, null, ScheduleSkipReason.OVERLAP.name(), null, false);
             return;
         }
-        // 记一次触发。只执行一次的任务从此结束，后面的成败不再改回启用
+        // 记一次触发；ONCE 的结束状态只在 fire 里写
         taskDao.markFired(task.getId(), ScheduleTrigger.toLocal(fireAt));
-        if (Objects.equals(task.getScheduleType(), ScheduleType.ONCE.name())) {
-            taskDao.updateStatus(task.getId(), ScheduleTaskStatus.ENDED.name(), null);
-        }
         PrincipalContext ctx;
         try {
             ctx = owners.resolve(task, run.getTraceId());

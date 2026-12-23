@@ -6,6 +6,8 @@ import com.g2rain.agent.runtime.event.StepEvents;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.model.nexus.dto.EmbeddingsRequest;
+import com.g2rain.model.nexus.dto.ImageGenerationRequest;
+import com.g2rain.model.nexus.dto.VideoGenerationRequest;
 import com.g2rain.model.nexus.enums.NexusErrorCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatusCode;
@@ -13,6 +15,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -75,20 +81,78 @@ class DefaultModelGatewayClassifyTest {
             .isEqualTo(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code());
     }
 
+    @Test
+    void generateImage_503_doesNotRetry() {
+        assertThat(generateImage(503, "unavailable", "unavailable", 2, 1))
+            .isEqualTo(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code());
+    }
+
+    @Test
+    void generateImage_socketTimeout_doesNotRetry() {
+        assertThat(generateImageAccess(2, 1, new SocketTimeoutException("read timed out")))
+            .isEqualTo(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code());
+    }
+
+    @Test
+    void generateImage_connectException_retries() {
+        assertThat(generateImageAccess(2, 3, new ConnectException("connection refused")))
+            .isEqualTo(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code());
+    }
+
+    @Test
+    void submitVideo_502_doesNotRetry() {
+        assertThat(submitVideo(502, "upstream_failed", "bad_gateway", 2, 1))
+            .isEqualTo(RuntimeErrorCode.DEPENDENCY_UNAVAILABLE.code());
+    }
+
     private static String exchange(int status, String type, String code, int maxRetries, int times) {
+        return invoke("http://model/v1/embeddings", maxRetries, times,
+            withStatus(HttpStatusCode.valueOf(status))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"error\":{\"message\":\"m\",\"type\":\"" + type + "\",\"code\":\"" + code + "\"}}"),
+            gateway -> gateway.embed(new EmbeddingsRequest()));
+    }
+
+    private static String generateImage(int status, String type, String code, int maxRetries, int times) {
+        return invoke("http://model/v1/images/generations", maxRetries, times,
+            withStatus(HttpStatusCode.valueOf(status))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"error\":{\"message\":\"m\",\"type\":\"" + type + "\",\"code\":\"" + code + "\"}}"),
+            gateway -> gateway.generateImage(new ImageGenerationRequest()));
+    }
+
+    private static String submitVideo(int status, String type, String code, int maxRetries, int times) {
+        return invoke("http://model/v1/videos", maxRetries, times,
+            withStatus(HttpStatusCode.valueOf(status))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"error\":{\"message\":\"m\",\"type\":\"" + type + "\",\"code\":\"" + code + "\"}}"),
+            gateway -> gateway.submitVideo(new VideoGenerationRequest()));
+    }
+
+    private static String generateImageAccess(int maxRetries, int times, Exception cause) {
+        return invoke("http://model/v1/images/generations", maxRetries, times,
+            request -> {
+                if (cause instanceof java.io.IOException io) {
+                    throw io;
+                }
+                throw new java.io.IOException(cause);
+            },
+            gateway -> gateway.generateImage(new ImageGenerationRequest()));
+    }
+
+    private static String invoke(String url, int maxRetries, int times,
+                                 org.springframework.test.web.client.ResponseCreator response,
+                                 Consumer<DefaultModelGateway> call) {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://model");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        server.expect(ExpectedCount.times(times), requestTo("http://model/v1/embeddings"))
-            .andRespond(withStatus(HttpStatusCode.valueOf(status))
-                .contentType(MediaType.APPLICATION_JSON)
-                .body("{\"error\":{\"message\":\"m\",\"type\":\"" + type + "\",\"code\":\"" + code + "\"}}"));
+        server.expect(ExpectedCount.times(times), requestTo(url)).andRespond(response);
         RuntimeProperties properties = new RuntimeProperties();
         properties.getModel().setMaxRetries(maxRetries);
         properties.getModel().setRetryBackoffMs(0);
         DefaultModelGateway gateway = new DefaultModelGateway(builder.build(), properties, mock(StepEvents.class),
             new TokenMeter(properties));
         BusinessException ex = org.assertj.core.api.Assertions.catchThrowableOfType(
-            BusinessException.class, () -> gateway.embed(new EmbeddingsRequest()));
+            BusinessException.class, () -> call.accept(gateway));
         server.verify();
         assertThat(ex).isNotNull();
         return ex.getErrorCode();

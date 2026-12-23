@@ -156,7 +156,7 @@ public class RuntimeProperties {
          *
          * <p>优先用会话内该模型响应头写入的容量；读不到或为空时回落到本项。
          */
-        private int contextWindowTokens = 64000;
+        private int contextWindowTokens = 128000;
 
         /**
          * 预留给模型输出的最小 token 数。
@@ -297,24 +297,14 @@ public class RuntimeProperties {
         private int historyKeepRounds = 2;
 
         /**
-         * 上游证据单条写入提示的 token 上限；超出后按预览字符预算保结构裁剪。
+         * 历史超预算时，压缩到预算的这个比例为止，避免每轮都压缩。
          */
-        private int upstreamItemMaxTokens = 400;
-
-        /**
-         * 投影块内单值超过此字符数则改摘要，不截半截 JSON
-         */
-        private int valueSummaryMaxChars = 256;
+        private double historyTargetRatio = 0.6;
 
         /**
          * 写入 Observation 的业务错误文案上限（字符）
          */
         private int observationErrorMaxChars = 2048;
-
-        /**
-         * 工具成功结果原样给模型的 token 上限；超出时改为证据视图，完整报文仍留在证据中
-         */
-        private int observationMaxTokens = 2000;
 
         /**
          * 证据视图里结构摘要的展开层数
@@ -327,9 +317,9 @@ public class RuntimeProperties {
         private int shapeMaxFields = 30;
 
         /**
-         * 证据视图预览的字符预算
+         * 单条内容给模型的上限，占模型窗口的比例；超过时改为引用。
          */
-        private int previewMaxChars = 2000;
+        private double itemMaxRatio = 0.15;
 
         /**
          * 回读数组时缺省的每页条数
@@ -342,9 +332,14 @@ public class RuntimeProperties {
         private int evidenceReadMaxRows = 100;
 
         /**
-         * 回读数组一页放不下时，条目中单个文本保留的字符数；放得下的页不截短
+         * 按关键词查找证据时，每页缺省返回的命中数。
          */
-        private int evidenceReadTextMaxChars = 100;
+        private int evidenceSearchMaxHits = 20;
+
+        /**
+         * 命中位置前后各带多少个字符。
+         */
+        private int evidenceSearchContextChars = 100;
 
         /**
          * 数据块省略条目里列出的证据 id 上限
@@ -375,9 +370,9 @@ public class RuntimeProperties {
         private boolean enabled = true;
 
         /**
-         * 写入模型提示时单段截断上限
+         * 核验输入中全部调用结果合计的上限，占模型窗口的比例。
          */
-        private int promptMaxChars = 500;
+        private double evidenceMaxRatio = 0.3;
 
         /**
          * 证据包节点摘要条数上限
@@ -408,34 +403,19 @@ public class RuntimeProperties {
         private Duration conversationTtl = Duration.ofDays(7);
 
         /**
-         * 运行中任务组 TTL
+         * 运行中任务 TTL
          */
         private Duration taskTtlRunning = Duration.ofHours(24);
 
         /**
-         * 挂起任务组 TTL
+         * 挂起任务 TTL
          */
         private Duration taskTtlSuspended = Duration.ofHours(2);
-
-        /**
-         * 哨兵比同组其它 key 短的间隔
-         */
-        private Duration sentinelGap = Duration.ofMinutes(10);
 
         /**
          * 证据报文内联上限（字节）
          */
         private int payloadInlineMaxBytes = 524288;
-
-        /**
-         * 节点 DONE 且无委派等待时，Redis 报文 TTL；{@link Duration#ZERO} 表示直接删除 Redis 副本
-         */
-        private Duration payloadDoneTtl = Duration.ofHours(1);
-
-        /**
-         * 节点 space 单字段上限（字节）
-         */
-        private int spaceFieldMaxBytes = 65536;
 
         /**
          * 用户单条输入上限（字符）；超出直接拒绝本轮请求，不截断
@@ -523,7 +503,7 @@ public class RuntimeProperties {
         private int goalSummaryMax = 2000;
 
         /**
-         * 单次 flush JSON 上限（字节）
+         * 任务 Hash 字段名和值的合计字节上限（不含对话、记录、报文）
          */
         private int flushMaxBytes = 1048576;
 

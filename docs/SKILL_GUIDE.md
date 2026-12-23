@@ -232,12 +232,12 @@ organ_id：<填写>，resource_type：<PLATFORM 或 CUSTOM>
 | A1 | 必须 | `args` 只写该工具 inputSchema 中真实存在的参数。**不要把技能内所有参数复制到每个工具上** |
 | A2 | 必须 | 机构、用户等身份参数使用 `from: "platform.<字段>"`，并配 `missing: {"action": "FAIL", "message": "..."}` |
 | A3 | 必须 | 选填的参数（如查询过滤条件）写 `"required": false`，或者不列入 `args`。`required` 默认为 `true` |
-| A4 | 应当 | 业务主键（ID）参数写 `"sources": ["EVIDENCE"]` 或 `["USER", "EVIDENCE"]`，防止模型编造 ID |
+| A4 | 应当 | **只针对写工具**：业务主键（ID）参数写 `"sources": ["EVIDENCE"]` 或 `["USER", "EVIDENCE"]`，防止模型编造 ID。查询工具不需要写 `sources` |
 | A5 | 应当 | 可以由模型根据用户意图自由填写的参数（标题、正文、名称等），**不列入 `args`**，或写 `"sources": ["USER", "MODEL"]` |
 | A6 | 必须 | `missing` 只写在必填参数上；`missing.action = CALL_TOOL` 时，`tool` 必须在 `toolNames` 中，并且**不能是参数所属的工具本身** |
 | A7 | 禁止 | `from` 与 `const` 同时出现 |
-| A8 | 禁止 | `from` + `sources: ["USER", ...]` 但不含 `MODEL`。绑定失败时，用户回答也会被判定为模型编造，导致反复追问。需要回退时写 `from` + `"sources": ["MODEL"]` |
-| A9 | 应当 | 数组中的 ID 用 `[]` 路径逐项校验，例如 `"tagIds[]": {"sources": ["EVIDENCE"]}` |
+| A8 | 禁止 | **只针对写工具**：`from` + `sources: ["USER", ...]` 但不含 `MODEL`。绑定失败时，用户回答也会被判定为模型编造，导致反复追问。需要回退时写 `from` + `"sources": ["MODEL"]`。查询工具不需要写 `sources` |
+| A9 | 应当 | **只针对写工具**：数组中的 ID 用 `[]` 路径逐项校验，例如 `"tagIds[]": {"sources": ["EVIDENCE"]}`。查询工具不需要写 `sources` |
 | A10 | 应当 | 敏感参数（证件号、手机号等）写 `"sensitive": true` |
 | A11 | 应当 | 会出现在审批文案中的参数写 `label`，例如 `"label": "文章标题"` |
 | A12 | 禁止 | 在 `args.*.from` 中使用 `prior.`（键需要具体实体 ID，编写时无法确定）；需要前情时使用 `inputs.*.from: "prior.<type>"` |

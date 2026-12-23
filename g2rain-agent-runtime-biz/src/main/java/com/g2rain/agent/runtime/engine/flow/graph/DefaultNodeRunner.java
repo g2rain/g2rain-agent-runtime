@@ -335,7 +335,7 @@ public class DefaultNodeRunner implements NodeRunner {
                                          @Nullable Skill skill) {
         List<ChatMessage> history = new ArrayList<>();
         for (ChatTurn turn : runtimeStateFacade.history(nodeScope, tools,
-            Objects.isNull(skill) ? null : skill.contract())) {
+            Objects.isNull(skill) ? null : skill.contract(), frame.model())) {
             history.add(toChatMessage(turn));
         }
         seedUserGoalIfAbsent(history, frame, node);

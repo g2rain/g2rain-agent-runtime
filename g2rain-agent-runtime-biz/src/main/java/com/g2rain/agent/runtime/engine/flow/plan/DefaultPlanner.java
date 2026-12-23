@@ -165,9 +165,9 @@ public class DefaultPlanner implements Planner {
             steps = List.of(singleReactStep(candidates.getFirst(), skillByKey, goal));
             source = PlanSource.SINGLE_REACT;
         } else {
-            // LLM 空步骤用候选串行保底，仍保证有图可执行
+            // 仅调用/解析/校验失败（null）时用候选串行保底；空列表表示模型判定做不了
             steps = planDrafter.draft(ctx, candidates, skillByKey, goal);
-            if (Collections.isEmpty(steps)) {
+            if (Objects.isNull(steps)) {
                 steps = degradeFromCandidates(candidates, skillByKey, goal);
                 source = PlanSource.DEGRADED;
             } else {
@@ -175,9 +175,9 @@ public class DefaultPlanner implements Planner {
             }
         }
 
-        // 保底后仍空：标失败，不把空图写进任务记忆
+        // 模型判定做不了或保底后仍空：标失败，不把空图写进任务记忆
         if (Collections.isEmpty(steps)) {
-            Trace.at(TraceStage.PLAN, "failed").kv("reason", FailReason.EMPTY_STEPS).kv("candidates", candidateKeys).error();
+            Trace.at(TraceStage.PLAN, "failed").kv("reason", FailReason.EMPTY_STEPS).kv("candidates", candidateKeys).warn();
             failPlan(ctx, RuntimeMessage.PLAN_FAILED.text());
             return;
         }
@@ -415,7 +415,7 @@ public class DefaultPlanner implements Planner {
         NO_CANDIDATE,
 
         /**
-         * 保底后步骤仍为空
+         * 模型判定候选技能无法完成目标
          */
         EMPTY_STEPS,
 
@@ -441,7 +441,7 @@ public class DefaultPlanner implements Planner {
         SINGLE_REACT,
 
         /**
-         * 模型无步骤，按候选串行保底
+         * 模型调用、解析或校验失败，按候选串行保底
          */
         DEGRADED
     }

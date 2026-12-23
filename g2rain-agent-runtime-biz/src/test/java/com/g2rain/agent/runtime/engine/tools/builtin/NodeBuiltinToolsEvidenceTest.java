@@ -100,7 +100,7 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"ok\":true}");
         when(stateFacade.payload(turn, "t1", "e-local")).thenReturn(payload);
 
-        assertThat(tools.evidenceRead("e-local", null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-local", null, null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
         verify(stateFacade).payload(turn, "t1", "e-local");
     }
 
@@ -112,7 +112,7 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"from\":\"up\"}");
         when(stateFacade.payload(turn, "t1", "e-up")).thenReturn(payload);
 
-        assertThat(tools.evidenceRead("e-up", null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-up", null, null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
     }
 
     /** E3：兄弟节点证据 → 拒绝，不读 payload。 */
@@ -121,7 +121,7 @@ class NodeBuiltinToolsEvidenceTest {
         when(scope.evidence()).thenReturn(List.of());
         when(stateFacade.evidenceOf(turn, "n0")).thenReturn(List.of());
 
-        assertThatThrownBy(() -> tools.evidenceRead("e-sibling", null, null, null, toolContext))
+        assertThatThrownBy(() -> tools.evidenceRead("e-sibling", null, null, null, null, toolContext))
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).error())
             .isEqualTo(RuntimeErrorCode.EVIDENCE_PATH_INVALID);
@@ -134,7 +134,7 @@ class NodeBuiltinToolsEvidenceTest {
         when(scope.evidence()).thenReturn(List.of(head("e-local", EvidenceStatus.SUCCESS)));
         when(stateFacade.evidenceOf(turn, "n0")).thenReturn(List.of());
 
-        assertThatThrownBy(() -> tools.evidenceRead("e-other-task", null, null, null, toolContext))
+        assertThatThrownBy(() -> tools.evidenceRead("e-other-task", null, null, null, null, toolContext))
             .isInstanceOf(ToolRejectedException.class)
             .extracting(ex -> ((ToolRejectedException) ex).error())
             .isEqualTo(RuntimeErrorCode.EVIDENCE_PATH_INVALID);
@@ -148,7 +148,7 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"err\":1}");
         when(stateFacade.payload(turn, "t1", "e-fail")).thenReturn(payload);
 
-        assertThat(tools.evidenceRead("e-fail", null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
+        assertThat(tools.evidenceRead("e-fail", null, null, null, null, toolContext).get(EvidenceView.VALUE)).isEqualTo(payload);
     }
 
     /** E6：外部能力工具的证据 → 包裹外部内容标记。 */
@@ -162,8 +162,55 @@ class NodeBuiltinToolsEvidenceTest {
         JsonNode payload = JsonCodecFactory.instance().str2node("{\"title\":\"示例\"}");
         when(stateFacade.payload(turn, "t1", "e-web")).thenReturn(payload);
 
-        JsonNode body = external.evidenceRead("e-web", null, null, null, toolContext);
+        JsonNode body = external.evidenceRead("e-web", null, null, null, null, toolContext);
         assertThat(body.get(EvidenceView.VALUE).asString()).isEqualTo(ExternalContent.wrap(WEB_FETCH, "{\"title\":\"示例\"}"));
+    }
+
+    /** 外部内容按路径读取时，返回值仍带外部内容标记。 */
+    @Test
+    void externalPathRead_wrapsValue() {
+        NodeBuiltinTools external = externalTools();
+        when(scope.evidence()).thenReturn(List.of(head("e-web", WEB_FETCH, EvidenceStatus.SUCCESS)));
+        when(stateFacade.payload(turn, "t1", "e-web"))
+            .thenReturn(JsonCodecFactory.instance().str2node("{\"title\":\"示例\"}"));
+
+        JsonNode body = external.evidenceRead("e-web", "title", null, null, null, toolContext);
+        assertThat(body.get(EvidenceView.VALUE).asString()).isEqualTo(ExternalContent.wrap(WEB_FETCH, "示例"));
+    }
+
+    /** 外部内容分段读取时，每一段都带外部内容标记。 */
+    @Test
+    void externalSegmentedRead_wrapsValue() {
+        NodeBuiltinTools external = externalTools();
+        when(scope.evidence()).thenReturn(List.of(head("e-web", WEB_FETCH, EvidenceStatus.SUCCESS)));
+        when(stateFacade.payload(turn, "t1", "e-web")).thenReturn(JsonNodeFactory.instance.stringNode("abcdefghij"));
+
+        JsonNode body = external.evidenceRead("e-web", null, 0, 4, null, toolContext);
+        assertThat(body.get(EvidenceView.VALUE).asString()).isEqualTo(ExternalContent.wrap(WEB_FETCH, "abcd"));
+        assertThat(body.get(EvidenceView.NEXT).asInt()).isEqualTo(4);
+    }
+
+    /** 外部内容关键词检索时，命中摘要带外部内容标记。 */
+    @Test
+    void externalKeywordSearch_wrapsHitText() {
+        NodeBuiltinTools external = externalTools();
+        when(scope.evidence()).thenReturn(List.of(head("e-web", WEB_FETCH, EvidenceStatus.SUCCESS)));
+        when(stateFacade.payload(turn, "t1", "e-web"))
+            .thenReturn(JsonCodecFactory.instance().str2node("{\"title\":\"示例标题\"}"));
+
+        JsonNode body = external.evidenceRead("e-web", null, null, null, "示例", toolContext);
+        String hit = body.get(EvidenceView.ITEMS).get(0).get(EvidenceView.TEXT).asString();
+        assertThat(hit).isEqualTo(ExternalContent.wrap(WEB_FETCH, "示例标题"));
+    }
+
+    /**
+     * @return 外部能力证据使用的回读工具
+     */
+    private NodeBuiltinTools externalTools() {
+        EvidenceReader reader = new EvidenceReader(stateFacade, catalog(List.of(webFetch())));
+        RuntimeProperties properties = new RuntimeProperties();
+        return new NodeBuiltinTools(mock(OutputContractValidator.class), reader,
+            mock(SourceVerifier.class), mock(PlatformCatalog.class), properties, new TokenMeter(properties));
     }
 
     private static EvidenceHead head(String evidenceId, EvidenceStatus status) {

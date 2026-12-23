@@ -35,9 +35,10 @@ import java.util.stream.IntStream;
 
 
 /**
- * 参数契约门：按契约校验溯源；缺失或来源不可信时拒调，并在观测中给出下一步。
+ * 参数契约门：按契约校验参数；缺失、写工具来源不可信或枚举不合法时拒调，并在观测中给出下一步。
  *
- * <p>常量由参数绑定写入，本门只跳过校验。forbidSynthetic 时拒绝模型编造。
+ * <p>常量由参数绑定写入，本门只跳过校验。来源核验与数组条数检查只对写工具（{@code request.writes()}）执行；
+ * 查询工具不做来源核验。forbidSynthetic 时拒绝写工具的模型编造。枚举不合法读写均即时拒调。
  * 缺失按 missing 配置 ASK_USER / CALL_TOOL / FAIL。</p>
  *
  * @author alpha
@@ -176,13 +177,13 @@ public class ParamContractInterceptor implements ToolInterceptor {
     }
 
     /**
-     * 套用单条参数契约（常量跳过 / 数组展开 / 逐路径校验）。
+     * 套用单条参数契约（常量跳过 / 写工具数组条数 / 逐路径校验）。
      *
      * @param paramPath 参数路径（可含 []）
      * @param contract  契约
      * @param args      入参对象
      * @param working   当前节点取值树
-     * @param request   调用请求（写来源）
+     * @param request   调用请求（用 {@code writes()} 区分读写）
      * @param ctx       执行上下文
      * @param acc       累计器
      * @return 即时拒调观察；无则空
@@ -195,7 +196,8 @@ public class ParamContractInterceptor implements ToolInterceptor {
             return Optional.empty();
         }
 
-        if (Strings.contains(paramPath, JsonCodec.WILDCARD)) {
+        // 数组条数一致性只核写工具；查询工具不比对来源条数
+        if (request.writes() && Strings.contains(paramPath, JsonCodec.WILDCARD)) {
             Optional<Observation> lengthReject = checkArrayLength(paramPath, contract, args, working);
             if (lengthReject.isPresent()) {
                 return lengthReject;
@@ -214,20 +216,11 @@ public class ParamContractInterceptor implements ToolInterceptor {
         boolean arrayContract = Strings.contains(paramPath, JsonCodec.WILDCARD);
         String rowField = arrayContract ? JsonCodec.leaf(paramPath) : null;
         JsonNode workingRows = arrayContract ? readWorkingCollection(contract, working) : null;
-        Optional<Observation> pathReject = IntStream.range(0, paths.size())
+        return IntStream.range(0, paths.size())
             .mapToObj(i -> validatePath(paths.get(i), contract, args, working, workingRows, rowField, i, request, ctx, acc))
             .flatMap(Optional::stream)
             .findFirst();
 
-        if (pathReject.isPresent()) {
-            return pathReject;
-        }
-
-        if (Objects.isNull(acc.callTool) && arrayContract && contract.missingAction() == MissingActionType.CALL_TOOL) {
-            acc.callTool = contract.missingTool();
-        }
-
-        return Optional.empty();
     }
 
     /**
@@ -258,7 +251,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
     }
 
     /**
-     * 数组长度一致性：入参与 Material 集合同时非空且长度不等则拒。
+     * 写工具数组长度一致性：入参与 Material 集合同时非空且长度不等则拒。仅 {@link #applyContract} 在写工具时调用。
      *
      * @param wildcardPath 带 {@code []} 的参数路径
      * @param contract     参数契约
@@ -289,7 +282,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
     }
 
     /**
-     * 校验单条展开路径：缺则注入；仍缺走 missingAction；有值则做来源/枚举校验。
+     * 校验单条展开路径：缺走 missingAction；有值时写工具做来源核验，读写都做枚举校验。
      *
      * @param path        已展开路径
      * @param contract    参数契约
@@ -298,7 +291,7 @@ public class ParamContractInterceptor implements ToolInterceptor {
      * @param workingRows 工作树数组行；非数组为 {@code null}
      * @param rowField    数组项字段；非数组为 {@code null}
      * @param rowIndex    当前行下标
-     * @param request     调用请求（写来源）
+     * @param request     调用请求（用 {@code writes()} 区分读写）
      * @param ctx         执行上下文
      * @param acc         累计器
      * @return 即时拒调观察；无则空
@@ -330,22 +323,29 @@ public class ParamContractInterceptor implements ToolInterceptor {
             return handleMissing(path, contract, askLeaf, acc);
         }
 
-        SourceType trusted = sourceResolver.resolve(contract, path, resolved, working, request, ctx);
-        if (contract.isForbidSynthetic() && trusted == SourceType.MODEL) {
-            log.debug("[ParamContract] synthetic path={} sources={}",
-                path, contract.getSources()
-            );
-            // 允许 USER 时转追问，否则即时拒调
-            if (contract.allows(SourceType.USER)) {
-                acc.askUser.add(askLeaf);
-                return Optional.empty();
-            }
+        // 来源核验只对写工具；查询工具有值即进入枚举校验
+        if (request.writes()) {
+            SourceType trusted = sourceResolver.resolve(contract, path, resolved, working, request, ctx);
+            if (contract.isForbidSynthetic() && trusted == SourceType.MODEL) {
+                log.debug("[ParamContract] synthetic path={} sources={}",
+                    path, contract.getSources()
+                );
+                // 允许 USER 时转追问，否则即时拒调
+                if (contract.allows(SourceType.USER)) {
+                    acc.askUser.add(askLeaf);
+                    return Optional.empty();
+                }
 
-            return Optional.of(syntheticRejection(path, contract));
+                return Optional.of(syntheticRejection(path, contract));
+            }
         }
 
         if (!contract.getEnumValues().isEmpty() && contract.getEnumValues().stream().noneMatch(v -> v.equals(JSON.normalizeNode(resolved)))) {
-            acc.askUser.add(askLeaf);
+            return Optional.of(Observation.rejected(
+                RuntimeErrorCode.ARG_REJECTED,
+                ModelHint.PARAM_ENUM_INVALID.text("path", path, "values", String.join(",", contract.getEnumValues())),
+                ModelHint.NEXT_FIX_ARGS.text()
+            ));
         }
 
         return Optional.empty();

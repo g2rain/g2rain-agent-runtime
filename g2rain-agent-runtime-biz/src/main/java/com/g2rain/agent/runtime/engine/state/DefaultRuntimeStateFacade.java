@@ -27,6 +27,7 @@ import com.g2rain.agent.runtime.engine.memory.DialogueSummarizer;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
 import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.engine.store.StateStore;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
@@ -184,8 +185,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
             }
             // 追问挂在当前节点的下一 ReAct 轮，供 history 按 round 还原
             user.setNodeId(nodeId);
-            int rounds = turn.node(nodeId).map(NodeScope::rounds)
-                .orElseGet(() -> hydrate.openSpace(turn, SessionKeys.of(turn), nodeId).rounds());
+            int rounds = turn.nodeOrCreate(nodeId).rounds();
             user.setRound(rounds + 1);
         });
         // 用户原文进交互历史后挂附件，再刷热态，保证 Redis 与随后 MySQL 同源
@@ -247,7 +247,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
     @Override
     public NodeScope open(TurnScope turn, String nodeId, @Nullable SkillContract contract) {
         DefaultTurnScope scope = asTurn(turn);
-        DefaultNodeScope node = hydrate.openSpace(scope, SessionKeys.of(scope), nodeId);
+        DefaultNodeScope node = scope.nodeOrCreate(nodeId);
         List<EvidenceHead> repaired = node.evidence().stream().map(head -> {
             if (Objects.equals(head.status(), EvidenceStatus.UNKNOWN_PRE_CALL)) {
                 // 上次崩溃停在调用前：证据不得再当进行中，改取消以免误复用
@@ -265,7 +265,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
                 return;
             }
             // outputs() 已是不可变快照
-            upstream.put(pred, hydrate.openSpace(scope, SessionKeys.of(scope), pred).outputs());
+            upstream.put(pred, scope.nodeOrCreate(pred).outputs());
         });
         // 只绑 DONE 上游 outputs；未完成节点不进本节点任务记忆入参
         node.bind(InputBinder.resolve(scope, nodeId, contract, upstream));
@@ -478,7 +478,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
      */
     @Override
     public List<EvidenceHead> evidenceOf(TurnScope turn, String nodeId) {
-        return hydrate.openSpace(asTurn(turn), SessionKeys.of(turn), nodeId).evidence();
+        return asTurn(turn).nodeOrCreate(nodeId).evidence();
     }
 
     /**
@@ -498,7 +498,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
             if (Objects.isNull(graphNode) || !Objects.equals(graphNode.getStatus(), NodeStatus.DONE)) {
                 return;
             }
-            hydrate.openSpace(scope, SessionKeys.of(scope), nodeId).outputs()
+            scope.nodeOrCreate(nodeId).outputs()
                 .forEach((key, value) -> outputs.put(JsonCodec.child(nodeId, key), value));
         });
         return outputs;
@@ -515,7 +515,8 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
      * @return 含 USER / ASSISTANT / TOOL 的跨轮历史
      */
     @Override
-    public List<ChatTurn> history(NodeScope node, List<ToolCallback> tools, @Nullable SkillContract contract) {
+    public List<ChatTurn> history(NodeScope node, List<ToolCallback> tools, @Nullable SkillContract contract,
+                                  @Nullable String model) {
         DefaultNodeScope current = asNode(node);
         String taskId = current.turn().task().map(TaskMetadata::getTaskId).orElse(null);
         List<EvidenceHead> evidence = current.evidence();
@@ -530,9 +531,11 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
             ToolSpec spec = Objects.isNull(contract) ? null : contract.tool(head.toolName());
             callArgs.put(head.evidenceId(), JSON.obj2str(ArgsBrief.masked(args, spec)));
         }
+        // 单条结果上限按本轮模型窗口 × 比例
+        int itemLimit = EvidenceView.itemLimit(current.turn(), model, properties);
         return NodeHistory.build(current, tools, evidenceId -> Strings.isBlank(taskId)
             ? NullNode.getInstance()
-            : payload(current.turn(), taskId, evidenceId), tokenMeter, properties.getReact(), callArgs);
+            : payload(current.turn(), taskId, evidenceId), tokenMeter, properties.getReact(), callArgs, itemLimit);
     }
 
     /**
@@ -562,7 +565,7 @@ public class DefaultRuntimeStateFacade implements RuntimeStateFacade {
     }
 
     /**
-     * 先写库表，再一次 flush 收尾：关闭已结束任务组、清空活动任务与 lastTraceId。
+     * 先写库表，再一次 flush 收尾：关闭已结束任务、清空活动任务与 lastTraceId。
      *
      * <p>库表写入失败直接抛出，不做重试或补偿。</p>
      *

@@ -169,7 +169,7 @@ class WriteGateInterceptorTest {
 
         Observation observation = interceptor.before(request).orElseThrow();
         assertEquals(Outcome.SUCCESS, observation.outcome());
-        assertEquals("已保存", observation.text());
+        assertEquals("{\"ok\":true}", observation.text());
         assertEquals(payload, observation.data());
     }
 

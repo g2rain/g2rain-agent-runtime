@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * 报文仓储：{@code task_node_payload} 的读写（证据大报文、节点空间超长字段）。
+ * 报文仓储：{@code task_node_payload} 的读写（证据大报文）。
  *
  * @author alpha
  * @since 2026/10/12
@@ -54,40 +54,6 @@ public class PayloadRepository {
     }
 
     /**
-     * 超长 NodeSpace Hash 字段写入 {@code task_node_payload}（SPACE_FIELD）。
-     *
-     * @param payloadId   新 id
-     * @param taskId      任务 id
-     * @param nodeId      节点 id
-     * @param field       Hash field 名（inputs / outputs / state / actions 等）
-     * @param traceId     本轮 trace；可空
-     * @param payloadData 字段完整 JSON
-     */
-    public void saveSpaceField(String payloadId, String taskId, String nodeId, String field,
-                               @Nullable String traceId, String payloadData) {
-        TaskNodePayloadDto dto = new TaskNodePayloadDto();
-        dto.setOrganId(PrincipalContextHolder.getOrganId());
-        dto.setPayloadId(payloadId);
-        dto.setTaskId(taskId);
-        dto.setNodeId(nodeId);
-        dto.setPayloadType(PayloadType.SPACE_FIELD.name());
-        dto.setFieldName(field);
-        dto.setTraceId(traceId);
-        dto.setPayloadData(payloadData);
-        taskNodePayloadService.save(dto);
-    }
-
-    /**
-     * 读 SPACE_FIELD 行的字段 JSON。
-     *
-     * @param payloadId 占位 id
-     * @return 字段 JSON；没有则为 {@code null}
-     */
-    public @Nullable String loadSpaceField(String payloadId) {
-        return load(payloadId, PayloadType.SPACE_FIELD);
-    }
-
-    /**
      * 写 {@code task_node_payload} 一行（ARTIFACT）。
      *
      * @param payloadId   报文 id
@@ -118,6 +84,7 @@ public class PayloadRepository {
      * @param type      报文类型
      * @return 报文体；没有为 {@code null}
      */
+    @SuppressWarnings("SameParameterValue")
     private @Nullable String load(String payloadId, PayloadType type) {
         TaskNodePayloadSelectDto query = new TaskNodePayloadSelectDto();
         query.setPayloadId(payloadId);

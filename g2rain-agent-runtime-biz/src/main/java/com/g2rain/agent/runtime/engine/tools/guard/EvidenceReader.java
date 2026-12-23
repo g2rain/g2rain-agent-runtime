@@ -513,7 +513,7 @@ public class EvidenceReader {
     }
 
     /**
-     * 按 evidenceId 读给模型看的报文：外部内容包裹 {@code <external_content>}，其余原样返回。
+     * 按 evidenceId 读原始报文，不做外部内容包裹。
      *
      * <pre>{@code
      * JsonNode body = evidenceReader.readable(ctx, evidenceId);
@@ -524,9 +524,22 @@ public class EvidenceReader {
      * @return 报文；找不到证据时为缺失节点
      */
     public JsonNode readable(ToolExecutionContext ctx, String evidenceId) {
-        JsonNode payload = stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), evidenceId);
+        // 回读按路径、分段和检索都走原文，包裹放到 present
+        return stateFacade.payload(ctx.getFrame().turn(), ctx.getTaskId(), evidenceId);
+    }
+
+    /**
+     * 按证据所属工具把内容包成给模型看的形态：外部内容加 {@code <external_content>}，其余原样。
+     *
+     * @param ctx        当前工具执行上下文
+     * @param evidenceId 证据标识
+     * @param content    待展示的节点
+     * @return 给模型看的节点；找不到证据头时原样返回
+     */
+    public JsonNode present(ToolExecutionContext ctx, String evidenceId, JsonNode content) {
+        // 用证据头上的工具名判断是否外部内容
         EvidenceHead head = headOf(ctx, evidenceId);
-        return Objects.isNull(head) ? payload : presentable(head.toolName(), payload);
+        return Objects.isNull(head) ? content : presentable(head.toolName(), content);
     }
 
     /**

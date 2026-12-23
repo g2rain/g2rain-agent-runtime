@@ -11,9 +11,9 @@
 
 ## 执行流程
 
-1. 到点：`fire` → 校验 `ACTIVE`、补跑宽限 → `execute`。
+1. 到点：`fire` → 校验 `ACTIVE`；`ONCE` → `ENDED`；补跑宽限（错过则 `SKIPPED(MISSED)`）→ `execute`。
 2. 插入 `RUNNING`（唯一键冲突则退出）；同任务另有 `RUNNING` → 本条 `SKIPPED(OVERLAP)`。
-3. `markFired`；`ONCE` → `ENDED`。
+3. `markFired`。立即执行只走 `execute`，不改 `ONCE` 状态，不影响原计划。
 4. `OwnerContextResolver` 复核创建者；身份失效 → 本条 `FAILED` 并暂停任务；其它异常 → 本条 `FAILED` 不暂停。
 5. 创建者上下文放入无人值守标记后 `conversationService.send`；收口为 `DONE` / `WAITING` / `FAILED` 时发 `ScheduleRunFinished`。
 6. 连续失败达上限 → 暂停（`SCHEDULE_FAILURES_EXCEEDED`）。

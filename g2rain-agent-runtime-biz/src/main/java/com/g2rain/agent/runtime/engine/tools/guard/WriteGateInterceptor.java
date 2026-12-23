@@ -217,17 +217,23 @@ public class WriteGateInterceptor implements ToolInterceptor {
         JsonNode payload = stateFacade.payload(
             request.context().getFrame().turn(), request.context().getTaskId(), evidenceId
         );
-        String brief = request.context().scope().evidence().stream()
-            .filter(head -> Objects.equals(head.evidenceId(), evidenceId))
-            .map(EvidenceHead::resultBrief)
-            .filter(Strings::isNotBlank)
-            .findFirst()
-            .orElse(null);
-        if (Strings.isBlank(brief)) {
+        String brief = null;
+        // 有报文时按给模型的可见文本返回，不再优先用结果摘要
+        if (JSON.hasValue(payload)) {
             String text = JSON.obj2str(payload);
             if (Strings.isNotBlank(text)) {
-                brief = EvidenceView.visible(text, payload, evidenceId, runtimeProperties.getReact(), tokenMeter);
+                int limit = EvidenceView.itemLimit(request.context().getFrame().turn(),
+                    request.context().getFrame().model(), runtimeProperties);
+                brief = EvidenceView.visible(text, payload, evidenceId, runtimeProperties.getReact(), tokenMeter, limit);
             }
+        }
+        if (Strings.isBlank(brief)) {
+            brief = request.context().scope().evidence().stream()
+                .filter(head -> Objects.equals(head.evidenceId(), evidenceId))
+                .map(EvidenceHead::resultBrief)
+                .filter(Strings::isNotBlank)
+                .findFirst()
+                .orElse(null);
         }
         if (Strings.isBlank(brief)) {
             brief = ModelHint.WRITE_REUSED.text();

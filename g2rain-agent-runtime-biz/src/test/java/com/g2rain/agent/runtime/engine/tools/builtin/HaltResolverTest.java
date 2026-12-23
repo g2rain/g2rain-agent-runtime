@@ -60,7 +60,7 @@ class HaltResolverTest {
     private static final List<EvidenceHead> FAILED = List.of(head(EvidenceStatus.SUCCESS, false, null, null));
 
     /**
-     * 拒绝待决定 × 最近一次调用 × 待补参数 × 有无契约 → 停顿原因（{@code null} 表示拒绝追问）。
+     * 拒绝待决定 × 最近一次调用 × 待补参数 × 有无契约 → 停顿原因。
      */
     static Stream<Arguments> followUpMatrix() {
         return Stream.of(
@@ -74,28 +74,22 @@ class HaltResolverTest {
             Arguments.of("用户来源参数按叶子名匹配", false, NONE, List.of("body.title"), true, HaltReason.MISSING_INPUT),
             Arguments.of("无契约不带参数", false, NONE, List.of(), false, HaltReason.UNRESOLVED),
             Arguments.of("无契约带任意参数", false, NONE, List.of("处理方式"), false, HaltReason.MISSING_INPUT),
-            Arguments.of("没有依据", false, FOUND, List.of(), true, null),
-            Arguments.of("查询来源参数但没有候选", false, NONE, List.of("id"), true, null),
-            Arguments.of("非参数名", false, FOUND, List.of("处理方式"), true, null)
+            Arguments.of("没有依据且不带参数", false, FOUND, List.of(), true, HaltReason.UNRESOLVED),
+            Arguments.of("查询来源参数但没有候选", false, NONE, List.of("id"), true, HaltReason.MISSING_INPUT),
+            Arguments.of("非参数名", false, FOUND, List.of("处理方式"), true, HaltReason.MISSING_INPUT)
         );
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("followUpMatrix")
     void followUp(String name, boolean denied, List<EvidenceHead> evidence, List<String> fields, boolean withContract,
-                  @Nullable HaltReason expected) {
+                  HaltReason expected) {
         Map<String, Object> notes = new HashMap<>();
         if (denied) {
             notes.put(NodeNote.GUARD_DENIAL.wire(), DENIED_TOOL);
         }
 
         ToolExecutionContext ctx = context(notes, evidence, withContract ? contract() : null);
-        if (Objects.isNull(expected)) {
-            ToolRejectedException ex = assertThrows(ToolRejectedException.class, () -> HaltResolver.followUp(ctx, fields));
-            assertEquals(RuntimeErrorCode.FOLLOW_UP_UNGROUNDED, ex.error());
-            return;
-        }
-
         assertEquals(expected, HaltResolver.followUp(ctx, fields));
     }
 

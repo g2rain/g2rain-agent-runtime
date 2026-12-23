@@ -221,15 +221,59 @@ class ScheduleRunnerTest {
     void once_marksEndedWhenExecutionStarts() {
         ScheduleTaskPo task = task();
         task.setScheduleType(ScheduleType.ONCE.name());
+        when(taskDao.selectByIdWithoutIsolation(TASK_ID)).thenReturn(task);
+        when(owners.resolve(any(), any())).thenReturn(PrincipalContext.of());
+        when(conversationService.send(any())).thenReturn(TurnResult.done("conv-1", null, "ok"));
+
+        runner.fire(TASK_ID, Instant.now());
+
+        InOrder order = inOrder(taskDao);
+        order.verify(taskDao).updateStatus(eq(TASK_ID), eq(ScheduleTaskStatus.ENDED.name()), isNull());
+        order.verify(taskDao).markFired(eq(TASK_ID), any());
+        verify(taskDao, never()).updateStatus(eq(TASK_ID), eq(ScheduleTaskStatus.PAUSED.name()), nullable(String.class));
+    }
+
+    @Test
+    void once_missed_marksEndedAndSkipped() {
+        ScheduleTaskPo task = task();
+        task.setScheduleType(ScheduleType.ONCE.name());
+        when(taskDao.selectByIdWithoutIsolation(TASK_ID)).thenReturn(task);
+        Instant fireAt = Instant.now().minus(properties.getSchedule().getMisfireGrace().plusSeconds(1));
+
+        runner.fire(TASK_ID, fireAt);
+
+        ScheduleRunPo inserted = insertedRun();
+        assertEquals(ScheduleRunStatus.SKIPPED.name(), inserted.getStatus());
+        assertEquals(ScheduleSkipReason.MISSED.name(), inserted.getSkipReason());
+        verify(taskDao).updateStatus(eq(TASK_ID), eq(ScheduleTaskStatus.ENDED.name()), isNull());
+        verify(taskDao, never()).markFired(any(), any());
+        verify(conversationService, never()).send(any());
+    }
+
+    @Test
+    void once_executeDirectly_doesNotEnd() {
+        ScheduleTaskPo task = task();
+        task.setScheduleType(ScheduleType.ONCE.name());
         when(owners.resolve(any(), any())).thenReturn(PrincipalContext.of());
         when(conversationService.send(any())).thenReturn(TurnResult.done("conv-1", null, "ok"));
 
         runner.execute(task, Instant.now());
 
-        InOrder order = inOrder(taskDao);
-        order.verify(taskDao).markFired(eq(TASK_ID), any());
-        order.verify(taskDao).updateStatus(eq(TASK_ID), eq(ScheduleTaskStatus.ENDED.name()), isNull());
-        verify(taskDao, never()).updateStatus(eq(TASK_ID), eq(ScheduleTaskStatus.PAUSED.name()), nullable(String.class));
+        verify(taskDao).markFired(eq(TASK_ID), any());
+        verify(taskDao, never()).updateStatus(eq(TASK_ID), eq(ScheduleTaskStatus.ENDED.name()), isNull());
+    }
+
+    @Test
+    void cron_fire_doesNotEnd() {
+        ScheduleTaskPo task = task();
+        when(taskDao.selectByIdWithoutIsolation(TASK_ID)).thenReturn(task);
+        when(owners.resolve(any(), any())).thenReturn(PrincipalContext.of());
+        when(conversationService.send(any())).thenReturn(TurnResult.done("conv-1", null, "ok"));
+
+        runner.fire(TASK_ID, Instant.now());
+
+        verify(taskDao).markFired(eq(TASK_ID), any());
+        verify(taskDao, never()).updateStatus(eq(TASK_ID), eq(ScheduleTaskStatus.ENDED.name()), isNull());
     }
 
     @ParameterizedTest

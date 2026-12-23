@@ -15,7 +15,6 @@ import com.g2rain.agent.runtime.domain.tool.ToolResult;
 import com.g2rain.agent.runtime.dto.ToolCallRecordDto;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
-import com.g2rain.agent.runtime.engine.store.StateStore;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.common.exception.BusinessException;
@@ -64,8 +63,6 @@ class EvidenceFlowTest {
 
     private RuntimeStatePersistence persistence;
 
-    private StateStore store;
-
     private RuntimeProperties properties;
 
     private EvidenceFlow flow;
@@ -77,12 +74,10 @@ class EvidenceFlowTest {
         payloads = mock(PayloadRepository.class);
         flushPlan = mock(TurnFlushPlan.class);
         persistence = mock(RuntimeStatePersistence.class);
-        store = mock(StateStore.class);
         properties = new RuntimeProperties();
-        when(store.hGet(any(), any())).thenReturn(null);
         when(calls.findLiveWrite(any(), any(), any())).thenReturn(Optional.empty());
         doNothing().when(flushPlan).apply(any());
-        flow = new EvidenceFlow(calls, payloads, flushPlan, properties, store, persistence);
+        flow = new EvidenceFlow(calls, payloads, flushPlan, properties, persistence);
     }
 
     /** U10：正常路径，persistShell 在 insert 之前。 */
@@ -181,6 +176,24 @@ class EvidenceFlowTest {
         assertThat(captor.getValue().getPayloadId()).isNull();
         assertThat(captor.getValue().getResponse()).isNotBlank();
         verify(payloads, never()).saveArtifact(any(), any(), any(), any(), any(), any());
+    }
+
+    /** 其他节点已成功执行过相同的写操作时，不会重复执行。 */
+    @Test
+    void otherNodeSucceededSameWrite_reusesWithoutInsert() {
+        DefaultNodeScope current = node();
+        DefaultNodeScope other = new DefaultNodeScope(current.turn(), "n2", Map.of(), Map.of(), Map.of(), List.of(),
+            List.of(), 1, 0);
+        current.turn().attach(other);
+        other.addEvidence(new EvidenceHead("e-other", "tool.write", SideEffect.WRITE, EvidenceStatus.SUCCESS, true,
+            false, null, FailureKind.NONE, "idem-1", "hash", null, "ok", null, List.of(), null, 1, "trace", null));
+
+        PrewriteResult result = flow.prewrite(current, writeCall());
+
+        assertThat(result).isInstanceOf(PrewriteResult.Reused.class);
+        assertThat(((PrewriteResult.Reused) result).evidenceId()).isEqualTo("e-other");
+        verify(calls, never()).insert(any());
+        verify(calls, never()).findLiveWrite(any(), any(), any());
     }
 
     /** V4：settle 时 saveArtifact 失败 → 异常上抛；证据头已是终态。 */

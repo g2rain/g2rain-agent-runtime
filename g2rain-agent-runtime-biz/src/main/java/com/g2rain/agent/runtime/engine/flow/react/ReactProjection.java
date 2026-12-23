@@ -42,7 +42,7 @@ public final class ReactProjection {
      *
      * <p>标签名写进提示词的尖括号。{@link #budgeted()} 为真的块计入数据预算：证据、上游结果、依赖产出、共享值、前情等随执行增长的数据计入；
      * 目标、手册、工具目录等固定说明不计入，始终保留。{@link #trimmableFields()} 是对象块上允许逐条省略的数组字段，
-     * 空列表表示只在块本身是数组时省略。</p>
+     * 空列表表示只在块本身是数组时省略。超预算时的省略方向与是否先换引用由标签声明。</p>
      *
      * @author alpha
      * @since 2026/12/10
@@ -50,29 +50,29 @@ public final class ReactProjection {
     public enum BlockTag {
 
         /**
-         * 本节点证据摘要。根数组可裁。
+         * 本节点证据摘要。根数组可裁，从最早的条目开始省略。
          */
-        EVIDENCE_DIGEST("evidence_digest", true),
+        EVIDENCE_DIGEST("evidence_digest", true, false, false),
 
         /**
-         * 上游查询结果。根数组可裁。
+         * 上游查询结果。根数组可裁：先从末尾换引用，仍超再从末尾省略。
          */
-        UPSTREAM_EVIDENCE("upstream_evidence", true),
+        UPSTREAM_EVIDENCE("upstream_evidence", true, true, true),
 
         /**
-         * 依赖节点产出。根数组可裁。
+         * 依赖节点产出。根数组可裁，从最早的条目开始省略。
          */
-        DEPENDENCY_OUTPUTS("dependency_outputs", true),
+        DEPENDENCY_OUTPUTS("dependency_outputs", true, false, false),
 
         /**
-         * 共享值。按 {@code task}、{@code session} 裁。
+         * 共享值。按 {@code task}、{@code session} 裁，从最早的条目开始省略。
          */
-        SHARED("shared", true, "task", "session"),
+        SHARED("shared", true, false, false, "task", "session"),
 
         /**
-         * 任务前情。按 {@code tasks}、{@code entities} 裁。
+         * 任务前情。按 {@code tasks}、{@code entities} 裁，从最早的条目开始省略。
          */
-        PRIOR("prior", true, "tasks", "entities"),
+        PRIOR("prior", true, false, false, "tasks", "entities"),
 
         /**
          * 委派结果。一次性便签，不计入预算。
@@ -125,6 +125,16 @@ public final class ReactProjection {
         private final boolean budgeted;
 
         /**
+         * 超预算时是否从数组末尾省略（末尾为更旧的条目）。
+         */
+        private final boolean trimFromEnd;
+
+        /**
+         * 超预算时是否先把条目的 value 换成证据引用，再省略条目。
+         */
+        private final boolean refBeforeOmit;
+
+        /**
          * 对象块上可逐条省略的数组字段，按声明顺序。
          */
         private final List<String> trimmableFields;
@@ -135,17 +145,21 @@ public final class ReactProjection {
          * @param code 提示词里的标签名
          */
         BlockTag(String code) {
-            this(code, false);
+            this(code, false, false, false);
         }
 
         /**
          * @param code            提示词里的标签名
          * @param budgeted        是否计入数据预算
+         * @param trimFromEnd     是否从末尾省略
+         * @param refBeforeOmit   是否先换引用再省略
          * @param trimmableFields 对象块上可裁的数组字段；没有时只裁根数组
          */
-        BlockTag(String code, boolean budgeted, String... trimmableFields) {
+        BlockTag(String code, boolean budgeted, boolean trimFromEnd, boolean refBeforeOmit, String... trimmableFields) {
             this.code = code;
             this.budgeted = budgeted;
+            this.trimFromEnd = trimFromEnd;
+            this.refBeforeOmit = refBeforeOmit;
             this.trimmableFields = trimmableFields.length == 0 ? List.of() : Arrays.stream(trimmableFields).toList();
         }
 
@@ -161,6 +175,20 @@ public final class ReactProjection {
          */
         public boolean budgeted() {
             return budgeted;
+        }
+
+        /**
+         * @return 从末尾省略时为 {@code true}
+         */
+        public boolean trimFromEnd() {
+            return trimFromEnd;
+        }
+
+        /**
+         * @return 先换引用再省略时为 {@code true}
+         */
+        public boolean refBeforeOmit() {
+            return refBeforeOmit;
         }
 
         /**

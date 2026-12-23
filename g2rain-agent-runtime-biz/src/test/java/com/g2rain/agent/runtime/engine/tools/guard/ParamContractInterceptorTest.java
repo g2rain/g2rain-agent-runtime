@@ -13,8 +13,10 @@ import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.spec.ArgSpec;
 import com.g2rain.agent.runtime.spec.MissingActionType;
 import com.g2rain.agent.runtime.spec.MissingSpec;
+import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.spec.ToolSpec;
+import com.g2rain.agent.runtime.spec.ValueRef;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCategory;
@@ -22,11 +24,13 @@ import org.junit.jupiter.api.Test;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.tool.ToolCallback;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -98,7 +102,7 @@ class ParamContractInterceptorTest {
     void syntheticModel_shouldReject() {
         when(sourceResolver.resolve(any(), any(), any(), any(), any(), any())).thenReturn(SourceType.MODEL);
         ObjectNode args = JsonNodeFactory.instance.objectNode().put("title", "made-up");
-        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), requiredSpec("title"), args);
+        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), writeSpec("title", new ArgSpec()), args);
 
         Observation observation = interceptor.before(request).orElseThrow();
         assertEquals(RuntimeErrorCode.PARAM_PROVENANCE_REJECTED, observation.errorCode());
@@ -112,12 +116,107 @@ class ParamContractInterceptorTest {
         ArgSpec arg = new ArgSpec();
         arg.setSources(List.of(SourceType.USER));
         ObjectNode args = JsonNodeFactory.instance.objectNode().put("title", "made-up");
-        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), spec("title", arg), args);
+        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), writeSpec("title", arg), args);
 
         Observation observation = interceptor.before(request).orElseThrow();
         assertEquals(RuntimeErrorCode.PARAM_PROVENANCE_ASK_USER, observation.errorCode());
         assertEquals(ModelHint.PARAM_ASK_USER.text("fields", "title"), observation.text());
         assertEquals(ModelHint.NEXT_ASK_USER.text(), observation.next());
+    }
+
+    @Test
+    void query_untrustedSource_shouldPassWithoutResolve() {
+        ObjectNode args = JsonNodeFactory.instance.objectNode().put("keyword", "made-up");
+        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), requiredSpec("keyword"), args);
+
+        assertTrue(interceptor.before(request).isEmpty());
+        verify(sourceResolver, never()).resolve(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void query_missingRequired_shouldReject() {
+        ArgSpec arg = new ArgSpec();
+        MissingSpec missing = new MissingSpec();
+        missing.setAction(MissingActionType.FAIL);
+        missing.setMessage("须提供关键词");
+        arg.setMissing(missing);
+        ObjectNode args = JsonNodeFactory.instance.objectNode();
+        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), spec("keyword", arg), args);
+
+        Observation observation = interceptor.before(request).orElseThrow();
+        assertEquals(RuntimeErrorCode.PARAM_PROVENANCE_FAIL, observation.errorCode());
+        assertEquals("须提供关键词", observation.text());
+        assertEquals(ModelHint.NEXT_FAIL.text(), observation.next());
+    }
+
+    @Test
+    void query_arrayLongerThanSource_shouldPass() {
+        ToolInvokeRequest request = arrayLengthRequest(false, 2, 1);
+
+        assertTrue(interceptor.before(request).isEmpty());
+        verify(sourceResolver, never()).resolve(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void write_arrayLongerThanSource_shouldReject() {
+        ToolInvokeRequest request = arrayLengthRequest(true, 2, 1);
+
+        Observation observation = interceptor.before(request).orElseThrow();
+        assertEquals(RuntimeErrorCode.PARAM_PROVENANCE_REJECTED, observation.errorCode());
+        assertEquals(ModelHint.PARAM_ARRAY_LEN_MISMATCH.text("target", "2", "working", "1"), observation.text());
+        assertEquals(ModelHint.NEXT_ALIGN_ROWS.text(), observation.next());
+    }
+
+    @Test
+    void query_enumInvalid_shouldRejectWithValues() {
+        ArgSpec arg = new ArgSpec();
+        arg.setEnumValues(List.of("OPEN", "CLOSED"));
+        ObjectNode args = JsonNodeFactory.instance.objectNode().put("status", "UNKNOWN");
+        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), spec("status", arg), args);
+
+        Observation observation = interceptor.before(request).orElseThrow();
+        assertEquals(RuntimeErrorCode.ARG_REJECTED, observation.errorCode());
+        assertEquals(ModelHint.PARAM_ENUM_INVALID.text("path", "status", "values", "OPEN,CLOSED"), observation.text());
+        assertEquals(ModelHint.NEXT_FIX_ARGS.text(), observation.next());
+    }
+
+    @Test
+    void write_trustedButEnumInvalid_shouldReject() {
+        when(sourceResolver.resolve(any(), any(), any(), any(), any(), any())).thenReturn(SourceType.USER);
+        ArgSpec arg = new ArgSpec();
+        arg.setSources(List.of(SourceType.USER));
+        arg.setEnumValues(List.of("OPEN", "CLOSED"));
+        ObjectNode args = JsonNodeFactory.instance.objectNode().put("status", "UNKNOWN");
+        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), writeSpec("status", arg), args);
+
+        Observation observation = interceptor.before(request).orElseThrow();
+        assertEquals(RuntimeErrorCode.ARG_REJECTED, observation.errorCode());
+        assertEquals(ModelHint.PARAM_ENUM_INVALID.text("path", "status", "values", "OPEN,CLOSED"), observation.text());
+        assertEquals(ModelHint.NEXT_FIX_ARGS.text(), observation.next());
+    }
+
+    @Test
+    void arrayCallTool_allPresent_shouldPass() {
+        ArgSpec arg = callToolArrayArg();
+        ObjectNode args = JsonNodeFactory.instance.objectNode();
+        args.putArray("tagIds").add("1").add("2");
+        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), spec("tagIds[]", arg), args);
+
+        assertTrue(interceptor.before(request).isEmpty());
+    }
+
+    @Test
+    void arrayCallTool_missingItem_shouldCallTool() {
+        ArgSpec arg = callToolArrayArg();
+        ObjectNode args = JsonNodeFactory.instance.objectNode();
+        args.putArray("tagIds").add("1").addNull();
+        ToolInvokeRequest request = request(mock(ToolCallback.class), workingContext(), spec("tagIds[]", arg), args);
+
+        Observation observation = interceptor.before(request).orElseThrow();
+        assertEquals(RuntimeErrorCode.PARAM_PROVENANCE_CALL_TOOL, observation.errorCode());
+        assertEquals(ModelHint.PARAM_COLLECTION_CALL_TOOL.text("path", "tagIds[1]", "tool", "query_tags"),
+            observation.text());
+        assertEquals(ModelHint.NEXT_CALL_TOOL.text("tool", "query_tags"), observation.next());
     }
 
     @Test
@@ -157,6 +256,39 @@ class ParamContractInterceptorTest {
         return contract;
     }
 
+    private static ToolSpec writeSpec(String field, ArgSpec arg) {
+        ToolSpec contract = spec(field, arg);
+        contract.setSideEffect(SideEffect.WRITE);
+        return contract;
+    }
+
+    private static ArgSpec callToolArrayArg() {
+        ArgSpec arg = new ArgSpec();
+        MissingSpec missing = new MissingSpec();
+        missing.setAction(MissingActionType.CALL_TOOL);
+        missing.setTool("query_tags");
+        arg.setMissing(missing);
+        return arg;
+    }
+
+    private static ToolInvokeRequest arrayLengthRequest(boolean write, int argSize, int workingSize) {
+        ArgSpec arg = new ArgSpec();
+        arg.setValueRef(new ValueRef(ValueRef.Bag.INPUTS, "tagIds"));
+        arg.setSources(List.of(SourceType.MODEL));
+        ObjectNode args = JsonNodeFactory.instance.objectNode();
+        ArrayNode argItems = args.putArray("tagIds");
+        for (int i = 0; i < argSize; i++) {
+            argItems.add("id-" + i);
+        }
+        ObjectNode working = JsonNodeFactory.instance.objectNode();
+        ArrayNode workingItems = working.putObject("inputs").putArray("tagIds");
+        for (int i = 0; i < workingSize; i++) {
+            workingItems.add("id-" + i);
+        }
+        ToolSpec contract = write ? writeSpec("tagIds[]", arg) : spec("tagIds[]", arg);
+        return request(mock(ToolCallback.class), workingContext(), contract, args, working);
+    }
+
     private static ToolExecutionContext plainContext(boolean approved) {
         ToolExecutionContext context = mock(ToolExecutionContext.class);
         when(context.approvedWrite()).thenReturn(approved);
@@ -183,16 +315,26 @@ class ParamContractInterceptorTest {
 
     private static ToolInvokeRequest request(ToolCallback callback, ToolExecutionContext context,
                                              @Nullable ToolSpec contract, ObjectNode args) {
+        return request(callback, context, contract, args, null);
+    }
+
+    private static ToolInvokeRequest request(ToolCallback callback, ToolExecutionContext context,
+                                             @Nullable ToolSpec contract, ObjectNode args, @Nullable JsonNode working) {
         ToolInvokeRequest request = mock(ToolInvokeRequest.class);
         when(request.toolCallback()).thenReturn(callback);
         when(request.context()).thenReturn(context);
         when(request.contract()).thenReturn(contract);
         when(request.args()).thenReturn(args);
+        when(request.writes()).thenReturn(Objects.nonNull(contract) && contract.writes());
         when(request.toolName()).thenReturn("save");
-        when(request.working(any())).thenAnswer(invocation -> {
-            Supplier<JsonNode> builder = invocation.getArgument(0);
-            return builder.get();
-        });
+        if (Objects.nonNull(working)) {
+            when(request.working(any())).thenReturn(working);
+        } else {
+            when(request.working(any())).thenAnswer(invocation -> {
+                Supplier<JsonNode> builder = invocation.getArgument(0);
+                return builder.get();
+            });
+        }
         return request;
     }
 }

@@ -159,9 +159,11 @@ public interface RuntimeStateFacade {
      * @param node     当前节点
      * @param tools    本节点可见工具，用于识别追问调用
      * @param contract 技能契约，用于对完整入参打码；可空
+     * @param model    本轮模型名；用于按窗口比例计算单条结果上限；可空
      * @return 历史轮次
      */
-    List<ChatTurn> history(NodeScope node, List<ToolCallback> tools, @Nullable SkillContract contract);
+    List<ChatTurn> history(NodeScope node, List<ToolCallback> tools, @Nullable SkillContract contract,
+                           @Nullable String model);
 
     /**
      * 记录节点内一次无业务证据的动作（内置工具调用、被拒或推迟的调用、用户确认或拒绝），供跨轮重建历史。

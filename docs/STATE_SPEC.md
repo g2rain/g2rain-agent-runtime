@@ -24,7 +24,7 @@
 | 层 | 生命周期 | 内容 | 代码入口 |
 |---|---|---|---|
 | **会话（Conversation）** | 跨多轮、跨多个任务 | 会话栅栏、对话消息、已结束任务的记录、实体索引、会话级共享值 | `TurnScope`（`DefaultTurnScope`） |
-| **任务（Task）** | 从开任务到终态 | 任务元数据、任务图、断点、任务级共享值、前情、写证据索引 | `TurnScope` 上的 task / graph / checkpoint |
+| **任务（Task）** | 从开任务到终态 | 任务元数据、任务图、断点、任务级共享值、前情、节点空间与证据 | `TurnScope` 上的 task / graph / checkpoint |
 | **节点（Node）** | 图中一个节点的执行 | 输入、产出、便签、工具证据、工具原始报文 | `NodeScope`（`DefaultNodeScope`） |
 
 一轮请求称为 **Turn**，用 `traceId` 标识。`TurnScope` 是本轮内存中的状态视图，轮末统一写回存储。
@@ -34,7 +34,7 @@
 | 存储 | 角色 | 说明 |
 |---|---|---|
 | **Redis** | 热态，读写以它为准 | 每轮开始从 Redis 读状态；轮中通过 `flush.lua` 原子写入 |
-| **MySQL** | 冷存储与兜底 | 轮末 `persist` 统一写入；任务组按「哨兵 + 完整性校验」整组回灌；会话级 key 缺失时仍从 MySQL 回灌 |
+| **MySQL** | 冷存储与兜底 | 轮末 `persist` 统一写入；任务 Hash 缺失或缺少 `metadata` / `graph` 时整份从 MySQL 回灌；会话级 key 缺失时仍从 MySQL 回灌 |
 
 两个原则：
 
@@ -58,7 +58,6 @@
 | 栅栏（fence） | 会话状态中的 `version`。每轮开始时加 1；本轮所有 Redis 写入都必须携带这个版本，版本不一致即拒绝 |
 | 断点（checkpoint） | 任务挂起等用户的那一刻保存的现场：问题、允许的动作、待执行的写操作 |
 | 证据（evidence） | 一次业务工具调用的记录：状态、是否业务成功、是否空结果、摘要等 |
-| 写证据索引（writes） | 按"工具名 + 幂等键"索引写操作的证据，用于防止重复写 |
 | 发起节点 / 前置节点 | 委派关系中，调用 `builtin_node_delegate` 的节点是发起节点，被插入的子节点是前置节点 |
 | 前情（prior） | 开新任务时，从已结束任务中带过来的摘要和实体 |
 
@@ -84,40 +83,36 @@
 
 | Key | 类型 | 内容 |
 |---|---|---|
-| `g2rain:rt:{c}:task:<tid>:metadata` | Hash | 任务元数据（`status`、`currentNodeId`、`agentId`、`goalSummary`、`request`、`finalMessage`、`suspendedAt`）。同时作为任务组的"哨兵" |
-| `g2rain:rt:{c}:task:<tid>:graph` | Hash | 任务图：field 为 nodeId，value 为 `TaskNode` JSON；另有 field `_edges` 保存全部边 |
-| `g2rain:rt:{c}:task:<tid>:checkpoint` | String | 当前断点 `TaskCheckpoint` JSON；没有断点时值为空串 `""` |
-| `g2rain:rt:{c}:task:<tid>:shared` | Hash | 任务级共享值：键名 → `Sourced` JSON；带占位字段 `""`（`HashCodec.MARK`） |
-| `g2rain:rt:{c}:task:<tid>:prior` | String | 前情 `Prior` JSON；没有前情时值为空串 `""` |
-| `g2rain:rt:{c}:task:<tid>:writes` | Hash | 写证据索引：field 为 `toolName\|idempotencyKey`，value 为 `{evidenceId, status, businessOk}`；带占位字段 `""` |
-
-**节点层**
-
-| Key | 类型 | 内容 |
-|---|---|---|
-| `g2rain:rt:{c}:task:<tid>:node:<nid>:space` | Hash | 节点空间：`inputs`、`outputs`、`state`、`rounds`、`tokens`、`actions`；带占位字段 `""`。单个字段过大时换成溢出占位（见 5.10） |
-| `g2rain:rt:{c}:task:<tid>:node:<nid>:evidence` | Hash | 证据头：field 为 evidenceId，value 为 `EvidenceHead` JSON；带占位字段 `""` |
+| `g2rain:rt:{c}:task:<tid>` | Hash | 一个任务的全部热状态。字段值都是 JSON 文本；空值不写字段 |
 | `g2rain:rt:{c}:task:<tid>:payload:<eid>` | String | 工具原始报文 JSON |
 
-**任务组完整性**
+任务 Hash 字段：
 
-任务组包括：元数据（哨兵）、图、断点、任务共享、前情、写索引，以及图中每个节点的空间和证据（不含报文）。
+| 字段 | 内容 |
+|---|---|
+| `metadata` | 任务元数据 |
+| `graph` | 任务图，节点和边保持原顺序 |
+| `checkpoint` | 断点 |
+| `shared` | 任务级共享值 |
+| `prior` | 前情 |
+| `space:<nid>` | 节点空间 |
+| `evidence:<nid>` | 证据数组，按发生顺序 |
 
-- 组内每个 key 只要按组定义应该存在，就一定存在；空值也写入占位（String 为 `""`，Hash 带 `MARK` 字段）。
-- 哨兵在、图在，且 `countExisting(组内全部 key) == 组内 key 数` → **热组**，只读 Redis。
-- 否则 → **冷组**：以 MySQL 为准，删除 Redis 残留后整组回灌，并立即打开图中全部节点。
-- 加载时已校验的节点在轮中发现 key 缺失 → 本轮 `STATE_UNAVAILABLE`；本轮新建的节点在首次 flush 前没有 key，打开时为空节点。
+**任务热态判定**
 
-**任务组 TTL**
+- 任务 Hash 同时有 `metadata` 与 `graph` → 只读 Redis，并立即还原图中全部节点。
+- 否则 → 以 MySQL 为准整份回灌，并立即还原图中全部节点。不预先删除旧键。
+- 旧的多 key 任务数据不兼容，等待过期；进行中的任务从 MySQL 恢复。
+
+**任务 TTL**
 
 | 场景 | TTL |
 |---|---|
 | 任务进行中 | `state.task-ttl-running`（默认 24 小时） |
 | 任务挂起（SUSPENDED） | `state.task-ttl-suspended`（默认 2 小时） |
-| `metadata`（哨兵） | 任务 TTL 减去 `state.sentinel-gap`（默认 10 分钟）；下限 1ms |
-| 节点 DONE 后的 `payload` | `state.payload-done-ttl`（默认 1 小时；配置为 0 表示立即删除）。仍有下游节点未结束的上游节点报文除外（下游会直接读上游证据） |
+| 报文 | 与所属任务相同；写入后不再调整 |
 
-renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − sentinel-gap`，其余组内 key 为任务 TTL。
+每次 flush 整份写入任务 Hash 并设置过期时间。begin 的 `renew.lua` 不续期任务键。
 
 **其他 key**
 
@@ -136,7 +131,7 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 | `ARGV[2]` | 会话 TTL（毫秒） |
 | `ARGV[3]` | 会话共享 key，可为空串 |
 | `ARGV[4]` | 基线版本（Redis 已有值，或 Redis 缺失时从 MySQL 读回的 `state_version`） |
-| `ARGV[5..]` | 任务组 key 与 TTL，两两成对 |
+| `ARGV[5..]` | 额外 key 与 TTL，两两成对（当前为模型容量） |
 
 执行步骤：
 
@@ -144,7 +139,7 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 2. `version` 不存在时，先写入基线版本。
 3. `version` 加 1，作为本轮栅栏。
 4. `lastTraceId` 写为本轮 traceId，`updatedAt` 写为当前时间。
-5. 续期会话 `state`、会话共享 key，以及全部任务组 key。
+5. 续期会话 `state`、会话共享 key，以及额外 key。
 6. 返回 `{version, 旧的 lastTraceId}`。
 
 旧的 `lastTraceId` 非空，说明上一轮没有正常收尾（见 5.2）。
@@ -181,14 +176,14 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 |---|---|---|---|
 | `chat_conversation` | 会话：`conversation_id`、`user_id`、`title`、`active_task_id`、`session_shared`、`summary`、`summary_until_ms`、`summary_until_message_id`、`state_version`、`last_message_time` | 首轮建行；轮末按 `state_version` CAS 更新；写消息时只刷新 `last_message_time`；写调用前只修正 `active_task_id`；滚动摘要按 `version` 一次写入三列 | Redis `state` 缺失时回灌栅栏、活动任务和会话共享；摘要字段缺失时回灌摘要 |
 | `chat_message` | 对话消息：`message_id`、`role`、`message_type`、`content`、`task_id`、`node_id`、`round`、`trace_id`、`created_at_ms`；`content` 建 ngram 全文索引 | 用户消息在 S1 写；其他消息在轮末写 | Redis `dialogue` 为空时回灌；历史消息接口读取；`builtin_dialogue_search` 按关键词检索不带 `node_id` 的消息 |
-| `task_instance` | 任务：`task_id`、`agent_id`、`goal_summary`、`request`、`status`、`current_node_id`、`final_message`、`shared`、`prior`、`record`、`state_version`、`started_time`（任务开启时刻）、`suspended_time`、`finished_time`、`trace_id`（开启任务那一轮）、`source_message_id`（触发开启的用户消息，入库后回填该消息的 `task_id`）、`skill_revision_id`（开任务时指定的技能修订） | 轮末写；已存在时按 `state_version` CAS 更新（同步 `spec_pins`、`skill_revision_id`）；写调用前补写任务壳（`state_version = 0`） | 任务组 key 缺失时回灌；`record` 用于回灌 records |
+| `task_instance` | 任务：`task_id`、`agent_id`、`goal_summary`、`request`、`status`、`current_node_id`、`final_message`、`shared`、`prior`、`record`、`state_version`、`started_time`（任务开启时刻）、`suspended_time`、`finished_time`、`trace_id`（开启任务那一轮）、`source_message_id`（触发开启的用户消息，入库后回填该消息的 `task_id`）、`skill_revision_id`（开任务时指定的技能修订） | 轮末写；已存在时按 `state_version` CAS 更新（同步 `spec_pins`、`skill_revision_id`）；写调用前补写任务壳（`state_version = 0`） | 任务 Hash 缺失时回灌；`record` 用于回灌 records |
 | `task_graph_node` | 节点：`node_id`、`title`、`objective`、`skill_key`、`target`（完成目标）、`target_claimed`、`delegate_depth`、`status`、`result`（节点结论）、`state`（完整节点空间 JSON，含输入与产出）、`error_code`、`error_message`、`started_time`（首次运行）、`finished_time`（进入终态） | 轮末写 | 任务图、节点空间回灌 |
 | `task_graph_edge` | 边：`from_node_id`、`to_node_id`、`edge_type` | 轮末追加新边 | 任务图回灌 |
 | `task_checkpoint` | 断点：`checkpoint_id`、`node_id`、`type`、`question`、`expected_fields`、`allowed_actions`、`suggestions`、`pending_action` | 轮末写；断点被消费时逻辑删除（`delete_flag=1`） | 断点回灌 |
 | `task_resume_record` | 断点恢复记录：`resume_id`、`checkpoint_id`、`message_id`、`resume_action`、`acted_at` | 断点被消费时插入 | 审计用 |
 | `tool_call_record` | 工具调用：`call_id`（即 evidenceId）、`tool_name`、`side_effect`、`request`、`args_hash`、`idempotency_key`、`round`、`response`、`result_summary`、`entities`、`payload_id`、`call_status`、`business_ok`、`empty_result`、`failure_kind`、`error_code`、`error_message`、`duration_ms` | 写工具在 S2 插入、S3 更新；读工具在结算时插入；轮末补写证据状态 | 证据回灌、写操作去重 |
 | `tool_block_record` | 业务工具拦截：`call_id`（与证据同源）、`skill_key`、`skill_pin`、`tool_name`、`blocked_by`、`error_code`、`reason_code`、`message`、`next_step`、`args`（脱敏摘要）、`round`、`trace_id` | 拦截器 before 短路业务工具时同步插入；写入失败不影响拦截结论 | 会话轨迹与工具调用按时间合并展示 |
-| `task_node_payload` | 大对象：`payload_id`、`payload_type`（`ARTIFACT` 报文 / `OUTPUT` 节点空间字段）、`payload_data` | 报文或节点空间字段超过阈值时写 | 读取超大报文或溢出字段 |
+| `task_node_payload` | 大对象：`payload_id`、`payload_type`（`ARTIFACT` 报文）、`payload_data` | 报文超过阈值时写 | 读取超大报文 |
 
 ---
 
@@ -382,7 +377,7 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 |---|---|---|---|
 | `MISSING_INPUT` | `FOLLOW_UP` | 缺少只能由用户提供的参数 | `expectedFields` 中的参数视为来源 `USER` |
 | `AMBIGUOUS` | `FOLLOW_UP` | 查询返回多条候选，请用户选择 | 选中的值仍按查询结果核对来源 |
-| `UNRESOLVED` | `FOLLOW_UP` | 查询为空或业务失败，需要用户澄清 | 作为澄清文字交给模型 |
+| `UNRESOLVED` | `FOLLOW_UP` | 需要用户补充说明或澄清，不带待补参数 | 作为澄清文字交给模型 |
 | `DENIED` | `FOLLOW_UP` | 调用被前置条件拒绝，由用户决定如何处理 | 先做意图分类：继续、取消或换任务 |
 | `APPROVAL` | `APPROVAL` | 写操作须经用户确认 | 确认、拒绝或取消 |
 | `VERIFY` | `VERIFY` | 写操作结果不确定 | 已生效或未生效 |
@@ -432,12 +427,14 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 
 **数据块 token 预算**：证据、上游结果、依赖产出、共享值、前情按 token 计入数据块预算。固定部分（系统提示、目标、手册、工具定义等）先占用窗口，剩余再按 `budget-ratio`（缺省数据块:节点历史:输出 = 3:5:2）分配；输出只从窗口中扣出空间，不下发 `max_tokens`，且不少于 `reserved-output-tokens`。固定部分已占满窗口时记 Trace `budget_exhausted`，数据块每个数组仍至少留一条，历史只留最近一轮。
 
+超预算时从优先级最低的块开始缩减。`upstream_evidence` 两步：先从列表末尾（最远、最旧）把条目的 `value` 换成与工具观测相同的证据引用，第一条（最近）保留全文；已经是引用或换成引用后并不更短的跳过。换完仍超再从末尾省略条目，至少保留第一条。其他块仍从最早的条目开始省略。省略方向由块标签声明。
+
 #### 节点历史编辑
 
-超预算时从旧轮次处理，最近 `history-keep-rounds`（缺省 2）轮保持原样。一轮是一条 assistant 消息和紧跟其后的 tool 消息，整组一起处理。
+超预算时从旧轮次处理，最近 `history-keep-rounds`（缺省 2）轮保持原样。一轮是一条 assistant 消息和紧跟其后的 tool 消息，整组一起处理。压缩到预算的 `history-target-ratio`（缺省 0.6）为止，避免每轮都压缩。
 
-1. 旧轮次的工具结果换成存根：业务工具为 `{"evidenceId","brief","stub":true}`，`brief` 取证据头的 `resultBrief`；回读结果换成读取说明，已经是读取说明的保持原样；其它调用写成「较早调用 {tool} 的结果已省略」。每次调用模型前编辑，重建出的历史不单独压缩。
-2. 仍超预算，则旧轮次 assistant 的说明文字换成「（较早的说明文字已省略）」，工具调用保留。
+1. 从最旧的一轮开始，把**成功的**业务工具结果换成与工具观测相同的证据引用（内容取自该条消息现有正文）；未成功（失败、被拒、超时）的结果保持原文。已经是引用或换成引用后并不更短的保持原样。有读取说明的内置结果用读取说明，其余用「较早调用 {tool} 的结果已省略」。降到目标以下就停，较新的旧轮次可保持原文。
+2. 换完仍超**预算**时，再从最旧的一轮开始把 assistant 说明文字换成「（较早的说明文字已省略）」，工具调用保留；降到目标以下就停。
 3. 仍超则保持现状，不再拆最近的轮次。只有一轮且超预算时原样返回。
 
 实际发生编辑时记 Trace `history_compacted`（`rounds`、`before`、`after`）。模型返回上下文过长（`MODEL_CONTEXT_OVERFLOW`）时，以只留最近 1 轮、数据预算减半重新组装，重试一次，并记 Trace `context_overflow_retry`。
@@ -530,10 +527,10 @@ renew 与每次 flush 都对整组统一设置 TTL：元数据为 `TTL − senti
 | 2.1 | 读会话 `state`；Redis 中没有时，从 `chat_conversation` 回灌 `userId`、`activeTaskId`、`state_version` | Redis `state`、MySQL `chat_conversation` |
 | 2.2 | 会话属主既不属于当前 `userId` 也不属于 `visitorId` → `CONVERSATION_FORBIDDEN` | — |
 | 2.3 | MySQL 中没有该会话 → 新建会话行 | MySQL `chat_conversation` |
-| 2.4 | 读会话层：对话、记录、会话共享（Redis 优先，缺失回灌 MySQL）；实体（只读 Redis） | Redis、MySQL |
-| 2.5 | 有活动任务时，按哨兵 + 完整性校验装载任务组：热组只读 Redis；冷组整组以 MySQL 为准并打开全部节点（见 2.1）。装载到的任务已是终态 → 清空 `activeTaskId`，按无活动任务处理 | Redis、MySQL |
-| 2.6 | 执行 `renew.lua`：推进栅栏、续期、取回旧的 `lastTraceId` | Redis |
-| 2.7 | 旧 `lastTraceId` 非空，或本轮为冷组 → 中断规整（见 5.2） | Redis |
+| 2.4 | 读会话层：对话、记录、会话共享（Redis 优先，缺失回灌 MySQL）；实体（只读 Redis）。对话或记录从 MySQL 读回时，分别标记整段重写，本轮第一次 flush 先 `DEL` 再整段写回 Redis | Redis、MySQL |
+| 2.5 | 有活动任务时，一次 `hGetAll` 读入任务 Hash：`metadata` 与 `graph` 都在则只读 Redis；否则整份以 MySQL 为准。热/冷都立即还原图中全部节点（见 2.1）。装载到的任务已是终态 → 清空 `activeTaskId`，按无活动任务处理 | Redis、MySQL |
+| 2.6 | 执行 `renew.lua`：推进栅栏、续期会话 key、取回旧的 `lastTraceId`。任务键不传给 renew | Redis |
+| 2.7 | 旧 `lastTraceId` 非空，或本轮从 MySQL 恢复任务 → 中断规整（见 5.2） | Redis |
 | 2.8 | flush 一次，让规整结果落到 Redis | Redis |
 | 2.9 | **S1**：用户输入非空时，追加用户消息（存在追问断点时，消息带上断点节点 ID 和轮次），flush，再同步写 `chat_message` | Redis、MySQL |
 
@@ -572,11 +569,11 @@ begin 完成后发送第一条过程提示（`PROGRESS`），客户端从这一�
 
 ### ⑤ flush
 
-只写与本轮已确认内容不同的字段；对话、记录、报文只写新增部分；EXPIRE 每次照发。涉及的结构仍包括：会话栅栏、实体、会话共享、任务组字段、本轮打开过的节点空间与证据、写证据索引。
+任务状态每次整份写入：先 `DEL` 任务键，再逐字段 `HSET`，并设置过期时间。实体、会话共享值、模型容量同样先删再整份写入。会话栅栏和摘要的写法不变。对话、记录平时只追加；从 MySQL 读回后的第一次写入先 `DEL` 再整段写回。报文一律使用任务过期时间。
 
 | 情况 | 结果 |
 |---|---|
-| 状态改动（不含报文）超过 `state.flush-max-bytes` | `STATE_WRITE_FAILED` |
+| 任务 Hash 的字段名和值合计超过 `state.flush-max-bytes` | `STATE_WRITE_FAILED` |
 | Redis 异常 | `STATE_UNAVAILABLE` |
 | 栅栏不一致 | `STATE_FENCED` |
 
@@ -589,9 +586,9 @@ begin 完成后发送第一条过程提示（`PROGRESS`），客户端从这一�
 3. 写当前任务：`task_instance`（CAS）、节点、边、证据状态；断点被消费时写恢复记录并逻辑删除断点；仍有断点时写断点。
 4. 写本轮新增的非用户消息。
 
-persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的是同一条）、删除整个任务组、清空 `activeTaskId` 与 `lastTraceId`，与本轮其余改动在**一次** flush 中提交。
+persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的是同一条）、删除任务键以及该任务全部证据对应的报文键、清空 `activeTaskId` 与 `lastTraceId`，与本轮其余改动在**一次** flush 中提交。
 
-实体合并在 persist 首次尝试前执行一次，重试不重复合并。persist 失败时重试一次；仍失败则记录错误日志，`lastTraceId` 保留，下一轮按中断处理。
+实体合并在 persist 前执行一次。persist 失败不重试，直接抛出；`lastTraceId` 保留，下一轮按中断处理。
 
 ### ⑦ 结果帧
 
@@ -617,7 +614,7 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 ### 5.2 中断判定与规整
 
 - 每轮开始时，`renew.lua` 返回上一轮写入的 `lastTraceId`；正常收尾会把它清空。
-- 触发条件：旧 `lastTraceId` 非空（上一轮未正常收尾），**或本轮为冷组**。
+- 触发条件：旧 `lastTraceId` 非空（上一轮未正常收尾），**或本轮从 MySQL 恢复任务**。
 - 规整动作：
   - 任务状态为 `RUNNING` 时：`RUNNING` 的节点退回 `READY`，可以重新执行；
   - **不论任务状态**：遍历图中全部节点，把 `STARTED` 的证据改为 `UNKNOWN`，后续按"写结果不确定"处理（见 5.5）。
@@ -662,7 +659,7 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 
 **S2 预登记**（`EvidenceFlow.prewrite`）
 
-查重顺序：本节点证据 → Redis 写证据索引 → MySQL `tool_call_record`。
+查重顺序：本节点证据 → 本任务其他节点的内存证据 → MySQL `tool_call_record`。
 
 | 查到的证据 | 结果 | 说明 |
 |---|---|---|
@@ -726,7 +723,7 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 | 关闭 | 任务到终态时只修改内存中的状态；`activeTaskId` 在 persist 成功后才清空 |
 | 记录 | persist 时生成一次 `TaskRecord`，写入 `task_instance.task_record`，收尾 flush 用同一条追加到 Redis `records` |
 | 实体 | persist 时从本轮成功证据的 `entities` 和已完成节点的 `entityOutputs` 合并实体索引；超过 `state.entities-max` 时淘汰最久未提及的（按 `seenAt`），并从 Redis 删除 |
-| 换任务 | 开新任务时，旧任务打包为 `ClosedTask`，随本轮 persist 一起落库，再删除旧任务组 |
+| 换任务 | 开新任务时，旧任务打包为 `ClosedTask`，随本轮 persist 一起落库，再删除旧任务键与报文键 |
 
 ### 5.9 前情
 
@@ -747,7 +744,7 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 |---|---|---|
 | 写入方式 | 契约 `outputs.<k>.share = TASK`，节点完成时写入 | 契约 `outputs.<k>.share = SESSION`，节点完成时写入 |
 | 读取表达式 | `shared.<k>` | `session.<k>` |
-| Redis | `task:<tid>:shared` | `{c}:shared` |
+| Redis | 任务 Hash 的 `shared` 字段 | `{c}:shared` |
 | MySQL | `task_instance.shared` | `chat_conversation.session_shared` |
 | 生命周期 | 随任务结束删除 | 跨任务保留 |
 
@@ -758,7 +755,6 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 | 对象 | 阈值 | 处理 |
 |---|---|---|
 | 工具报文 | `state.payload-inline-max-bytes` | 不超过：Redis 存完整报文，`tool_call_record.response` 内联；超过：不进 Redis，只存 `task_node_payload`（`ARTIFACT`），证据头与 `tool_call_record.payload_id` 记录 `payloadId` |
-| 节点空间单个字段 | `state.space-field-max-bytes` | MySQL 另存 `task_node_payload`（`OUTPUT`），Redis 中存放溢出占位 `{kind: "SPACE_SPILL", payloadId}` |
 | 用户消息 | `state.user-input-max-chars` | 超出时拒绝本轮请求（`PARAM_EXCEEDS_SIZE`），不截断 |
 
 报文读取顺序：本轮内存 → Redis → `tool_call_record.response` → `task_node_payload`。
@@ -810,13 +806,9 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 | 配置 | 默认 | 作用 |
 |---|---|---|
 | `state.conversation-ttl` | 7d | 会话 `state`、会话共享的 TTL |
-| `state.task-ttl-running` | 24h | 任务进行中的任务组 TTL |
-| `state.task-ttl-suspended` | 2h | 任务挂起时的任务组 TTL |
-| `state.sentinel-gap` | 10m | 续期时哨兵比同组 key 短的时长 |
+| `state.task-ttl-running` | 24h | 任务进行中的任务 Hash 与报文 TTL |
+| `state.task-ttl-suspended` | 2h | 任务挂起时的任务 Hash 与报文 TTL |
 | `state.payload-inline-max-bytes` | 524288 | 报文超过即只存 MySQL，不进 Redis |
-| `state.payload-done-ttl` | 1h | 节点完成后报文的 TTL；0 表示立即删除 |
-| `state.state-size-log-enabled` | true | 是否记录状态大小日志 |
-| `state.space-field-max-bytes` | 65536 | 节点空间字段溢出阈值 |
 | `state.user-input-max-chars` | 20000 | 用户单条输入字符上限，超出拒绝 |
 | `state.dialogue-max` | 60 | 对话窗口条数；启动时必须大于 `dialogue-keep-turns` 的两倍 |
 | `state.dialogue-summary-trigger-tokens` | 6000 | 边界之后的原文超过该 token 数才滚动摘要 |
@@ -830,7 +822,7 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 | `state.entities-max` | 200 | 实体索引上限 |
 | `state.prior-tasks-max` | 5 | 前情任务条数 |
 | `state.prior-entities-max` | 10 | 前情实体个数 |
-| `state.flush-max-bytes` | 1048576 | 单次 flush 状态改动上限（不含报文） |
+| `state.flush-max-bytes` | 1048576 | 任务 Hash 字段名和值的合计字节上限（不含对话、记录、报文） |
 | `state.node-actions-max` | 50 | 每个节点保留的无证据动作条数 |
 | `state.node-action-max-chars` | 2048 | 无证据动作说明的字符上限 |
 | `state.reconfirm-after` | 24h | 审批断点过期时长 |
@@ -874,9 +866,9 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 | # | 约束 |
 |---|---|
 | 1 | `entities` 没有 MySQL 回灌 |
-| 2 | 只有 `state` 丢失而任务组完好时，识别不出中断（`lastTraceId` 跟着丢失，热组不规整） |
+| 2 | 只有 `state` 丢失而任务 Hash 完好时，识别不出中断（`lastTraceId` 跟着丢失，热态不规整） |
 | 3 | MySQL 各表没有业务唯一索引，写入采用"先查后写" |
 | 4 | 任务图每次只调度一个节点 |
 | 5 | `TaskRecord.artifacts`、`Prior.artifacts` 当前为空 |
-| 6 | persist 两次失败后不抛出异常，客户端仍会收到结果帧；状态在下一轮按中断规整 |
+| 6 | persist 失败不重试，直接抛出；`lastTraceId` 保留，下一轮按中断规整 |
 | 7 | 收尾 flush 失败时，该任务记录不会追加到 Redis `records`（MySQL 中完整） |

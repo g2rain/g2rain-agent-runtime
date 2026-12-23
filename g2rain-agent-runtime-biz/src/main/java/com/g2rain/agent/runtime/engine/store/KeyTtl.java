@@ -2,7 +2,7 @@ package com.g2rain.agent.runtime.engine.store;
 
 
 /**
- * 任务组 key 与 TTL（毫秒）。哨兵应比同组短 {@code sentinel-gap}。
+ * renew 额外续期的 key 与 TTL（毫秒）。
  *
  * @param key   Redis key
  * @param ttlMs 过期毫秒

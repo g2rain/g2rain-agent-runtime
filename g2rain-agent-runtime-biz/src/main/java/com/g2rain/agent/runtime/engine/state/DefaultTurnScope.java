@@ -38,8 +38,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -98,11 +96,6 @@ public final class DefaultTurnScope implements TurnScope {
      * 实体索引。
      */
     private final Map<String, EntityEntry> entities;
-
-    /**
-     * 本轮已确认的 Redis Hash / String，供 flush 按变更对比。
-     */
-    private final FlushLedger ledger = new FlushLedger();
 
     /**
      * 活跃任务；无任务为空。
@@ -165,19 +158,14 @@ public final class DefaultTurnScope implements TurnScope {
     private final Map<String, DefaultNodeScope> nodes = new LinkedHashMap<>();
 
     /**
-     * 加载时已通过完整性校验的节点 id；其 Redis key 缺失即视为被淘汰。
-     */
-    private final Set<String> verified = new HashSet<>();
-
-    /**
      * 本轮写入、尚未 flush 的证据报文。
      */
     private final Map<String, JsonNode> payloads = new LinkedHashMap<>();
 
     /**
-     * 已经成功 flush 过的报文 id，终态删 Redis 仍要带上。
+     * 任务记录从 MySQL 读回后，下一次 flush 先删列表再整段写回。
      */
-    private final Set<String> flushedPayloadIds = new LinkedHashSet<>();
+    private boolean recordsRewrite;
 
     /**
      * 本轮平台身份快照；begin 前默认为空。
@@ -481,13 +469,6 @@ public final class DefaultTurnScope implements TurnScope {
     }
 
     /**
-     * @return 本轮 flush 对比账本
-     */
-    FlushLedger ledger() {
-        return ledger;
-    }
-
-    /**
      * @return 当前任务元数据；尚未建任务时为空
      */
     @Override
@@ -787,12 +768,42 @@ public final class DefaultTurnScope implements TurnScope {
     }
 
     /**
-     * 对话列表是否要整段重写（附件描述写回已刷过的消息）。
+     * 对话列表是否要整段重写（附件描述写回已刷过的消息，或从 MySQL 读回）。
      *
      * @return 需要先删再推入时为 {@code true}
      */
     boolean dialogueRewrite() {
         return dialogue.rewrite();
+    }
+
+    /**
+     * 从 MySQL 读回对话后，让下一次 flush 整段写回 Redis。
+     */
+    public void markDialogueRewritten() {
+        dialogue.markRewritten();
+    }
+
+    /**
+     * 任务记录列表是否要整段重写（从 MySQL 读回）。
+     *
+     * @return 需要先删再推入时为 {@code true}
+     */
+    boolean recordsRewrite() {
+        return recordsRewrite;
+    }
+
+    /**
+     * 从 MySQL 读回任务记录后，让下一次 flush 整段写回 Redis。
+     */
+    public void markRecordsRewritten() {
+        this.recordsRewrite = true;
+    }
+
+    /**
+     * Redis flush 成功后清除任务记录整段重写标记。
+     */
+    public void markRecordsFlushed() {
+        this.recordsRewrite = false;
     }
 
     @Override
@@ -827,7 +838,7 @@ public final class DefaultTurnScope implements TurnScope {
             nodes.forEach((id, node) -> spaces.put(id, node.space()));
             Map<String, Sourced<?>> sharedSnapshot = new LinkedHashMap<>(this.shared);
             closedTasks.add(new ClosedTask(closing, this.graph, sharedSnapshot, this.prior,
-                List.copyOf(allPayloadIds()), spaces));
+                evidencePayloadIds(), spaces));
         }
         this.task = metadata;
         this.prior = prior;
@@ -837,7 +848,6 @@ public final class DefaultTurnScope implements TurnScope {
         this.shared.clear();
         nodes.clear();
         payloads.clear();
-        flushedPayloadIds.clear();
         // 开新任务：栅栏记下 activeTaskId
         fence = fence.withActiveTask(metadata.getTaskId());
         return metadata;
@@ -1110,22 +1120,21 @@ public final class DefaultTurnScope implements TurnScope {
     }
 
     /**
-     * 记下加载时已校验的节点。
-     *
-     * @param nodeIds 热组图中的节点 id
-     */
-    public void markVerified(Collection<String> nodeIds) {
-        verified.addAll(nodeIds);
-    }
-
-    /**
-     * 节点是否在加载时已校验。
+     * 按节点 id 取节点视图：已有则返回，没有则新建空节点并挂上。
      *
      * @param nodeId 节点 id
-     * @return 已校验为 {@code true}
+     * @return 节点视图
      */
-    public boolean verified(String nodeId) {
-        return verified.contains(nodeId);
+    public DefaultNodeScope nodeOrCreate(String nodeId) {
+        DefaultNodeScope existing = nodes.get(nodeId);
+        // 本轮已挂上的节点直接复用
+        if (Objects.nonNull(existing)) {
+            return existing;
+        }
+        DefaultNodeScope created = new DefaultNodeScope(this, nodeId, Map.of(), Map.of(), Map.of(), List.of(), List.of(),
+            0, 0);
+        attach(created);
+        return created;
     }
 
     /**
@@ -1155,21 +1164,24 @@ public final class DefaultTurnScope implements TurnScope {
     }
 
     /**
-     * 本轮已 flush 与尚未 flush 的证据报文 id 并集。
+     * 当前任务全部节点证据对应的报文 id。
      *
      * @return 报文 id 列表
      */
-    public List<String> allPayloadIds() {
-        Set<String> ids = new LinkedHashSet<>(flushedPayloadIds);
-        ids.addAll(payloads.keySet());
+    public List<String> evidencePayloadIds() {
+        Set<String> ids = new LinkedHashSet<>();
+        nodes.values().forEach(node -> node.evidence().forEach(head -> {
+            if (Strings.isNotBlank(head.evidenceId())) {
+                ids.add(head.evidenceId());
+            }
+        }));
         return List.copyOf(ids);
     }
 
     /**
-     * Redis flush 成功后：已写入 id 并入 flushed 集合，并清空本轮待写报文。
+     * Redis flush 成功后清空本轮待写报文。
      */
     public void markPayloadsFlushed() {
-        flushedPayloadIds.addAll(payloads.keySet());
         payloads.clear();
     }
 

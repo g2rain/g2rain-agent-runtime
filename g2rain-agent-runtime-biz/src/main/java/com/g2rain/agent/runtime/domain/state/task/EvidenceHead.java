@@ -79,22 +79,6 @@ public record EvidenceHead(String evidenceId, String toolName, SideEffect sideEf
     }
 
     /**
-     * 从写索引拼出的轻量头：仅身份、状态与幂等键，结果字段为空。
-     *
-     * @param evidenceId     证据 id
-     * @param toolName       工具名
-     * @param status         调用态
-     * @param businessOk     业务是否成功；可空
-     * @param idempotencyKey 幂等键；可空
-     * @return 新证据头
-     */
-    public static EvidenceHead indexed(String evidenceId, String toolName, EvidenceStatus status,
-                                       @Nullable Boolean businessOk, @Nullable String idempotencyKey) {
-        return new EvidenceHead(evidenceId, toolName, SideEffect.WRITE, status, businessOk, null, null,
-            FailureKind.NONE, idempotencyKey, null, null, null, null, List.of(), null, 0, "", null);
-    }
-
-    /**
      * 从调用记录表行还原证据头。
      *
      * @param evidenceId     证据 id

@@ -75,6 +75,38 @@ class PlanDrafterTest {
         assertThat(captureUserJson(gateway).get("priorTasks")).isNull();
     }
 
+    @Test
+    void resolve_emptyNodes_returnsEmptyList() {
+        ModelGateway gateway = mock(ModelGateway.class);
+        when(gateway.chatObject(any(), any(), any(), any())).thenReturn(answer("{\"nodes\":[]}"));
+        PlanDrafter drafter = new PlanDrafter(gateway, new CapabilityCatalog(List.of()), new PromptClock());
+        TurnContext ctx = context(new TurnDecision(TurnMode.START_FRESH, null), new Prior(List.of(), Map.of()));
+
+        assertThat(drafter.draft(ctx, List.of(new SkillItem("s1", "desc")), Map.of("s1", skill()), "goal"))
+            .isEmpty();
+    }
+
+    @Test
+    void resolve_missingNodes_returnsNull() {
+        ModelGateway gateway = mock(ModelGateway.class);
+        when(gateway.chatObject(any(), any(), any(), any())).thenReturn(answer("{}"));
+        PlanDrafter drafter = new PlanDrafter(gateway, new CapabilityCatalog(List.of()), new PromptClock());
+        TurnContext ctx = context(new TurnDecision(TurnMode.START_FRESH, null), new Prior(List.of(), Map.of()));
+
+        assertThat(drafter.draft(ctx, List.of(new SkillItem("s1", "desc")), Map.of("s1", skill()), "goal"))
+            .isNull();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object answer(String json) {
+        try {
+            Class<Object> type = (Class<Object>) Class.forName(PlanDrafter.class.getName() + "$LlmPlanAnswer");
+            return JsonCodecFactory.instance().str2obj(json, type);
+        } catch (ClassNotFoundException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
     private static JsonNode captureUserJson(ModelGateway gateway) {
         ArgumentCaptor<ChatCompletionRequest> captor = ArgumentCaptor.forClass(ChatCompletionRequest.class);
         verify(gateway).chatObject(any(), any(), captor.capture(), any());
@@ -90,6 +122,8 @@ class PlanDrafterTest {
         TurnScope turn = mock(TurnScope.class);
         when(turn.prior()).thenReturn(Optional.of(prior));
         when(turn.zone()).thenReturn(ZoneId.systemDefault());
+        when(turn.summary()).thenReturn(Optional.empty());
+        when(turn.userInputWithAttachments(any())).thenAnswer(invocation -> invocation.getArgument(0));
         TurnContext ctx = new TurnContext(request, turn);
         ctx.setDecision(decision);
         return ctx;

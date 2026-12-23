@@ -16,6 +16,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EvidenceViewTest {
 
+    /** 业务数据自带 partial:true、但没有证据 id 与 read 时不算引用。 */
+    @Test
+    void isRef_requiresPartialEvidenceIdAndRead() {
+        ObjectNode business = JsonNodeFactory.instance.objectNode();
+        business.put(EvidenceView.PARTIAL, true);
+        business.put("name", "x");
+        assertThat(EvidenceView.isRef(business)).isFalse();
+
+        ObjectNode ref = EvidenceView.of("e1", "", JsonNodeFactory.instance.stringNode("x"),
+            new com.g2rain.agent.runtime.config.RuntimeProperties().getReact());
+        assertThat(EvidenceView.isRef(ref)).isTrue();
+    }
+
     @Test
     void nestedObjectListsFields() {
         JsonNode shape = EvidenceView.shape(json("{\"a\":{\"b\":1}}"), 3, 30);

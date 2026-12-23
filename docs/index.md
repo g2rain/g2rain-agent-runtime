@@ -12,6 +12,7 @@
 - [运行流程](architecture/runtime-flows.md)
 - [架构差异与接入项](architecture/deviations.md)
 - [整体架构评估](architecture/reviews/architecture-review.md)
+- [Runtime 设计评估与调整方案](architecture/reviews/main-flow-review.md)
 - [Java 类架构](architecture/java-class-architecture.md)
 - [与 pi-py 的架构对比](architecture/comparisons/pi-py-comparison.md)
 - [状态模型](STATE_SPEC.md) 与 [状态图](STATE_MODEL.svg)

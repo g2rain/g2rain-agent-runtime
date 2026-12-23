@@ -1,6 +1,7 @@
 package com.g2rain.agent.runtime.engine.flow.finalize;
 
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import org.jspecify.annotations.Nullable;
 
@@ -35,12 +36,14 @@ public record GoalNodeSummary(String nodeId, @Nullable String title, @Nullable S
     }
 
     /**
-     * 一次成功调用的摘要。
+     * 一次成功调用的工具与结果。
      *
-     * @param tool   工具注册名
-     * @param result 结果摘要
+     * @param tool       工具注册名
+     * @param result     结果内容；完整报文或摘要
+     * @param truncated  只给出摘要时为 {@code true}；否则为 {@code null}，不输出
      */
-    public record Call(String tool, String result) {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Call(String tool, String result, @Nullable Boolean truncated) {
 
     }
 

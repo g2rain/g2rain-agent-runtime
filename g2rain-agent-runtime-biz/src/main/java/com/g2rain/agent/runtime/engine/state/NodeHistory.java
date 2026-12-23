@@ -14,6 +14,7 @@ import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.tool.BuiltinArg;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolAction;
 import com.g2rain.agent.runtime.support.tool.BuiltinToolCallback;
+import com.g2rain.agent.runtime.support.tool.ExternalContent;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.utils.Strings;
@@ -59,13 +60,15 @@ final class NodeHistory {
      * @param current  当前节点
      * @param tools    本节点可见工具，用于识别追问调用
      * @param body     按 evidenceId 读证据报文；读不到返回 JSON null
-     * @param meter    成功报文的 token 估算
-     * @param react    成功报文的 token 上限与证据视图配置
-     * @param callArgs 有证据调用的完整脱敏入参（evidenceId → JSON 文本）；缺省时退回 argsBrief
+     * @param meter     成功报文的 token 估算
+     * @param react     证据视图配置
+     * @param callArgs  有证据调用的完整脱敏入参（evidenceId → JSON 文本）；缺省时退回 argsBrief
+     * @param itemLimit 单条成功报文给模型的 token 上限
      * @return 含 USER / ASSISTANT / TOOL 的跨轮历史
      */
     static List<ChatTurn> build(DefaultNodeScope current, List<ToolCallback> tools, Function<String, JsonNode> body,
-                                TokenMeter meter, RuntimeProperties.React react, Map<String, String> callArgs) {
+                                TokenMeter meter, RuntimeProperties.React react, Map<String, String> callArgs,
+                                int itemLimit) {
         String nodeId = current.nodeId();
         List<ChatTurn> leadingUser = new ArrayList<>();
         List<String> textsWithoutRound = new ArrayList<>();
@@ -114,7 +117,7 @@ final class NodeHistory {
             rounds.computeIfAbsent(head.round(), _ -> new RoundSlice()).calls.add(
                 new RecordedCall(
                     new ChatTurn.ToolCallPart(head.evidenceId(), head.toolName(), arguments),
-                    resultOf(head, body, meter, react)
+                    resultOf(head, tools, body, meter, react, itemLimit)
                 )
             );
         });
@@ -187,16 +190,19 @@ final class NodeHistory {
     }
 
     /**
-     * 业务证据给模型的返回：未成功取完整说明，成功取报文（超 token 改为证据视图），都没有时退回结果摘要。
+     * 业务证据给模型的返回：未成功取完整说明，成功取报文（超 token 改为引用），都没有时退回结果摘要。
+     * 外部能力工具的结果与 {@code DefaultToolInvoker} 一样用 {@link ExternalContent#wrap} 包裹。
      *
-     * @param head  证据头
-     * @param body  按 evidenceId 读证据报文
-     * @param meter token 估算
-     * @param react 成功报文的 token 上限与证据视图配置
+     * @param head      证据头
+     * @param tools     本节点可见工具；用来判断是否外部内容
+     * @param body      按 evidenceId 读证据报文
+     * @param meter     token 估算
+     * @param react     证据视图配置
+     * @param itemLimit 单条成功报文给模型的 token 上限
      * @return 返回内容
      */
-    private static String resultOf(EvidenceHead head, Function<String, JsonNode> body, TokenMeter meter,
-                                   RuntimeProperties.React react) {
+    private static String resultOf(EvidenceHead head, List<ToolCallback> tools, Function<String, JsonNode> body,
+                                   TokenMeter meter, RuntimeProperties.React react, int itemLimit) {
         if (Strings.isNotBlank(head.detail())) {
             return head.detail();
         }
@@ -204,14 +210,30 @@ final class NodeHistory {
         if (head.status() == EvidenceStatus.SUCCESS) {
             JsonNode payload = body.apply(head.evidenceId());
             if (JSON.hasValue(payload)) {
-                if (meter.count(payload) <= react.getObservationMaxTokens()) {
-                    return JSON.obj2str(payload);
-                }
-                return JSON.obj2str(EvidenceView.of(head.evidenceId(), payload, react));
+                // 与工具观测同一套上限：去信封后超限改为引用
+                String text = payload.isString() ? payload.asString() : JSON.obj2str(payload);
+                String visible = EvidenceView.visible(text, payload, head.evidenceId(), react, meter, itemLimit);
+                return wrapExternal(tools, head.toolName(), visible);
             }
         }
 
         return Objects.toString(head.resultBrief(), "");
+    }
+
+    /**
+     * 外部能力工具的结果加上防注入标签；普通工具原样返回。
+     *
+     * @param tools    本节点可见工具
+     * @param toolName 工具名
+     * @param content  给模型的正文
+     * @return 可能带外部标签的正文
+     */
+    private static String wrapExternal(List<ToolCallback> tools, String toolName, String content) {
+        ToolCallback found = ToolCallbacks.find(tools, toolName);
+        if (found instanceof BuiltinToolCallback builtin && builtin.external()) {
+            return ExternalContent.wrap(toolName, content);
+        }
+        return content;
     }
 
     /**

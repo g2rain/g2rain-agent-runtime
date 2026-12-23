@@ -12,9 +12,11 @@ import com.g2rain.agent.runtime.domain.state.task.DelegateResult;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
+import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
 import com.g2rain.agent.runtime.spi.CapabilitySpec;
+import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.support.ArgsBrief;
-import com.g2rain.agent.runtime.support.JsonClip;
 import com.g2rain.agent.runtime.support.RequestLocale;
 import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
@@ -38,7 +40,8 @@ import java.util.Optional;
 /**
  * 把节点现场收成结构化投影 record，供提示组装器序列化。
  *
- * <p>按固定优先级生成块，空块省略，是否计入预算由 {@link ReactProjection.BlockTag} 声明。超长值替换为 {@link ReactProjection.OmittedValue}。
+ * <p>按固定优先级生成块，空块省略，是否计入预算由 {@link ReactProjection.BlockTag} 声明。
+ * 单条超 {@link EvidenceView#itemLimit} 时：有可读证据的改为引用，其余改 {@link ReactProjection.OmittedValue}。
  * 循环在读出 {@code delegate_result} 后清掉节点便签，避免下一轮重复投影。</p>
  *
  * @author alpha
@@ -73,7 +76,7 @@ public class ReactProjectionFactory {
     private final CapabilityCatalog capabilityCatalog;
 
     /**
-     * 上游证据单条是否超过 token 上限。
+     * 单条是否超过 token 上限。
      */
     private final TokenMeter tokenMeter;
 
@@ -175,7 +178,7 @@ public class ReactProjectionFactory {
      */
     private ReactProjection.@Nullable InputSchemaView inputSchema(PromptAssembleRequest request) {
         List<ReactProjection.InputFieldView> declared = declaredInputs(request);
-        List<ReactProjection.SourcedEntry> bound = sourcedEntries(request.node().inputs());
+        List<ReactProjection.SourcedEntry> bound = sourcedEntries(request, request.node().inputs(), true);
         if (Collections.isEmpty(declared) && Collections.isEmpty(bound)) {
             return null;
         }
@@ -196,26 +199,29 @@ public class ReactProjectionFactory {
         }
 
         return contract.getInputs().entrySet().stream()
-            .map(entry -> inputField(entry.getKey(), entry.getValue(), request.node().inputs().get(entry.getKey())))
+            .map(entry -> inputField(request, entry.getKey(), entry.getValue(),
+                request.node().inputs().get(entry.getKey())))
             .toList();
     }
 
     /**
      * 单个 input 字段：声明、绑定值和是否缺失。
      *
-     * @param name  字段名
-     * @param spec  契约声明
-     * @param bound 当前绑定值；未绑定时可空
+     * @param request 组装入参；取节点输入与单条上限
+     * @param name    字段名
+     * @param spec    契约声明
+     * @param bound   当前绑定值；未绑定时可空
      * @return 字段投影
      */
-    private ReactProjection.InputFieldView inputField(String name, InputSpec spec, @Nullable Sourced<?> bound) {
+    private ReactProjection.InputFieldView inputField(PromptAssembleRequest request, String name, InputSpec spec,
+                                                      @Nullable Sourced<?> bound) {
         boolean missing = Objects.isNull(bound) && spec.isRequired();
         return new ReactProjection.InputFieldView(
             name,
             spec.isRequired(),
             Strings.blankToNull(spec.getFrom()),
             Strings.blankToNull(spec.getProvider()),
-            Objects.isNull(bound) ? null : visible(bound),
+            Objects.isNull(bound) ? null : visible(request, bound, true),
             Objects.isNull(bound) ? null : bound.source().type(),
             missing ? Boolean.TRUE : null
         );
@@ -229,7 +235,7 @@ public class ReactProjectionFactory {
      */
     private ReactProjection.@Nullable OutputSchemaView outputSchema(PromptAssembleRequest request) {
         List<ReactProjection.OutputFieldView> declared = declaredOutputs(request.contract());
-        List<ReactProjection.SourcedEntry> written = sourcedEntries(request.node().outputs());
+        List<ReactProjection.SourcedEntry> written = sourcedEntries(request, request.node().outputs(), true);
         if (Collections.isEmpty(declared) && Collections.isEmpty(written)) {
             return null;
         }
@@ -307,7 +313,7 @@ public class ReactProjectionFactory {
     }
 
     /**
-     * 组装 {@code upstream_evidence}：上游节点查询结果原文；超过 token 上限时按预览字符预算保结构裁剪。
+     * 组装 {@code upstream_evidence}：上游节点查询结果；不超限给全文，超限改为引用。
      *
      * @param request 组装入参
      * @return 上游结果列表；没有时为 {@code null}
@@ -317,27 +323,29 @@ public class ReactProjectionFactory {
             return null;
         }
 
+        int limit = itemLimit(request);
+        RuntimeProperties.React react = runtimeProperties.getReact();
         return request.upstream().stream()
             .map(item -> new ReactProjection.UpstreamEvidenceView(item.nodeId(), item.evidenceId(), item.tool(),
-                item.key(), item.path(), clipUpstream(item.value())))
+                item.key(), item.path(), upstreamValue(item, limit, react)))
             .toList();
     }
 
     /**
-     * 上游证据单条：token 未超上限时原样返回；超了再用预览字符预算保结构裁剪。
+     * 上游证据单条：未超限给全文，超限用 {@link EvidenceView#bounded} 改为引用。
      *
-     * @param value 原值；可空
+     * @param item  上游抽取项
+     * @param limit 单条 token 上限
+     * @param react 引用结构配置
      * @return JSON 节点
      */
-    private JsonNode clipUpstream(@Nullable Object value) {
-        JsonNode node = JSON.obj2node(value);
-        if (Objects.isNull(node) || node.isNull()) {
+    private JsonNode upstreamValue(EvidenceReader.EvidenceExtract item, int limit, RuntimeProperties.React react) {
+        JsonNode node = item.value();
+        if (node.isNull()) {
             return JsonNodeFactory.instance.objectNode();
         }
-        if (tokenMeter.count(node) <= runtimeProperties.getReact().getUpstreamItemMaxTokens()) {
-            return node;
-        }
-        return JSON.parse(JsonClip.of(node, runtimeProperties.getReact().getPreviewMaxChars()));
+
+        return EvidenceView.bounded(item.evidenceId(), item.path(), node, limit, react, tokenMeter);
     }
 
     /**
@@ -378,7 +386,8 @@ public class ReactProjectionFactory {
             return null;
         }
 
-        return emptyToNull(sourcedEntries(runtimeStateFacade.outputsOf(request.node().turn(), request.dependsOn())));
+        return emptyToNull(sourcedEntries(request,
+            runtimeStateFacade.outputsOf(request.node().turn(), request.dependsOn()), true));
     }
 
     /**
@@ -388,8 +397,10 @@ public class ReactProjectionFactory {
      * @return 共享值投影；两边都空时为 {@code null}
      */
     private ReactProjection.@Nullable SharedView shared(PromptAssembleRequest request) {
-        List<ReactProjection.SourcedEntry> task = sourcedEntries(request.node().turn().shared());
-        List<ReactProjection.SourcedEntry> session = sourcedEntries(request.node().turn().sessionShared());
+        // 共享值超限一律 OmittedValue：来源证据可能不在本节点可读范围
+        List<ReactProjection.SourcedEntry> task = sourcedEntries(request, request.node().turn().shared(), false);
+        List<ReactProjection.SourcedEntry> session = sourcedEntries(request, request.node().turn().sessionShared(),
+            false);
         if (Collections.isEmpty(task) && Collections.isEmpty(session)) {
             return null;
         }
@@ -471,7 +482,7 @@ public class ReactProjectionFactory {
     }
 
     /**
-     * 按配置截断文本摘要。
+     * 委派错误文案按观测错误上限截断。
      *
      * @param text 原文；可空
      * @return 截断后的文本；空白输入为 {@code null}
@@ -480,20 +491,24 @@ public class ReactProjectionFactory {
         if (Strings.isBlank(text)) {
             return null;
         }
-        return RuntimeUtils.clip(text.trim(), runtimeProperties.getReact().getValueSummaryMaxChars());
+        return RuntimeUtils.clip(text.trim(), runtimeProperties.getReact().getObservationErrorMaxChars());
     }
 
     /**
-     * 把 sourced 值表转成投影条目，值按配置截断。
+     * 把 sourced 值表转成投影条目。
      *
-     * @param values 路径到 sourced 值
+     * @param request          组装入参；取单条上限
+     * @param values           路径到 sourced 值
+     * @param evidenceAsRef    超限且来源为证据时是否改为引用
      * @return 投影条目列表；输入为空时为空列表
      */
-    private List<ReactProjection.SourcedEntry> sourcedEntries(Map<String, Sourced<?>> values) {
+    private List<ReactProjection.SourcedEntry> sourcedEntries(PromptAssembleRequest request,
+                                                              Map<String, Sourced<?>> values,
+                                                              boolean evidenceAsRef) {
         return values.entrySet().stream()
             .map(entry -> new ReactProjection.SourcedEntry(
                 entry.getKey(),
-                visible(entry.getValue()),
+                visible(request, entry.getValue(), evidenceAsRef),
                 entry.getValue().source().type(),
                 Strings.blankToNull(entry.getValue().source().ref())
             ))
@@ -501,47 +516,45 @@ public class ReactProjectionFactory {
     }
 
     /**
-     * 带源值给模型看的内容：敏感值显示为 {@link ArgsBrief#MASK}，其余按长度上限收成 JSON 节点。
+     * 带源值给模型看的内容：敏感值显示为 {@link ArgsBrief#MASK}；不超限给全文；
+     * 超限且来源为证据、允许引用时改为引用，否则改 {@link ReactProjection.OmittedValue}。
      *
-     * @param sourced 带源值
+     * @param request       组装入参
+     * @param sourced       带源值
+     * @param evidenceAsRef 超限且来源为证据时是否改为引用
      * @return JSON 节点
      */
-    private JsonNode visible(Sourced<?> sourced) {
-        return sourced.sensitive() ? JsonNodeFactory.instance.stringNode(ArgsBrief.MASK) : clip(sourced.value());
-    }
-
-    /**
-     * 把任意值收成 JSON 节点；超长改成占位，不截半截 JSON。
-     *
-     * @param value 原值；可空
-     * @return JSON 节点；空值时为 {@code {}}
-     */
-    private JsonNode clip(@Nullable Object value) {
-        return clip(value, runtimeProperties.getReact().getValueSummaryMaxChars());
-    }
-
-    /**
-     * 把任意值收成 JSON 节点；超过上限改成占位，不截半截 JSON。
-     *
-     * @param value 原值；可空
-     * @param max   字符上限
-     * @return JSON 节点；空值时为 {@code {}}
-     */
-    private JsonNode clip(@Nullable Object value, int max) {
-        JsonNode node = JSON.obj2node(value);
-        if (Objects.isNull(node) || node.isNull()) {
+    private JsonNode visible(PromptAssembleRequest request, Sourced<?> sourced, boolean evidenceAsRef) {
+        if (sourced.sensitive()) {
+            return JsonNodeFactory.instance.stringNode(ArgsBrief.MASK);
+        }
+        JsonNode node = JSON.obj2node(sourced.value());
+        if (node.isNull()) {
             return JsonNodeFactory.instance.objectNode();
         }
 
-        String raw = JSON.obj2str(node);
-        if (raw.length() <= max) {
+        int limit = itemLimit(request);
+        if (tokenMeter.count(node) <= limit) {
             return node;
         }
-
-        // 超长不截半截 JSON，改成占位统计
+        // 有可读证据时换成引用；共享值等不允许时改占位
+        if (evidenceAsRef && sourced.source().type() == SourceType.EVIDENCE) {
+            return EvidenceView.of(sourced.source().ref(), sourced.source().path(), node,
+                runtimeProperties.getReact());
+        }
         Integer items = node.isArray() ? node.size() : null;
         Integer fields = node.isObject() ? node.size() : null;
-        return JSON.obj2node(new ReactProjection.OmittedValue(true, raw.length(), items, fields));
+        return JSON.obj2node(new ReactProjection.OmittedValue(true, JSON.obj2str(node).length(), items, fields));
+    }
+
+    /**
+     * 本轮单条内容给模型的 token 上限。
+     *
+     * @param request 组装入参
+     * @return token 上限
+     */
+    private int itemLimit(PromptAssembleRequest request) {
+        return EvidenceView.itemLimit(request.node().turn(), request.model(), runtimeProperties);
     }
 
     /**

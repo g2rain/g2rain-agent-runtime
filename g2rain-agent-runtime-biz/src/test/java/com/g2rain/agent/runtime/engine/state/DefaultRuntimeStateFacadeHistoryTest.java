@@ -80,7 +80,7 @@ class DefaultRuntimeStateFacadeHistoryTest {
         when(calls.requests(eq(TASK), any())).thenReturn(Map.of("e1", JsonCodecFactory.instance().obj2str(request)));
 
         DefaultNodeScope node = nodeWith(List.of(head("e1", "brief")));
-        List<ChatTurn> history = facade.history(node, List.of(), contract(true));
+        List<ChatTurn> history = facade.history(node, List.of(), contract(true), null);
 
         JsonNode args = argsOf(history, "e1");
         assertThat(args.get("body").asString()).isEqualTo(body);
@@ -93,7 +93,7 @@ class DefaultRuntimeStateFacadeHistoryTest {
         when(calls.requests(eq(TASK), any())).thenReturn(Map.of());
         DefaultNodeScope node = nodeWith(List.of(head("e1", "{\"fallback\":true}")));
 
-        List<ChatTurn> history = facade.history(node, List.of(), contract(false));
+        List<ChatTurn> history = facade.history(node, List.of(), contract(false), null);
 
         assertThat(argsOf(history, "e1").get("fallback").asBoolean()).isTrue();
     }
@@ -106,7 +106,7 @@ class DefaultRuntimeStateFacadeHistoryTest {
             "e1", "{}", "e2", "{}", "e3", "{}"));
         DefaultNodeScope node = nodeWith(List.of(head("e1", "{}"), head("e2", "{}"), head("e3", "{}")));
 
-        facade.history(node, List.of(), null);
+        facade.history(node, List.of(), null, null);
 
         ArgumentCaptor<Collection<String>> ids = ArgumentCaptor.forClass(Collection.class);
         verify(calls, times(1)).requests(eq(TASK), ids.capture());
@@ -121,7 +121,7 @@ class DefaultRuntimeStateFacadeHistoryTest {
         when(calls.requests(eq(TASK), any())).thenReturn(Map.of("e1", JsonCodecFactory.instance().obj2str(request)));
         DefaultNodeScope node = nodeWith(List.of(head("e1", "{}")));
 
-        List<ChatTurn> history = facade.history(node, List.of(), null);
+        List<ChatTurn> history = facade.history(node, List.of(), null, null);
 
         assertThat(argsOf(history, "e1").get("token").asString()).isEqualTo("secret");
     }

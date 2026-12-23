@@ -108,7 +108,7 @@ public class MediaGenerationPollRunner {
     }
 
     /**
-     * 处理单条：超时标失败；否则查 nexus，完成则 import，失败则写错误码。
+     * 处理单条：超时标失败；否则查 nexus，完成则 import；入库失败保持 GENERATING 待下次重试。
      *
      * @param row 生成记录
      * @param now 当前时间
@@ -133,8 +133,10 @@ public class MediaGenerationPollRunner {
                 dto.setName(DEFAULT_VIDEO_NAME);
                 dto.setSource(FileSource.GENERATED.name());
                 Result<FileObjectVo> result = files.importFromUrl(dto);
+                // 入库失败保持 GENERATING，等下次轮询重试；到截止仍未成功由超时逻辑收口
                 if (Objects.isNull(result) || result.getStatus() != Result.STATUS_SUCCESS || Objects.isNull(result.getData().getId())) {
-                    markFailed(row, RuntimeErrorCode.MEDIA_GENERATION_FAILED.code());
+                    log.warn("media generation import failed, keep GENERATING, id={}, providerTaskId={}",
+                        row.getId(), row.getProviderTaskId());
                     return;
                 }
                 markReady(row, result.getData().getId());

@@ -1,20 +1,15 @@
 package com.g2rain.agent.runtime.engine.state;
 
 
-import com.g2rain.agent.runtime.domain.graph.TaskGraph;
-import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.support.RedisKeys;
-
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * 会话范围的 Redis key 集合。
  *
  * <p>所有 key 使用 {@code organId:conversationId} 作为 Redis hash tag，保证同一会话
- * 的相关数据落在同一个 Redis slot。会话级数据通过无 taskId 的方法访问，任务级数据
- * 通过带 taskId 的方法访问，节点级数据再追加 nodeId。</p>
+ * 的相关数据落在同一个 Redis slot。会话级数据通过无 taskId 的方法访问，任务热状态
+ * 通过 {@link #task(String)} 访问，报文再追加 evidenceId。</p>
  *
  * @param organId        机构 id
  * @param conversationId 会话 id
@@ -78,68 +73,10 @@ public record SessionKeys(String organId, String conversationId) {
 
     /**
      * @param taskId 任务 id
-     * @return 任务哨兵 Hash
+     * @return 任务热状态 Hash
      */
-    public String metadata(String taskId) {
-        return RedisKeys.METADATA.format(organId, conversationId, taskId);
-    }
-
-    /**
-     * @param taskId 任务 id
-     * @return 任务图 Hash
-     */
-    public String graph(String taskId) {
-        return RedisKeys.GRAPH.format(organId, conversationId, taskId);
-    }
-
-    /**
-     * @param taskId 任务 id
-     * @return 保存任务断点的 key
-     */
-    public String checkpoint(String taskId) {
-        return RedisKeys.CHECKPOINT.format(organId, conversationId, taskId);
-    }
-
-    /**
-     * @param taskId 任务 id
-     * @return 任务级共享 Hash
-     */
-    public String shared(String taskId) {
-        return RedisKeys.SHARED.format(organId, conversationId, taskId);
-    }
-
-    /**
-     * @param taskId 任务 id
-     * @return 任务前情 Redis key
-     */
-    public String prior(String taskId) {
-        return RedisKeys.PRIOR.format(organId, conversationId, taskId);
-    }
-
-    /**
-     * @param taskId 任务 id
-     * @return 写证据索引 Hash
-     */
-    public String writes(String taskId) {
-        return RedisKeys.WRITES.format(organId, conversationId, taskId);
-    }
-
-    /**
-     * @param taskId 任务 id
-     * @param nodeId 节点 id
-     * @return 节点空间 Hash
-     */
-    public String space(String taskId, String nodeId) {
-        return RedisKeys.SPACE.format(organId, conversationId, taskId, nodeId);
-    }
-
-    /**
-     * @param taskId 任务 id
-     * @param nodeId 节点 id
-     * @return 证据摘要 Hash
-     */
-    public String evidence(String taskId, String nodeId) {
-        return RedisKeys.EVIDENCE.format(organId, conversationId, taskId, nodeId);
+    public String task(String taskId) {
+        return RedisKeys.TASK.format(organId, conversationId, taskId);
     }
 
     /**
@@ -149,29 +86,5 @@ public record SessionKeys(String organId, String conversationId) {
      */
     public String payload(String taskId, String evidenceId) {
         return RedisKeys.PAYLOAD.format(organId, conversationId, taskId, evidenceId);
-    }
-
-    /**
-     * 任务组的全部 key：元数据、图、断点、任务共享、前情、写索引，以及图中每个节点的空间与证据（不含报文）。
-     *
-     * @param taskId 任务 id
-     * @param graph  任务图（决定节点空间与证据 key）
-     * @return 组内 key 列表
-     */
-    public List<String> group(String taskId, TaskGraph graph) {
-        List<String> keys = new ArrayList<>();
-        keys.add(metadata(taskId));
-        keys.add(graph(taskId));
-        keys.add(checkpoint(taskId));
-        keys.add(shared(taskId));
-        keys.add(prior(taskId));
-        keys.add(writes(taskId));
-        List<TaskNode> nodes = graph.getNodes();
-        for (TaskNode node : nodes) {
-            String nodeId = node.getNodeId();
-            keys.add(space(taskId, nodeId));
-            keys.add(evidence(taskId, nodeId));
-        }
-        return keys;
     }
 }

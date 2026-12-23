@@ -190,9 +190,9 @@ key 为参数路径，点分写法，`[]` 表示数组中的每一项：
 | `from` | String | 无 | 取值表达式（见第 9 节）。取到值时**总是覆盖**模型给的值。与 `const` 互斥 |
 | `const` | JSON | 无 | 常量，总是覆盖模型给的值。与 `from` 互斥 |
 | `when` | `ALWAYS` / `UNIQUE` | `ALWAYS` | `from` 的绑定条件（见 5.4） |
-| `sources` | List<SourceType> | `[]` | 没有 `from`/`const` 时，参数值允许的来源（见 5.3） |
+| `sources` | List<SourceType> | `[]` | 没有 `from`/`const` 时，参数值允许的来源（见 5.3）。**只对写工具生效**；查询工具不核验来源 |
 | `required` | Boolean | `true` | 是否必填。缺值时按 `missing` 处理；为 `false` 时缺值直接放行 |
-| `enum` | List<String> | `[]` | 允许的取值。不匹配时转为向用户追问 |
+| `enum` | List<String> | `[]` | 允许的取值。不匹配时拒绝调用，返回 `ARG_REJECTED` |
 | `missing` | Object | `{action: ASK_USER}` | 必填参数缺值时的处理（见 5.5） |
 | `sensitive` | boolean | `false` | 敏感参数：在参数摘要、审批文案中打码 |
 | `label` | String | 无 | 参数展示名：用于审批文案（"标签：值"）、追问字段名、工具目录 |
@@ -214,9 +214,9 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 - `required=false` → 放行；
 - 否则按 `missing.action` 处理。
 
-**第三步：来源判定**
+**第三步：来源判定（只对写工具执行）**
 
-参数有值时，判断它的可信来源：
+仅写工具（`sideEffect=WRITE`）在参数有值时判断可信来源；查询工具跳过本步，`sources` 不起作用：
 
 | 情况 | 判定 |
 |---|---|
@@ -233,16 +233,18 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | `PLATFORM` / `CONTRACT` | 不会匹配（这两类来源只能通过 `from`/`const` 产生） |
 | `MODEL` | 总是允许 |
 
-**第四步：拒绝模型编造**
+**第四步：拒绝模型编造（只对写工具执行）**
 
-判定结果为 `MODEL`，且 `sources` 不包含 `MODEL` 时：
+仅写工具：判定结果为 `MODEL`，且 `sources` 不包含 `MODEL` 时：
 
 - `sources` 包含 `USER` → 转为向用户追问；
 - 否则拒绝调用，返回 `PARAM_PROVENANCE_REJECTED`，观测的"下一步"给出追问、先调查询工具或失败。
 
+查询工具不做来源核验，也不因「模型填写」拒调。
+
 **第五步：枚举校验**
 
-配置了 `enum` 且值不在其中 → 转为向用户追问。
+配置了 `enum` 且值不在其中 → 拒绝调用，返回 `ARG_REJECTED`，并告诉模型可选值。
 
 由此得出的写法规则：
 
@@ -255,7 +257,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | 必须来自工具查询结果 | `sources: ["EVIDENCE"]`，可配合 `missing: CALL_TOOL` |
 | 模型可以自由填写 | 不在 `args` 中列出，或 `sources: ["MODEL"]` |
 
-注意：
+注意（以下两条只针对写工具）：
 
 - 列在 `args` 中、没有 `from`/`const`、`sources` 为空的参数，模型的值总会被拒绝。
 - `from` + `sources: ["USER"]`（不含 `MODEL`）在绑定失败时会反复追问，因为追问得到的值仍然来自模型。
@@ -464,7 +466,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | 2 | 没有未结算的写操作（`STARTED` / `UNKNOWN` / `UNKNOWN_PRE_CALL`） | `FINISH_OPEN_EVIDENCE` |
 | 3 | 所有 `required=true` 的产出已写入，来源合法 | `FINISH_OUTPUT_*` |
 | 4 | 有完成目标 → 该工具在本节点或委派前置节点已完成 | `FINISH_NEED_TARGET` |
-| 5 | 无完成目标、没有声明产出、`toolNames` 非空 → 至少完成过一次业务调用 | `FINISH_NEED_BUSINESS` |
+| 5 | 无完成目标、没有声明产出、`toolNames` 非空 → 本节点或上游有成功的业务结果即可（空结果也算） | `FINISH_NEED_BUSINESS` |
 
 **"完成"**：证据状态为 `SUCCESS` 且业务未判失败；结果为空也算完成。
 
@@ -503,7 +505,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 
 | 工具 | 参数 | 作用 |
 |---|---|---|
-| `builtin_node_follow_up` | `question`、`expectedFields?`、`suggestions?` | 向用户追问，节点挂起（`FOLLOW_UP`），停顿原因由 Runtime 判定。有补查待完成时拒绝（`LOOKUP_PENDING`）。有拒绝待用户决定时为 `DENIED`，不校验也不保存 `expectedFields`，挂起后清除拒绝便签。否则追问须有依据（`FOLLOW_UP_UNGROUNDED`）：带 `expectedFields` 时，每个字段须是本技能工具中允许来自 `USER` 的参数，或须来自 `EVIDENCE` 且本节点已有非空的成功查询，最近一次业务调用返回多条候选时为 `AMBIGUOUS`，否则为 `MISSING_INPUT`；不带时，最近一次业务调用返回多条候选为 `AMBIGUOUS`，结果为空或业务失败为 `UNRESOLVED`。只有 `MISSING_INPUT` 的 `expectedFields` 在用户回答后视为来源 `USER`；回答进入历史时带上问题与对应参数；本轮刚回答的问题原样再问时拒绝（`FOLLOW_UP_ANSWERED`） |
+| `builtin_node_follow_up` | `question`、`expectedFields?`、`suggestions?` | 向用户追问，节点挂起（`FOLLOW_UP`），停顿原因由 Runtime 判定。有补查待完成时拒绝（`LOOKUP_PENDING`）。有拒绝待用户决定时为 `DENIED`，不校验也不保存 `expectedFields`，挂起后清除拒绝便签。否则按顺序判定：最近一次业务调用返回多条候选为 `AMBIGUOUS`；带 `expectedFields` 为 `MISSING_INPUT`；其余为 `UNRESOLVED`。只有 `MISSING_INPUT` 的 `expectedFields` 在用户回答后视为来源 `USER`；回答进入历史时带上问题与对应参数；追问得到的值仍只能用于契约允许来自用户的参数；本轮刚回答的问题原样再问时拒绝（`FOLLOW_UP_ANSWERED`） |
 | `builtin_node_approval` | `summary` | 请求用户确认被写入闸门拦下的那次写调用，节点挂起（`APPROVAL`）。未先调用写工具时拒绝（`APPROVAL_NOT_GATED`）。只在本节点有被写闸门拦下待确认的写调用时提供给模型 |
 | `builtin_node_finish` | `output`、`tables?`（`evidenceId`、`path`、`title`、`columns[]{field,title}`） | 声明完成；有补查待完成时拒绝（`LOOKUP_PENDING`）；通过完成判定（10.2）后节点 `DONE`，写入共享值和实体 |
 | `builtin_node_skip` | `reason` | 查询结果表明本节点的写操作不需要执行时调用；只有节点有完成目标、目标工具尚未成功、本节点已有非空的成功读查询时才可调用；有补查待完成时拒绝（`LOOKUP_PENDING`）；调用后节点 `SKIPPED` |
@@ -511,7 +513,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | `builtin_node_delegate` | `skillKey`、`objective?` | 委派一个只读技能作为前置节点（见第 15 节）。没有可委派技能或已到委派层级上限时不提供 |
 | `builtin_output_set` | `key`、`value`、`sourceType`、`sourceRef`、`sourcePath?` | 写一条产出。`sourceType` 不能是 `MODEL`；来源为 `EVIDENCE` 时 `sourceRef` 填 evidenceId、`sourcePath` 填报文路径，值必须与报文中的值相等。产出无人使用（无节点依赖本节点，且契约产出均非必填、不共享、不沉淀实体）时不提供 |
 | `builtin_state_set` | `key`、`value` | 写节点私有便签；不能写保留键 |
-| `builtin_evidence_read` | `evidenceId`、`path?`、`offset?`、`limit?` | 读取本节点或上游节点证据（任意状态）。`path` 用点号与下标，留空为整份；目标是数组时按 `offset`、`limit` 分页。路径不存在、下标越界或 evidenceId 越界时拒绝 |
+| `builtin_evidence_read` | `evidenceId`、`path?`、`offset?`、`limit?`、`keyword?` | 读取本节点或上游节点证据（任意状态）。`path` 用点号与下标，留空为整份；文本按字符分段，数组按 `offset`、`limit` 分页；`keyword` 先定位再按返回的 path 与 offset 读原文。路径不存在、下标越界或 evidenceId 越界时拒绝 |
 | `builtin_session_info` | — | 返回会话 ID、节点 ID、节点状态 |
 | `builtin_dialogue_search` | `keywords`、`scope?`、`since?`、`until?`、`page?` | 在历史对话中按关键词查找原文。关键词以空格分隔，需全部命中，每个至少两个字。`scope` 为 `CONVERSATION`（缺省，本会话）或 `MINE`（我的全部会话）。`since` / `until` 为 `yyyy-MM-dd`，`until` 含当天。结果只用于理解上下文，业务数据要重新查询。参数不合法时拒绝（`DIALOGUE_SEARCH_INVALID`） |
 | `builtin_env_current_datetime` | — | 当前时间 |
@@ -535,7 +537,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 | 0 | 写范围（WriteScope） | `sideEffect`、节点完成目标 | `WRITE_OUT_OF_SCOPE` |
 | 1000 | 参数规范（ArgPolicy） | 工具 schema；`from`/`const` 参数免除 schema 必填检查 | `ARG_JSON_INVALID`、`ARG_REJECTED` |
 | 2000 | 参数绑定（ArgBinding） | `from`、`const`、`when` | 不拒绝 |
-| 3000 | 参数契约（ParamContract） | `required`、`sources`、`enum`、`missing` | `PARAM_PROVENANCE_*` |
+| 3000 | 参数契约（ParamContract） | `required`、`sources`、`enum`、`missing` | `PARAM_PROVENANCE_*`、`ARG_REJECTED` |
 | 4000 | 附加检查（ToolGuard） | 插件实现的前置条件 | `GUARD_DENIED`、`GUARD_UNAVAILABLE` |
 | 5000 | 重复调用熔断（Fingerprint） | — | 同工具同参数连续成功调用达到上限（默认 3 次）→ `FINGERPRINT_TRIP`，节点失败 |
 | 6000 | 写入闸门（WriteGate） | `sideEffect`、`confirm`、`idempotencyKey` | `APPROVAL_REQUIRED`、`WRITE_IN_FLIGHT`、`WRITE_PENDING_VERIFY` |
@@ -674,7 +676,7 @@ Skill 每轮加载时先解析 `skill_contract`，再检查根属性 `version`�
 | `agent_runtime.40018` | `TOOL_IO_ERROR` | 工具 IO 异常 |
 | `agent_runtime.40029` | `TOOL_ERROR` | 工具未知错误 |
 | `agent_runtime.40020` | `ARG_JSON_INVALID` | 参数不是合法 JSON |
-| `agent_runtime.40032` | `ARG_REJECTED` | 参数不是对象，或缺少 schema 必填项 |
+| `agent_runtime.40032` | `ARG_REJECTED` | 参数不是对象、缺少 schema 必填项，或枚举值不合法 |
 | `agent_runtime.40022` | `PARAM_PROVENANCE_FAIL` | 必填参数缺失且配置为失败 |
 | `agent_runtime.40023` | `PARAM_PROVENANCE_CALL_TOOL` | 须先调用补数工具 |
 | `agent_runtime.40024` | `PARAM_PROVENANCE_ASK_USER` | 须向用户追问 |
@@ -692,7 +694,6 @@ Skill 每轮加载时先解析 `skill_contract`，再检查根属性 `version`�
 | `agent_runtime.42244` | `OUTPUT_WRITE_FORBIDDEN` | 产出键未声明 |
 | `agent_runtime.42245` | `APPROVAL_NOT_GATED` | 申请确认前没有被写入闸门拦下的写调用 |
 | `agent_runtime.42247` | `FOLLOW_UP_ANSWERED` | 本轮刚回答的追问被原样再问（问题与待补参数都相同） |
-| `agent_runtime.42248` | `FOLLOW_UP_UNGROUNDED` | 追问没有依据：待补参数不可追问，或不带待补参数且不在查询为空、业务失败之后 |
 | `agent_runtime.42235` | `EVIDENCE_PATH_INVALID` | 证据 ID 为空 |
 | `agent_runtime.40411` | `SKILL_NOT_FOUND` | 委派的技能不存在 |
 | `agent_runtime.42237` | `DELEGATE_FORBIDDEN` | 禁止委派 |

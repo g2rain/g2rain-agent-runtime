@@ -54,7 +54,7 @@ g2rain:
       # 模型容量：读不到模型容量时的缺省值
       capacity:
         # 上下文窗口 token 数
-        context-window-tokens: 64000
+        context-window-tokens: 128000
         # 预留给输出的最小 token 数
         reserved-output-tokens: 4000
         # 估算余量：ceil(估算值 × (1 + 余量))
@@ -81,17 +81,19 @@ g2rain:
           history: 5
           output: 2
         history-keep-rounds: 2
-        upstream-item-max-tokens: 400
-        value-summary-max-chars: 256
+        # 历史超预算时，压缩到预算的这个比例为止，避免每轮都压缩
+        history-target-ratio: 0.6
         observation-error-max-chars: 2048
-        observation-max-tokens: 2000
         shape-max-depth: 3
         shape-max-fields: 30
-        preview-max-chars: 2000
+        # 单条内容给模型的上限，占模型窗口的比例；超过时改为引用
+        item-max-ratio: 0.15
         evidence-read-page-size: 20
         evidence-read-max-rows: 100
-        # 一页放不下时，条目中单个文本保留的字符数
-        evidence-read-text-max-chars: 100
+        # 按关键词查找证据时，每页缺省返回的命中数
+        evidence-search-max-hits: 20
+        # 命中位置前后各带多少个字符
+        evidence-search-context-chars: 100
         omitted-refs-max: 20
         brief-max-chars: 200
         fingerprint-trip-limit: 3
@@ -99,7 +101,8 @@ g2rain:
         table-rows-max: 1000
       goal-gate:
         enabled: true
-        prompt-max-chars: 500
+        # 核验输入中全部调用结果合计的上限，占模型窗口的比例
+        evidence-max-ratio: 0.3
         node-summaries-max: 12
         dialogue-tail: 6
         evidence-per-node-max: 5
@@ -107,11 +110,7 @@ g2rain:
         conversation-ttl: 7d
         task-ttl-running: 24h
         task-ttl-suspended: 2h
-        sentinel-gap: 10m
         payload-inline-max-bytes: 524288
-        payload-done-ttl: 1h
-        state-size-log-enabled: true
-        space-field-max-bytes: 65536
         user-input-max-chars: 20000
         dialogue-max: 60
         dialogue-summary-trigger-tokens: 6000

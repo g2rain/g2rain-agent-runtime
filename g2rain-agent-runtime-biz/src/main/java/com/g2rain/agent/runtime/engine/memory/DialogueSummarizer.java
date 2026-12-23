@@ -312,7 +312,9 @@ public class DialogueSummarizer {
     private static List<DialogueMessage> openMessages(List<DialogueMessage> messages, @Nullable DialogueSummary prior) {
         List<DialogueMessage> open = new ArrayList<>();
         for (DialogueMessage message : messages) {
-            if (Objects.nonNull(message.getNodeId()) || !after(message, prior)) {
+            // 与 DialogueLog.window 一致：只跳过带 nodeId 的 Agent 中间消息
+            if ((message.getRole() == DialogueRole.AGENT && Objects.nonNull(message.getNodeId()))
+                || !after(message, prior)) {
                 continue;
             }
             open.add(message);

@@ -7,6 +7,9 @@ import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
 import com.g2rain.agent.runtime.domain.state.Source;
 import com.g2rain.agent.runtime.domain.state.Sourced;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
+import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
 import com.g2rain.agent.runtime.domain.state.task.FailureKind;
@@ -14,27 +17,22 @@ import com.g2rain.agent.runtime.domain.state.task.NodeSpace;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
+import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
-import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
-import com.g2rain.agent.runtime.domain.state.dialogue.MessageType;
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.media.TurnMediaSupport;
 import com.g2rain.agent.runtime.engine.store.FlushOp;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.ConversationRepository;
 import com.g2rain.agent.runtime.engine.state.repo.GraphRepository;
-import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
 import com.g2rain.agent.runtime.engine.state.repo.TaskRepository;
 import com.g2rain.agent.runtime.spi.Attachment;
 import com.g2rain.agent.runtime.spi.AttachmentStatus;
 import com.g2rain.agent.runtime.spi.AttachmentType;
-import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.spec.SideEffect;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.vo.ChatConversationVo;
 import com.g2rain.agent.runtime.vo.TaskInstanceVo;
-import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.json.JsonCodec;
 import com.g2rain.common.json.JsonCodecFactory;
 import com.g2rain.common.web.PrincipalContext;
@@ -47,6 +45,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -69,7 +68,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 哨兵定组与冷恢复规整：T1～T10、T12、T14。
+ * 任务 Hash 装载、MySQL 恢复与中断规整。
  *
  * @author alpha
  * @since 2026/11/22
@@ -108,9 +107,6 @@ class TurnSessionHydrateTest {
     private CallRepository calls;
 
     @Mock
-    private PayloadRepository payloads;
-
-    @Mock
     private TurnMediaSupport mediaSupport;
 
     private MemoryStateStore store;
@@ -126,11 +122,8 @@ class TurnSessionHydrateTest {
         store = new MemoryStateStore();
         keys = new SessionKeys(Long.toString(ORGAN), CONV);
         RuntimeProperties properties = new RuntimeProperties();
-        SpaceCodec spaces = new SpaceCodec(payloads, properties);
-        GroupTtl groupTtl = new GroupTtl(properties);
-        hydrate = new TurnSessionHydrate(store, conversations, tasks, graphs, calls, spaces, groupTtl, properties,
-            mediaSupport);
-        flushPlan = new TurnFlushPlan(store, properties, spaces, groupTtl);
+        hydrate = new TurnSessionHydrate(store, conversations, tasks, graphs, calls, properties, mediaSupport);
+        flushPlan = new TurnFlushPlan(store, properties);
         ChatConversationVo row = new ChatConversationVo();
         row.setUserId(USER);
         row.setActiveTaskId(TASK);
@@ -146,7 +139,7 @@ class TurnSessionHydrateTest {
      */
     @Test
     void hotDialogue_generationAttachment_hydratedAndPersistOmitsDerived() {
-        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
+        seedHotTask(TaskStatus.RUNNING, null, null, null, false);
         DialogueMessage prior = new DialogueMessage(DialogueRole.AGENT, "已提交");
         prior.setMessageId("m-video");
         prior.setType(MessageType.AGENT_REPLY);
@@ -189,13 +182,12 @@ class TurnSessionHydrateTest {
         assertThat(persisted).doesNotContain("\"fileId\"");
     }
 
-    /** T1：热组断点为 ""，不回落 MySQL。 */
+    /** 热态缺断点字段，不回落 MySQL。 */
     @Test
-    void t1_hotGroupEmptyCheckpoint_skipsMysql() {
+    void hotTaskMissingCheckpoint_skipsMysql() {
         TaskCheckpoint mysqlCheckpoint = new TaskCheckpoint();
         mysqlCheckpoint.setCheckpointId("cp-mysql");
-        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
-        store.set(keys.checkpoint(TASK), "");
+        seedHotTask(TaskStatus.RUNNING, null, null, null, false);
         lenient().when(tasks.loadCheckpoint(TASK)).thenReturn(mysqlCheckpoint);
 
         DefaultTurnScope turn = load();
@@ -204,11 +196,10 @@ class TurnSessionHydrateTest {
         verify(tasks, never()).loadCheckpoint(TASK);
     }
 
-    /** T2：热组共享只有 MARK、前情为 ""，不回落 MySQL。 */
+    /** 热态缺共享与前情字段，不回落 MySQL。 */
     @Test
-    void t2_hotGroupEmptySharedAndPrior_skipsMysql() {
-        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
-        store.set(keys.prior(TASK), "");
+    void hotTaskMissingSharedAndPrior_skipsMysql() {
+        seedHotTask(TaskStatus.RUNNING, null, null, null, false);
         lenient().when(tasks.loadShared(TASK)).thenReturn(Map.of("k", sourced("v")));
         lenient().when(tasks.loadPrior(TASK)).thenReturn(new Prior(List.of(), Map.of()));
 
@@ -220,55 +211,92 @@ class TurnSessionHydrateTest {
         verify(tasks, never()).loadPrior(TASK);
     }
 
-    /** T3：热组打开节点时空间/证据只有 MARK，不回落 MySQL。 */
+    /** 热态装载立即还原全部节点；缺空间字段的节点为空，不回落 MySQL。 */
     @Test
-    void t3_hotGroupOpenSpaceWithOnlyMark_skipsMysql() {
-        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
+    void hotTask_attachesAllNodes_skipsMysqlSpace() {
+        seedHotTask(TaskStatus.RUNNING, null, null, null, false);
         lenient().when(graphs.loadSpace(TASK, NODE_A))
             .thenReturn(new NodeSpace(Map.of(), Map.of(), Map.of("x", 1), 1, 0, List.of()));
         lenient().when(calls.loadNodeEvidence(TASK, NODE_A)).thenReturn(List.of(startedEvidence("e-mysql", 1)));
 
         DefaultTurnScope turn = load();
-        DefaultNodeScope node = hydrate.openSpace(turn, keys, NODE_A);
 
-        assertThat(node.inputs()).isEmpty();
-        assertThat(node.evidence()).isEmpty();
+        assertThat(turn.nodes().keySet()).containsExactlyInAnyOrder(NODE_A, NODE_B);
+        assertThat(turn.node(NODE_A).orElseThrow().inputs()).isEmpty();
+        assertThat(turn.node(NODE_A).orElseThrow().evidence()).isEmpty();
         verify(graphs, never()).loadSpace(TASK, NODE_A);
         verify(calls, never()).loadNodeEvidence(TASK, NODE_A);
     }
 
-    /** T4：淘汰未打开节点的空间 key → 冷组，整组删除并挂上全部节点。 */
+    /** 任务 Hash 缺失时从 MySQL 恢复，写入后下一轮直接从 Redis 读取。 */
     @Test
-    void t4_evictedSpaceKey_becomesColdGroup() {
-        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
-        store.evict(keys.space(TASK, NODE_B));
-        TaskMetadata mysqlMeta = metadata(TaskStatus.RUNNING);
-        TaskGraph mysqlGraph = graph(NODE_A, NODE_B);
-        stubColdTask(mysqlMeta, Map.of(), null);
-        when(graphs.load(TASK)).thenReturn(mysqlGraph);
-        when(tasks.loadCheckpoint(TASK)).thenReturn(null);
-        when(graphs.loadSpace(eq(TASK), anyString())).thenReturn(null);
-        when(calls.loadNodeEvidence(eq(TASK), anyString())).thenReturn(List.of());
+    void missingTaskHash_restoresFromMysql_thenHot() {
+        seedFence(null);
+        stubColdRestore(graph(NODE_A, NODE_B), Map.of("k", sourced("from-mysql")), null);
+
+        DefaultTurnScope first = load();
+        flushPlan.finish(first, Map.of());
+        clearInvocations(tasks, graphs, calls);
+
+        DefaultTurnScope second = load();
+
+        assertThat(second.shared()).containsKey("k");
+        assertThat(second.shared().get("k").value()).isEqualTo("from-mysql");
+        assertThat(second.nodes().keySet()).containsExactlyInAnyOrder(NODE_A, NODE_B);
+        verify(tasks, never()).findInstance(TASK);
+        verify(graphs, never()).load(TASK);
+    }
+
+    /** 缺少 metadata 时从 MySQL 恢复。 */
+    @Test
+    void missingMetadata_restoresFromMysql() {
+        seedFence(null);
+        store.hset(keys.task(TASK), StateCodec.FIELD_GRAPH, JSON.obj2str(graph(NODE_A)));
+        stubColdRestore(graph(NODE_A), Map.of(), null);
 
         DefaultTurnScope turn = load();
 
-        List<String> groupKeys = keys.group(TASK, mysqlGraph);
-        assertThat(store.countExisting(groupKeys)).isZero();
-        assertThat(turn.nodes().keySet()).containsExactlyInAnyOrder(NODE_A, NODE_B);
+        assertThat(turn.task()).isPresent();
+        assertThat(turn.task().orElseThrow().getTaskId()).isEqualTo(TASK);
+        verify(tasks).findInstance(TASK);
     }
 
-    /** T5：冷组 SUSPENDED + STARTED 证据 → UNKNOWN（lastTraceId 为空）。 */
+    /** 缺少 graph 时从 MySQL 恢复。 */
     @Test
-    void t5_coldSuspendedStarted_becomesUnknown() {
+    void missingGraph_restoresFromMysql() {
         seedFence(null);
-        TaskMetadata mysqlMeta = metadata(TaskStatus.SUSPENDED);
-        TaskGraph mysqlGraph = graph(NODE_A);
-        EvidenceHead started = startedEvidence("e1", 1);
-        stubColdTask(mysqlMeta, Map.of(), null);
-        when(graphs.load(TASK)).thenReturn(mysqlGraph);
+        store.hset(keys.task(TASK), StateCodec.FIELD_METADATA, JSON.obj2str(metadata(TaskStatus.RUNNING)));
+        stubColdRestore(graph(NODE_A), Map.of(), null);
+
+        DefaultTurnScope turn = load();
+
+        assertThat(turn.graph().getNodes()).extracting(TaskNode::getNodeId).containsExactly(NODE_A);
+        verify(graphs).load(TASK);
+    }
+
+    /** 图中有从未执行过的节点时，可以正常读入，节点为空。 */
+    @Test
+    void hotTask_neverExecutedNode_loadsEmpty() {
+        seedHotTask(TaskStatus.RUNNING, null, null, null, false);
+
+        DefaultTurnScope turn = load();
+
+        DefaultNodeScope unused = turn.node(NODE_B).orElseThrow();
+        assertThat(unused.inputs()).isEmpty();
+        assertThat(unused.outputs()).isEmpty();
+        assertThat(unused.evidence()).isEmpty();
+        assertThat(unused.rounds()).isZero();
+    }
+
+    /** 冷态 SUSPENDED + STARTED 证据 → UNKNOWN（lastTraceId 为空）。 */
+    @Test
+    void coldSuspendedStarted_becomesUnknown() {
+        seedFence(null);
+        stubColdTask(metadata(TaskStatus.SUSPENDED), Map.of(), null);
+        when(graphs.load(TASK)).thenReturn(graph(NODE_A));
         when(tasks.loadCheckpoint(TASK)).thenReturn(null);
         when(graphs.loadSpace(TASK, NODE_A)).thenReturn(null);
-        when(calls.loadNodeEvidence(TASK, NODE_A)).thenReturn(List.of(started));
+        when(calls.loadNodeEvidence(TASK, NODE_A)).thenReturn(List.of(startedEvidence("e1", 1)));
 
         DefaultTurnScope turn = load();
 
@@ -277,9 +305,9 @@ class TurnSessionHydrateTest {
             .containsExactly(EvidenceStatus.UNKNOWN);
     }
 
-    /** T6：冷组 RUNNING + RUNNING 节点 + STARTED → READY / UNKNOWN。 */
+    /** 冷态 RUNNING + RUNNING 节点 + STARTED → READY / UNKNOWN。 */
     @Test
-    void t6_coldRunningInterrupted_tidyNodesAndEvidence() {
+    void coldRunningInterrupted_tidyNodesAndEvidence() {
         seedFence("old-trace");
         TaskNode running = node(NODE_A, NodeStatus.RUNNING);
         TaskGraph mysqlGraph = new TaskGraph();
@@ -298,10 +326,10 @@ class TurnSessionHydrateTest {
             .containsExactly(EvidenceStatus.UNKNOWN);
     }
 
-    /** T7：热组中断且任务 SUSPENDED，Redis STARTED → UNKNOWN。 */
+    /** 热态中断且任务 SUSPENDED，Redis STARTED → UNKNOWN。 */
     @Test
-    void t7_hotInterruptedSuspended_startedBecomesUnknown() {
-        seedHotGroup(TaskStatus.SUSPENDED, null, null, List.of(startedEvidence("e1", 1)), true);
+    void hotInterruptedSuspended_startedBecomesUnknown() {
+        seedHotTask(TaskStatus.SUSPENDED, null, null, List.of(startedEvidence("e1", 1)), true);
 
         DefaultTurnScope turn = load();
 
@@ -310,20 +338,23 @@ class TurnSessionHydrateTest {
             .containsExactly(EvidenceStatus.UNKNOWN);
     }
 
-    /** T8：热组未中断，不规整也不打开节点。 */
+    /** 热态未中断，不规整；节点已全部挂上。 */
     @Test
-    void t8_hotUninterrupted_skipsTidy() {
-        seedHotGroup(TaskStatus.RUNNING, null, null, List.of(startedEvidence("e1", 1)), false);
+    void hotUninterrupted_skipsTidy() {
+        seedHotTask(TaskStatus.RUNNING, null, null, List.of(startedEvidence("e1", 1)), false);
 
         DefaultTurnScope turn = load();
 
-        assertThat(turn.nodes()).isEmpty();
+        assertThat(turn.nodes().keySet()).containsExactlyInAnyOrder(NODE_A, NODE_B);
+        assertThat(turn.node(NODE_A).orElseThrow().evidence())
+            .extracting(EvidenceHead::status)
+            .containsExactly(EvidenceStatus.STARTED);
         assertThat(turn.graph().find(NODE_A).getStatus()).isEqualTo(NodeStatus.READY);
     }
 
-    /** T9：冷组且 MySQL 无元数据 → 清空活动任务。 */
+    /** 冷态且 MySQL 无元数据 → 清空活动任务。 */
     @Test
-    void t9_coldMissingMysqlMetadata_clearsActiveTask() {
+    void coldMissingMysqlMetadata_clearsActiveTask() {
         seedFence(null);
         when(tasks.findInstance(TASK)).thenReturn(null);
         when(tasks.metadataOf(null)).thenReturn(null);
@@ -334,10 +365,10 @@ class TurnSessionHydrateTest {
         assertThat(turn.task()).isEmpty();
     }
 
-    /** W7：热组元数据为终态 → 清空 activeTaskId，无活动任务。 */
+    /** 热态元数据为终态 → 清空 activeTaskId，无活动任务。 */
     @Test
-    void w7_load_hotTerminal_clearsActiveTask() {
-        seedHotGroup(TaskStatus.SUCCEEDED, null, null, null, false);
+    void load_hotTerminal_clearsActiveTask() {
+        seedHotTask(TaskStatus.SUCCEEDED, null, null, null, false);
 
         DefaultTurnScope turn = load();
 
@@ -345,9 +376,32 @@ class TurnSessionHydrateTest {
         assertThat(turn.task()).isEmpty();
     }
 
-    /** W8：冷组 MySQL 元数据为终态 → 同 W7。 */
+    /**
+     * 任务结束后先写 Redis（终态），收尾 flush 失败留下 activeTaskId：
+     * 下一轮读到已结束状态，清空当前任务，不会重新执行。
+     */
     @Test
-    void w8_load_coldTerminal_clearsActiveTask() {
+    void apply_terminalThenFinishSkipped_nextLoadClearsActiveTask() {
+        DefaultTurnScope ending = TurnScopes.create(ORGAN, USER, TRACE,
+            new ConversationFence(CONV, Long.toString(USER), TASK, 1L, TRACE, System.currentTimeMillis()),
+            List.of(), List.of(), new LinkedHashMap<>(), metadata(TaskStatus.SUCCEEDED), graph(NODE_A),
+            null, new LinkedHashMap<>(), null, new LinkedHashMap<>(), 60);
+        ending.nodeOrCreate(NODE_A);
+        store.hset(keys.state(), "version", "1");
+        flushPlan.apply(ending);
+
+        assertThat(StateCodec.metadata(store.hGetAll(keys.task(TASK)).get(StateCodec.FIELD_METADATA)).getStatus())
+            .isEqualTo(TaskStatus.SUCCEEDED);
+
+        DefaultTurnScope next = load();
+
+        assertThat(next.conversation().activeTaskId()).isNull();
+        assertThat(next.task()).isEmpty();
+    }
+
+    /** 冷态 MySQL 元数据为终态 → 同热态终态。 */
+    @Test
+    void load_coldTerminal_clearsActiveTask() {
         seedFence(null);
         stubColdTask(metadata(TaskStatus.SUCCEEDED), Map.of(), null);
         when(graphs.load(TASK)).thenReturn(graph(NODE_A));
@@ -359,29 +413,14 @@ class TurnSessionHydrateTest {
         assertThat(turn.task()).isEmpty();
     }
 
-    /** T10：热组 load 后淘汰证据 key，再 openSpace → STATE_UNAVAILABLE。 */
-    @Test
-    void t10_midTurnEvictEvidence_throwsUnavailable() {
-        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
-        DefaultTurnScope turn = load();
-        store.evict(keys.evidence(TASK, NODE_A));
-
-        assertThatThrownBy(() -> hydrate.openSpace(turn, keys, NODE_A))
-            .isInstanceOf(BusinessException.class)
-            .extracting(ex -> ((BusinessException) ex).getErrorCode())
-            .isEqualTo(RuntimeErrorCode.STATE_UNAVAILABLE.code());
-    }
-
-    /** 冷装载：会话栅栏、任务组共享、节点空间均从 MySQL 回填。 */
+    /** 冷装载：会话栅栏、任务共享、节点空间均从 MySQL 回填。 */
     @Test
     void coldLoad_restoresSessionTaskAndNodeSpace() {
         seedFence(null);
-        TaskMetadata mysqlMeta = metadata(TaskStatus.RUNNING);
-        TaskGraph mysqlGraph = graph(NODE_A);
         NodeSpace mysqlSpace = new NodeSpace(Map.of(),
             Map.of("body", sourced("from-mysql")), Map.of(), 2, 3L, List.of());
-        stubColdTask(mysqlMeta, Map.of("shared", sourced("s1")), null);
-        when(graphs.load(TASK)).thenReturn(mysqlGraph);
+        stubColdTask(metadata(TaskStatus.RUNNING), Map.of("shared", sourced("s1")), null);
+        when(graphs.load(TASK)).thenReturn(graph(NODE_A));
         when(tasks.loadCheckpoint(TASK)).thenReturn(null);
         when(graphs.loadSpace(TASK, NODE_A)).thenReturn(mysqlSpace);
         when(calls.loadNodeEvidence(TASK, NODE_A)).thenReturn(List.of());
@@ -397,73 +436,49 @@ class TurnSessionHydrateTest {
         assertThat(node.tokens()).isEqualTo(3L);
     }
 
-    /** T12：冷组 load → flush → 再 load 判为热组。 */
+    /** F6：对话从 MySQL 读回后，下一轮从 Redis 读到的是完整内容。 */
     @Test
-    void t12_coldFlushThenLoad_becomesHot() {
-        seedFence(null);
-        TaskMetadata mysqlMeta = metadata(TaskStatus.RUNNING);
-        TaskGraph mysqlGraph = graph(NODE_A, NODE_B);
-        stubColdTask(mysqlMeta, Map.of("k", sourced("from-mysql")), null);
-        when(graphs.load(TASK)).thenReturn(mysqlGraph);
-        when(tasks.loadCheckpoint(TASK)).thenReturn(null);
-        when(graphs.loadSpace(eq(TASK), anyString())).thenReturn(null);
-        when(calls.loadNodeEvidence(eq(TASK), anyString())).thenReturn(List.of());
+    void dialogueFromMysql_nextTurnReadsFullHistory() {
+        seedHotTask(TaskStatus.RUNNING, null, null, null, false);
+        DialogueMessage first = message("m1", "第一句");
+        DialogueMessage second = message("m2", "第二句");
+        when(conversations.loadDialogue(CONV, 60)).thenReturn(List.of(first, second));
 
-        DefaultTurnScope first = load();
-        flushPlan.finish(first, Map.of());
-        clearInvocations(tasks, graphs, calls);
+        DefaultTurnScope loaded = load();
+        flushPlan.apply(loaded);
+        store.evict(keys.dialogue());
+        // 模拟过期后再从 MySQL 读回
+        when(conversations.loadDialogue(CONV, 60)).thenReturn(List.of(first, second));
+        DefaultTurnScope restored = load();
+        flushPlan.apply(restored);
+        clearInvocations(conversations);
 
-        DefaultTurnScope second = load();
+        DefaultTurnScope next = load();
 
-        assertThat(second.shared()).containsKey("k");
-        assertThat(second.shared().get("k").value()).isEqualTo("from-mysql");
-        assertThat(second.nodes()).isEmpty();
-        verify(tasks, never()).findInstance(TASK);
-        verify(tasks, never()).loadCheckpoint(TASK);
-        verify(graphs, never()).load(TASK);
-        verify(graphs, never()).loadSpace(eq(TASK), anyString());
+        assertThat(next.allDialogue()).extracting(DialogueMessage::getMessageId).containsExactly("m1", "m2");
+        verify(conversations, never()).loadDialogue(eq(CONV), anyInt());
     }
 
-    /** T14：HashCodec.toObject 只有 MARK → null。 */
+    /** F6：任务记录从 MySQL 读回后，下一轮从 Redis 读到的是完整内容。 */
     @Test
-    void t14_hashCodecOnlyMark_returnsNull() {
-        assertThat(HashCodec.toObject(Map.of(HashCodec.MARK, ""), TaskMetadata.class)).isNull();
-    }
+    void recordsFromMysql_nextTurnReadsFullHistory() {
+        seedHotTask(TaskStatus.RUNNING, null, null, null, false);
+        TaskRecord older = recordOf("task-old");
+        TaskRecord newer = recordOf("task-new");
+        when(tasks.loadRecords(CONV, 20)).thenReturn(List.of(older, newer));
 
-    /** T15：本轮新建任务，图中有节点，直接 openSpace → 空节点。 */
-    @Test
-    void t15_newTaskOpenSpace_returnsEmptyNode() {
-        TaskMetadata meta = metadata(TaskStatus.RUNNING);
-        TaskGraph newGraph = graph(NODE_A);
-        ConversationFence fence = new ConversationFence(CONV, Long.toString(USER), TASK, 1L, TRACE,
-            System.currentTimeMillis());
-        DefaultTurnScope turn = TurnScopes.create(ORGAN, USER, TRACE, fence,
-            List.of(), List.of(), Map.of(), meta, newGraph, null, Map.of(), null, Map.of(), 60);
+        DefaultTurnScope loaded = load();
+        flushPlan.apply(loaded);
+        store.evict(keys.records());
+        when(tasks.loadRecords(CONV, 20)).thenReturn(List.of(older, newer));
+        DefaultTurnScope restored = load();
+        flushPlan.apply(restored);
+        clearInvocations(tasks);
 
-        DefaultNodeScope node = hydrate.openSpace(turn, keys, NODE_A);
+        DefaultTurnScope next = load();
 
-        assertThat(node.inputs()).isEmpty();
-        assertThat(node.evidence()).isEmpty();
-        assertThat(turn.verified(NODE_A)).isFalse();
-    }
-
-    /** T16：热组加载后新增节点可打开为空；已校验节点被淘汰仍抛错。 */
-    @Test
-    void t16_hotLoadNewNodeEmpty_verifiedEvictStillThrows() {
-        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
-        DefaultTurnScope turn = load();
-        String nodeC = "node-c";
-        turn.graph().getNodes().add(node(nodeC, NodeStatus.READY));
-
-        DefaultNodeScope created = hydrate.openSpace(turn, keys, nodeC);
-        assertThat(created.inputs()).isEmpty();
-        assertThat(created.evidence()).isEmpty();
-
-        store.evict(keys.evidence(TASK, NODE_A));
-        assertThatThrownBy(() -> hydrate.openSpace(turn, keys, NODE_A))
-            .isInstanceOf(BusinessException.class)
-            .extracting(ex -> ((BusinessException) ex).getErrorCode())
-            .isEqualTo(RuntimeErrorCode.STATE_UNAVAILABLE.code());
+        assertThat(next.records()).extracting(TaskRecord::taskId).containsExactly("task-old", "task-new");
+        verify(tasks, never()).loadRecords(eq(CONV), anyInt());
     }
 
     @Test
@@ -491,9 +506,9 @@ class TurnSessionHydrateTest {
         when(conversations.find(CONV)).thenReturn(row);
 
         assertThatThrownBy(this::load)
-            .isInstanceOf(BusinessException.class)
-            .extracting(ex -> ((BusinessException) ex).getErrorCode())
-            .isEqualTo(RuntimeErrorCode.CONVERSATION_FORBIDDEN.code());
+            .isInstanceOf(com.g2rain.common.exception.BusinessException.class)
+            .extracting(ex -> ((com.g2rain.common.exception.BusinessException) ex).getErrorCode())
+            .isEqualTo(com.g2rain.agent.runtime.enums.RuntimeErrorCode.CONVERSATION_FORBIDDEN.code());
     }
 
     @Test
@@ -506,22 +521,15 @@ class TurnSessionHydrateTest {
         verify(conversations).create(eq(CONV), eq(USER), isNull());
     }
 
-    /** L13：热组加载不读节点空间/证据；元数据、图、共享各只 hGetAll 一次。 */
+    /** 热态装载只对任务 Hash 做一次 hGetAll。 */
     @Test
-    void l13_hotLoad_noNodeHGetAll_taskHashesOnce() {
-        seedHotGroup(TaskStatus.RUNNING, null, null, null, false);
+    void hotLoad_taskHashOnce() {
+        seedHotTask(TaskStatus.RUNNING, null, null, null, false);
         store.clearHGetAllCounts();
 
         load();
 
-        assertThat(store.hGetAllCount(keys.metadata(TASK))).isEqualTo(1);
-        assertThat(store.hGetAllCount(keys.graph(TASK))).isEqualTo(1);
-        assertThat(store.hGetAllCount(keys.shared(TASK))).isEqualTo(1);
-        assertThat(store.hGetAllCount(keys.space(TASK, NODE_A))).isEqualTo(0);
-        assertThat(store.hGetAllCount(keys.evidence(TASK, NODE_A))).isEqualTo(0);
-        assertThat(store.hGetAllCount(keys.space(TASK, NODE_B))).isEqualTo(0);
-        assertThat(store.hGetAllCount(keys.evidence(TASK, NODE_B))).isEqualTo(0);
-        assertThat(store.hGetAllCount(keys.writes(TASK))).isEqualTo(0);
+        assertThat(store.hGetAllCount(keys.task(TASK))).isEqualTo(1);
     }
 
     private DefaultTurnScope load() {
@@ -553,30 +561,18 @@ class TurnSessionHydrateTest {
         }
     }
 
-    private void seedHotGroup(TaskStatus status, @org.jspecify.annotations.Nullable TaskCheckpoint checkpoint,
-                              @org.jspecify.annotations.Nullable Prior prior,
-                              @org.jspecify.annotations.Nullable List<EvidenceHead> nodeAEvidence,
-                              boolean interrupted) {
+    private void seedHotTask(TaskStatus status, @org.jspecify.annotations.Nullable TaskCheckpoint checkpoint,
+                             @org.jspecify.annotations.Nullable Prior prior,
+                             @org.jspecify.annotations.Nullable List<EvidenceHead> nodeAEvidence,
+                             boolean interrupted) {
         seedFence(interrupted ? "old-trace" : null);
-        TaskMetadata meta = metadata(status);
-        TaskGraph graph = graph(NODE_A, NODE_B);
-        StateCodec.metadataHash(meta)
-            .forEach((field, value) -> store.hset(keys.metadata(TASK), field, value));
-        StateCodec.graphHash(graph).forEach((field, value) -> store.hset(keys.graph(TASK), field, value));
-        store.set(keys.checkpoint(TASK), Objects.isNull(checkpoint) ? "" : JSON.obj2str(checkpoint));
-        store.hset(keys.shared(TASK), HashCodec.MARK, "");
-        store.set(keys.prior(TASK), Objects.isNull(prior) ? "" : JSON.obj2str(prior));
-        store.hset(keys.writes(TASK), HashCodec.MARK, "");
-        store.hset(keys.space(TASK, NODE_A), HashCodec.MARK, "");
-        store.hset(keys.evidence(TASK, NODE_A), HashCodec.MARK, "");
-        store.hset(keys.space(TASK, NODE_B), HashCodec.MARK, "");
-        store.hset(keys.evidence(TASK, NODE_B), HashCodec.MARK, "");
+        Map<String, List<EvidenceHead>> evidence = new LinkedHashMap<>();
         if (Objects.nonNull(nodeAEvidence)) {
-            for (int i = 0, j = nodeAEvidence.size(); i < j; i++) {
-                EvidenceHead head = nodeAEvidence.get(i);
-                store.hset(keys.evidence(TASK, NODE_A), head.evidenceId(), JSON.obj2str(head));
-            }
+            evidence.put(NODE_A, nodeAEvidence);
         }
+        Map<String, String> hash = StateCodec.taskHash(metadata(status), graph(NODE_A, NODE_B), checkpoint, Map.of(),
+            prior, Map.of(), evidence);
+        hash.forEach((field, value) -> store.hset(keys.task(TASK), field, value));
     }
 
     private static TaskMetadata metadata(TaskStatus status) {
@@ -613,8 +609,20 @@ class TurnSessionHydrateTest {
         return new Sourced<>(value, new Source(SourceType.USER, "m1", ""), false);
     }
 
+    private static DialogueMessage message(String id, String text) {
+        DialogueMessage message = new DialogueMessage(DialogueRole.USER, text);
+        message.setMessageId(id);
+        message.setType(MessageType.USER_TEXT);
+        return message;
+    }
+
+    private static TaskRecord recordOf(String taskId) {
+        return new TaskRecord(taskId, 1L, "goal", TaskStatus.SUCCEEDED, "done", null, null, null, List.of(), List.of(),
+            1L);
+    }
+
     /**
-     * 冷组：一次 findInstance，元数据 / 共享 / 前情都从该行取。
+     * 冷态：一次 findInstance，元数据 / 共享 / 前情都从该行取。
      *
      * @param meta   元数据；可空表示无行
      * @param shared 任务共享
@@ -628,5 +636,21 @@ class TurnSessionHydrateTest {
         when(tasks.metadataOf(row)).thenReturn(meta);
         when(tasks.sharedOf(row)).thenReturn(shared);
         when(tasks.priorOf(row)).thenReturn(prior);
+    }
+
+    /**
+     * 冷态恢复所需的图、断点与空节点空间。
+     *
+     * @param mysqlGraph 图
+     * @param shared     任务共享
+     * @param prior      前情；可空
+     */
+    private void stubColdRestore(TaskGraph mysqlGraph, Map<String, Sourced<?>> shared,
+                                 @org.jspecify.annotations.Nullable Prior prior) {
+        stubColdTask(metadata(TaskStatus.RUNNING), shared, prior);
+        when(graphs.load(TASK)).thenReturn(mysqlGraph);
+        when(tasks.loadCheckpoint(TASK)).thenReturn(null);
+        when(graphs.loadSpace(eq(TASK), anyString())).thenReturn(null);
+        when(calls.loadNodeEvidence(eq(TASK), anyString())).thenReturn(List.of());
     }
 }

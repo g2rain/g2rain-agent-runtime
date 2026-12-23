@@ -79,7 +79,7 @@
 | `DefaultToolInvoker` | 内置工具抛出其它业务异常（运行态缺失、契约配置错误等） | `TOOL_ERROR` | `FAILED` |
 | `ResponseContractInterceptor` | 按契约判定业务失败；下游错误码写进原因 | `TOOL_BUSINESS_FAILED` | `FAILED` |
 | `ArgPolicyInterceptor` | 入参 JSON 非法、不是对象、被策略拒绝 | `ARG_JSON_INVALID` / `ARG_REJECTED` | `REJECTED` |
-| `ParamContractInterceptor` | 参数来源不符、须先查询、须先追问、被拒 | `PARAM_PROVENANCE_*` | `REJECTED` |
+| `ParamContractInterceptor` | 参数来源不符、须先查询、须先追问、枚举值不合法、被拒 | `PARAM_PROVENANCE_*` / `ARG_REJECTED` | `REJECTED` |
 | `WriteScopeInterceptor` | 调用的写工具是图中其他未结束节点的完成目标；本节点已成功完成过业务调用时，`DefaultReActLoop` 随即以交接文案尝试 finish（见 [节点写操作范围约束](design/node-write-scope.md) 第 8 节） | `WRITE_OUT_OF_SCOPE` | `REJECTED` |
 | `GuardInterceptor` | 插件 `ToolGuard` 拒绝 | `GUARD_DENIED` | `REJECTED` |
 | `GuardInterceptor` | `ToolGuard` 抛异常 | `GUARD_UNAVAILABLE` | `REJECTED` |
@@ -201,7 +201,7 @@
 | 1 | 用户要求建站（写操作），模型直接调用写工具 | TOOL `invoked outcome=DEFERRED`，不出现 REACT `no_tool_calls`；下一轮模型调用 `builtin_node_approval`，节点挂起为 APPROVAL |
 | 2 | 模型先调用 `builtin_node_approval` | TOOL `outcome=REJECTED`，错误码 `APPROVAL_NOT_GATED`，提示先调用写工具；计一次无进展 |
 | 3 | 用户回答追问后，模型原样再问同一问题 | `outcome=REJECTED`，错误码 `FOLLOW_UP_ANSWERED`，观察带上用户的回答，下一步为按回答继续 |
-| 4 | 模型用追问口头确认写操作，或复述用户原话 | `outcome=REJECTED`，错误码 `FOLLOW_UP_UNGROUNDED`，下一步为直接调用写工具、确认由审批完成 |
+| 4 | 模型用追问口头确认写操作，或复述用户原话 | 平台不拦截，由提示词约束；写操作仍须经审批 |
 | 5 | 参数来源不符被拦 | `outcome=REJECTED`，计无进展 |
 | 6 | MCP 工具超时 | `outcome=FAILED`，WARN，计无进展 |
 | 7 | 用户确认后执行写操作成功 | `outcome=SUCCESS`，节点继续；派发 callId 与写闸记下的相同 |
@@ -214,14 +214,21 @@
 
 ## 10. 证据视图
 
-成功报文的 token 数不超过 `react.observation-max-tokens` 时，给模型的文本仍是原文。超过时不再裁成残缺 JSON，改为证据视图：
+成功报文的 token 数不超过模型窗口的 `react.item-max-ratio`（缺省 15%）时，给模型的文本仍是原文。超过时整条换成引用，不附带预览：
 
 | 字段 | 含义 |
 |---|---|
 | `evidenceId` | 这条结果的证据 id |
+| `path` | 内容在证据中的位置；整份为空串 |
 | `partial` | 固定为 `true`，表示这里不是全文 |
 | `shape` | 结构摘要：对象列出字段，数组写长度和首元素，深度与字段数有上限 |
-| `preview` | 按 `react.preview-max-chars` 做的保结构预览 |
-| `read` | 提示用 `builtin_evidence_read` 按 `path` 分页读取全文 |
+| `length` | 原文字符数：文本取文本长度，其余取 JSON 文本长度 |
+| `read` | 提示用 `builtin_evidence_read` 读取 |
 
-触发条件只看成功报文。失败与拒绝仍是原来的「原因。下一步：…」，不走证据视图。完整报文留在证据里，模型用 `builtin_evidence_read` 按 `evidenceId` 与 `path` 再取；目标是数组时用 `offset`、`limit` 分页。一页有多条且超过上限时，先把条目中超过 `react.evidence-read-text-max-chars` 的文本截短并注明原文长度，仍超过再从尾部减条；只读一条时不截短。
+触发条件只看成功报文。失败与拒绝仍是原来的「原因。下一步：…」，不走证据视图。完整报文留在证据里，模型用 `builtin_evidence_read` 按 `evidenceId` 与 `path` 再取：
+
+- **文本**：按字符分段，`offset` / `limit` 为字符下标；用返回的 `next` 接着读。
+- **数组**：按条分页；一页放不下时从尾部减条，条目中的文本保持原样；只剩一条仍超限时换成该条的引用。
+- **定位**：先用 `keyword` 查找，再按返回的 `path` 与字符 `offset` 读原文。
+
+同一套引用还用于：上游证据单条超限、数据块超预算时把上游条目换成引用、节点历史超预算时把旧轮次业务工具结果换成引用、以及输入/产出中来源为证据且超限的值。共享值超限仍用省略占位（来源证据可能不在本节点可读范围）。

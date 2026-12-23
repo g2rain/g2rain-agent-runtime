@@ -73,13 +73,13 @@ public class RedisStateStore implements StateStore {
     }
 
     /**
-     * 推进会话栅栏并续期会话 / 任务组 key。
+     * 推进会话栅栏并续期会话 / 任务 key。
      *
      * @param stateKey         会话 state Hash
      * @param traceId          本轮 traceId，写入 lastTraceId
      * @param conversationTtl  会话 TTL
      * @param sessionSharedKey 会话 shared key；空则不续期
-     * @param extraKeys        任务组 key 与各自 TTL（哨兵应更短）
+     * @param extraKeys        额外 key 与各自 TTL（任务 Hash、模型容量等）
      * @param baseVersion      Redis 无 version 时写入的基线
      * @return 新 version 与写入前的 lastTraceId
      */
@@ -156,18 +156,6 @@ public class RedisStateStore implements StateStore {
     }
 
     /**
-     * 读 Hash 单个 field。
-     *
-     * @param key   Redis key
-     * @param field Hash 字段
-     * @return 值；不存在为 {@code null}
-     */
-    @Override
-    public @Nullable String hGet(String key, String field) {
-        return redis.hGet(key, field);
-    }
-
-    /**
      * 写 Hash 单个 field。
      *
      * @param key   Redis key
@@ -205,18 +193,6 @@ public class RedisStateStore implements StateStore {
     public List<String> lRange(String key, long start, long end) {
         List<String> range = redis.lRange(key, start, end);
         return Objects.isNull(range) ? List.of() : range;
-    }
-
-    /**
-     * 统计给定 key 中实际存在的个数（同一 hash tag 下一次往返）。
-     *
-     * @param keys 待检查的 Redis key
-     * @return 实际存在的个数；底层返回 {@code null} 时按 0
-     */
-    @Override
-    public long countExisting(List<String> keys) {
-        Long count = redis.stringRedisTemplate().countExistingKeys(keys);
-        return Objects.isNull(count) ? 0L : count;
     }
 
     /**

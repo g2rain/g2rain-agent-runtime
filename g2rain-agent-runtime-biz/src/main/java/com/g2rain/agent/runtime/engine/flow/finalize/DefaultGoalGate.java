@@ -13,6 +13,7 @@ import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
 import com.g2rain.agent.runtime.engine.model.ModelUse;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.i18n.RuntimeMessage;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.event.StepEvents;
@@ -20,6 +21,8 @@ import com.g2rain.agent.runtime.support.RuntimeUtils;
 import com.g2rain.agent.runtime.support.prompt.GoalGatePrompt;
 import com.g2rain.agent.runtime.support.prompt.ReactPrompt;
 import com.g2rain.agent.runtime.support.RequestLocale;
+import com.g2rain.agent.runtime.support.token.TokenMeter;
+import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.json.JsonCodec;
@@ -43,8 +46,8 @@ import java.util.stream.Collectors;
  * 或所用技能没有写工具。其余情况（多个主节点、技能有写工具却无完成目标、完成目标由首个写调用自动记录）交模型核验；模型判定未达成时，
  * 答复须如实说明已完成与未完成部分，任务状态不变。</p>
  *
- * <p>核验输入中的节点结论按 {@code promptMaxChars} 截短，并附引用标记；模型在答复中写标记，输出前替换为完整结论，
- * 用户看到的结论不受截短影响。</p>
+ * <p>核验输入中节点结论不超过单条上限时给全文，超过时只给引用标记并标 truncated；模型在答复中写标记，
+ * 输出前替换为完整结论，用户看到的结论不受影响。</p>
  *
  * @author alpha
  * @since 2026/8/21
@@ -95,6 +98,16 @@ public final class DefaultGoalGate implements GoalGate {
     private final PromptClock promptClock;
 
     /**
+     * 判断节点结论与调用结果是否超限。
+     */
+    private final TokenMeter tokenMeter;
+
+    /**
+     * 能力目录：核验证据中外部内容加标签。
+     */
+    private final CapabilityCatalog capabilityCatalog;
+
+    /**
      * 呈现最终答复：未成功退回草稿 → 可直接采用的单节点结论 → 模型核验 → 拼接节点结论。
      *
      * @param ctx       本轮上下文
@@ -111,7 +124,7 @@ public final class DefaultGoalGate implements GoalGate {
         }
 
         RuntimeProperties.GoalGate cfg = runtimeProperties.getGoalGate();
-        GoalEvidencePack pack = GoalEvidenceAssembler.assemble(ctx, cfg,
+        GoalEvidencePack pack = GoalEvidenceAssembler.assemble(ctx, runtimeProperties, tokenMeter, capabilityCatalog,
             nodeId -> stateFacade.evidenceOf(ctx.getTurn(), nodeId),
             evidenceId -> stateFacade.payload(ctx.getTurn(),
                 ctx.getTurn().task().map(TaskMetadata::getTaskId).orElse(""), evidenceId));
@@ -123,8 +136,7 @@ public final class DefaultGoalGate implements GoalGate {
         if (cfg.isEnabled()) {
             String stepId = stepEvents.start(StepStage.VERIFY, RuntimeMessage.STEP_VERIFY.text());
             try {
-                GoalGateAnswer answer = verify(pack, cfg.getPromptMaxChars(), ctx.getRequest().getModel(),
-                    ctx.getTurn().zone());
+                GoalGateAnswer answer = verify(pack, ctx, ctx.getRequest().getModel(), ctx.getTurn().zone());
                 if (Objects.nonNull(answer)) {
                     ctx.getTurn().setGoalMet(!Boolean.FALSE.equals(answer.achieved()));
                     if (Boolean.FALSE.equals(answer.achieved())) {
@@ -226,14 +238,16 @@ public final class DefaultGoalGate implements GoalGate {
     /**
      * 调模型按 GoalGatePrompt 核验目标并合成答复。
      *
-     * @param pack     证据包
-     * @param maxChars 单段文本截断上限
-     * @param model    本轮选用的模型名；可空
-     * @param zone     本轮时区
+     * @param pack  证据包
+     * @param ctx   本轮上下文；取窗口与单条上限
+     * @param model 本轮选用的模型名；可空
+     * @param zone  本轮时区
      * @return 模型结论；无法解析或答复为空时为 {@code null}
      */
-    private @Nullable GoalGateAnswer verify(GoalEvidencePack pack, int maxChars, @Nullable String model, ZoneId zone) {
-        GoalGateView view = GoalGateView.from(pack, maxChars);
+    private @Nullable GoalGateAnswer verify(GoalEvidencePack pack, TurnContext ctx, @Nullable String model,
+                                            ZoneId zone) {
+        int itemLimit = EvidenceView.itemLimit(ctx.getTurn(), model, runtimeProperties);
+        GoalGateView view = GoalGateView.from(pack, itemLimit, tokenMeter);
         GoalGateAnswer answer = modelGateway.chatObject(
             ModelUse.GOAL_GATE,
             model,
@@ -259,21 +273,21 @@ public final class DefaultGoalGate implements GoalGate {
     /**
      * GoalGate 输入数据。
      *
-     * @param goal         用户目标
-     * @param nodes        节点事实
+     * @param goal            用户目标
+     * @param nodes           节点事实
      * @param dialogueTail    最近对话
      * @param dialogueSummary 较早对话的摘要；没有时不出现
      */
     private record GoalGateView(String goal, List<NodeView> nodes, List<DialogueView> dialogueTail,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String dialogueSummary) {
-        static GoalGateView from(GoalEvidencePack pack, int maxChars) {
+        static GoalGateView from(GoalEvidencePack pack, int itemLimit, TokenMeter tokenMeter) {
             List<GoalNodeSummary> facts = pack.nodes();
             List<NodeView> nodes = new ArrayList<>(facts.size());
             for (int i = 0, j = facts.size(); i < j; i++) {
-                nodes.add(NodeView.from(facts.get(i), ref(i), maxChars));
+                nodes.add(NodeView.from(facts.get(i), ref(i), itemLimit, tokenMeter));
             }
-            List<DialogueView> tail = pack.dialogueTail().stream().map(turn -> DialogueView.from(turn, maxChars)).toList();
-            return new GoalGateView(Objects.requireNonNull(clip(pack.goal(), maxChars)), nodes, tail, pack.dialogueSummary());
+            List<DialogueView> tail = pack.dialogueTail().stream().map(DialogueView::from).toList();
+            return new GoalGateView(pack.goal(), nodes, tail, pack.dialogueSummary());
         }
     }
 
@@ -287,10 +301,10 @@ public final class DefaultGoalGate implements GoalGate {
      * @param claimed   完成目标是否由首个写调用自动记录
      * @param writable  技能是否有写工具
      * @param delegated 是否为委派前置节点
-     * @param result    节点结论；可空
+     * @param result    节点结论；超限时为 null
      * @param ref       结论的引用标记；没有结论时为 null
-     * @param truncated 结论被截短时为 true；否则为 null
-     * @param evidence  节点最近的成功调用摘要
+     * @param truncated 结论过长未给出 result 时为 true；否则为 null
+     * @param evidence  节点最近的成功调用
      * @param tables    附带的数据表格概要，不含行数据；没有时为 {@code null}
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -299,12 +313,19 @@ public final class DefaultGoalGate implements GoalGate {
                             @Nullable String ref, @Nullable Boolean truncated, List<GoalNodeSummary.Call> evidence,
                             @Nullable List<GoalNodeSummary.TableBrief> tables) {
 
-        static NodeView from(GoalNodeSummary node, String ref, int maxChars) {
-            String clipped = clip(node.result(), maxChars);
+        static NodeView from(GoalNodeSummary node, String ref, int itemLimit, TokenMeter tokenMeter) {
+            String result = Strings.blankToNull(node.result());
             List<GoalNodeSummary.TableBrief> tables = node.tables();
-            return new NodeView(node.title(), clip(node.objective(), maxChars), node.status().name(), node.target(),
-                node.claimed(), node.writable(), node.delegated(), clipped, Objects.isNull(clipped) ? null : ref,
-                truncatedFlag(node.result(), clipped), node.evidence(), tables.isEmpty() ? null : tables);
+            if (Objects.isNull(result)) {
+                return new NodeView(node.title(), node.objective(), node.status().name(), node.target(),
+                    node.claimed(), node.writable(), node.delegated(), null, null, null, node.evidence(),
+                    tables.isEmpty() ? null : tables);
+            }
+            // 不超过单条上限给全文；超过时不给 result，只给 ref 并标 truncated
+            boolean over = tokenMeter.count(result) > itemLimit;
+            return new NodeView(node.title(), node.objective(), node.status().name(), node.target(),
+                node.claimed(), node.writable(), node.delegated(), over ? null : result, ref,
+                over ? Boolean.TRUE : null, node.evidence(), tables.isEmpty() ? null : tables);
         }
     }
 
@@ -316,37 +337,12 @@ public final class DefaultGoalGate implements GoalGate {
      */
     private record DialogueView(@Nullable String role, @Nullable String text) {
 
-        static DialogueView from(DialogueMessage turn, int maxChars) {
+        static DialogueView from(DialogueMessage turn) {
             // 答复上的生成附件也要带上文件 ID 或状态
             String text = ReactPrompt.joinUserInput(turn.getText(), turn.getAttachments());
             return new DialogueView(Objects.isNull(turn.getRole()) ? null : turn.getRole().name(),
-                clip(text, maxChars));
+                Strings.blankToNull(text));
         }
-    }
-
-    /**
-     * 提示用截断。
-     *
-     * @param text 原文；可空
-     * @param max  最大字符数
-     * @return 去空白并截断后的文本；空白为 {@code null}
-     */
-    private static @Nullable String clip(@Nullable String text, int max) {
-        return Strings.isBlank(text) ? null : RuntimeUtils.clip(text.trim(), max);
-    }
-
-    /**
-     * 结论是否因上限被截短。
-     *
-     * @param original 原文；可空
-     * @param clipped  截断结果；可空
-     * @return 被截短时为 {@code true}；否则为 {@code null}
-     */
-    private static @Nullable Boolean truncatedFlag(@Nullable String original, @Nullable String clipped) {
-        if (Strings.isBlank(original) || Objects.isNull(clipped)) {
-            return null;
-        }
-        return original.trim().length() > clipped.length() ? Boolean.TRUE : null;
     }
 
     /**

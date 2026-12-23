@@ -107,8 +107,7 @@ public class TaskGraphNodeDto extends BaseDto {
     /**
      * 节点结论：完成时给用户的结论
      */
-    @Size(max = 2000)
-    @Schema(description = "节点结论：完成时给用户的结论", maxLength = 2000)
+    @Schema(description = "节点结论：完成时给用户的结论")
     private String result;
 
     /**

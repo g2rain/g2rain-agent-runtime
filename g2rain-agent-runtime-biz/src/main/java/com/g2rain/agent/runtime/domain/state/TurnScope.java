@@ -392,7 +392,7 @@ public interface TurnScope {
     void shareSession(String key, Sourced<?> value);
 
     /**
-     * 标记任务结束；persist 成功后才删任务组、写 records。
+     * 标记任务结束；persist 成功后才删任务键、写 records。
      *
      * @param status       终态
      * @param finalMessage 收口文案

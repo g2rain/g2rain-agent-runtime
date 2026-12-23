@@ -1,7 +1,9 @@
 package com.g2rain.agent.runtime.engine.flow.react;
 
+import com.g2rain.agent.runtime.config.RuntimeProperties;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.NodeAction;
+import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.support.token.TokenMeter;
 import com.g2rain.agent.runtime.support.trace.Trace;
@@ -15,8 +17,8 @@ import com.g2rain.model.nexus.schema.ChatMessage;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,9 +27,11 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 节点历史编辑：超预算时从旧轮次把工具结果换成存根，仍超再省略旧轮次的说明文字。
+ * 节点历史编辑：超预算时从旧轮次把成功的业务工具结果换成引用，仍超再省略旧轮次的说明文字。
  *
  * <p>一轮是一条 assistant 消息和紧跟其后的 tool 消息，整组一起处理，不拆开。最近若干轮保持原样。
+ * 未成功（失败、被拒、超时）的结果保持原文，避免丢掉失败原因与下一步。
+ * 压缩到预算的 {@code historyTargetRatio} 比例为止，避免每轮都压缩。
  * 不修改调用方传入的列表；没有发生编辑时返回原列表。</p>
  *
  * @author alpha
@@ -58,22 +62,7 @@ public class HistoryCompactor {
     private static final String AFTER = "after";
 
     /**
-     * 存根上的证据 id。
-     */
-    private static final String EVIDENCE_ID = "evidenceId";
-
-    /**
-     * 存根上的结果摘要。
-     */
-    private static final String BRIEF = "brief";
-
-    /**
-     * 存根标记。
-     */
-    private static final String STUB = "stub";
-
-    /**
-     * 序列化存根。
+     * 序列化引用。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
 
@@ -83,12 +72,17 @@ public class HistoryCompactor {
     private final TokenMeter tokenMeter;
 
     /**
+     * 历史目标比例与引用结构配置。
+     */
+    private final RuntimeProperties runtimeProperties;
+
+    /**
      * 编辑消息列表。未超出预算、没有可编辑的旧轮次、或编辑后内容没有变化时，返回原列表。
      *
      * @param messages      按轮次排好的消息；不修改
      * @param historyBudget 历史 token 预算
      * @param keepRounds    从列表末尾保留的轮数，这些轮次不编辑
-     * @param evidence      本节点证据头，用来填存根的摘要；可空
+     * @param evidence      本节点证据头，用来识别业务工具结果；可空
      * @param actions       本节点动作，按调用 id 取摘要；可空
      * @return 编辑后的新列表；未编辑时为入参本身
      */
@@ -111,14 +105,19 @@ public class HistoryCompactor {
         if (editable == 0) {
             return messages;
         }
+        // 压缩目标：预算 × 比例，攒出余量避免下一轮立刻再压
+        int target = Math.max(1, (int) (budget * runtimeProperties.getReact().getHistoryTargetRatio()));
         List<ChatMessage> edited = new ArrayList<>(messages);
         Map<String, EvidenceHead> heads = headsOf(evidence);
         Map<String, NodeAction> byCall = actionsOf(actions);
-        // 第一步：旧轮次的工具结果换成存根
-        boolean changed = stubTools(edited, rounds, editable, heads, byCall);
-        // 第二步：换完仍超，省略旧轮次 assistant 的说明文字，工具调用保留
-        if (tokenMeter.count(edited) > budget) {
-            changed = omitText(edited, rounds, editable) || changed;
+        int tokens = before;
+        // 第一步：从最旧轮次把工具结果换成引用，降到目标以下就停
+        boolean changed = replaceTools(edited, rounds, editable, heads, byCall, target, tokens);
+        tokens = tokenMeter.count(edited);
+        // 第二步：换完仍超预算，省略旧轮次 assistant 的说明文字，降到目标以下就停
+        if (tokens > budget) {
+            changed = omitText(edited, rounds, editable, target, tokens) || changed;
+            tokens = tokenMeter.count(edited);
         }
         // 第三步：仍超也到此为止，不再拆最近的轮次
         if (!changed) {
@@ -127,33 +126,46 @@ public class HistoryCompactor {
         Trace.at(TraceStage.REACT, EVENT)
             .kv(ROUNDS, editable)
             .kv(BEFORE, before)
-            .kv(AFTER, tokenMeter.count(edited))
+            .kv(AFTER, tokens)
             .info();
         return edited;
     }
 
     /**
-     * 把旧轮次的 tool 消息换成存根。新消息写进副本，不改原来的消息对象。
+     * 从最旧轮次开始把 tool 消息换成引用或省略句，合计降到目标以下就停。
      *
      * @param copy     消息副本
      * @param rounds   轮次下标
      * @param editable 从开头算起可编辑的轮数
      * @param heads    证据 id 到证据头
      * @param actions  调用 id 到节点动作
+     * @param target   压缩目标 token
+     * @param tokens   编辑前的合计 token
      * @return 有消息被换过为 {@code true}
      */
-    private boolean stubTools(List<ChatMessage> copy, List<Round> rounds, int editable, Map<String, EvidenceHead> heads,
-                              Map<String, NodeAction> actions) {
+    private boolean replaceTools(List<ChatMessage> copy, List<Round> rounds, int editable,
+                                 Map<String, EvidenceHead> heads, Map<String, NodeAction> actions,
+                                 int target, int tokens) {
         boolean changed = false;
-        for (int r = 0; r < editable; r++) {
+        int current = tokens;
+        RuntimeProperties.React react = runtimeProperties.getReact();
+        for (int r = 0; r < editable && current > target; r++) {
             Round round = rounds.get(r);
-            for (int i = round.start + 1, end = round.end; i < end; i++) {
+            for (int i = round.start + 1; i < round.end && current > target; i++) {
                 ChatMessage tool = copy.get(i);
-                String stub = stubOf(tool, heads, actions);
-                if (stub.equals(Objects.toString(tool.getContent(), ""))) {
+                String content = Objects.toString(tool.getContent(), "");
+                String replacement = replacementOf(tool, content, heads, actions, react);
+                if (replacement.equals(content)) {
                     continue;
                 }
-                copy.set(i, withContent(tool, stub));
+                int before = tokenMeter.count(content);
+                int after = tokenMeter.count(replacement);
+                // 换成引用后并不更短则保持原样
+                if (after >= before) {
+                    continue;
+                }
+                copy.set(i, withContent(tool, replacement));
+                current += after - before;
                 changed = true;
             }
         }
@@ -161,41 +173,62 @@ public class HistoryCompactor {
     }
 
     /**
-     * 旧轮次 assistant 的自由文字换成省略说明。没有文字，或已经是这句说明时跳过。
+     * 从最旧轮次开始把 assistant 的自由文字换成省略说明，降到目标以下就停。
      *
      * @param copy     消息副本
      * @param rounds   轮次下标
      * @param editable 从开头算起可编辑的轮数
+     * @param target   压缩目标 token
+     * @param tokens   当前合计 token
      * @return 有消息被换过为 {@code true}
      */
-    private static boolean omitText(List<ChatMessage> copy, List<Round> rounds, int editable) {
+    private boolean omitText(List<ChatMessage> copy, List<Round> rounds, int editable, int target, int tokens) {
         boolean changed = false;
+        int current = tokens;
         String omitted = ModelHint.HISTORY_TEXT_OMITTED.text();
-        for (int r = 0; r < editable; r++) {
+        for (int r = 0; r < editable && current > target; r++) {
             int index = rounds.get(r).start;
             ChatMessage assistant = copy.get(index);
-            if (Strings.isBlank(assistant.getContent()) || omitted.equals(assistant.getContent())) {
+            String content = Objects.toString(assistant.getContent(), "");
+            if (Strings.isBlank(content) || omitted.equals(content)) {
+                continue;
+            }
+            int before = tokenMeter.count(content);
+            int after = tokenMeter.count(omitted);
+            if (after >= before) {
                 continue;
             }
             copy.set(index, withContent(assistant, omitted));
+            current += after - before;
             changed = true;
         }
         return changed;
     }
 
     /**
-     * 一条 tool 消息的存根：有证据头时用证据摘要；对应动作是摘要时用那一句；其余调用用省略句。
+     * 一条 tool 消息的替换正文：业务工具换成证据引用；有读取说明的用说明；其余用省略句。
      *
      * @param tool    tool 消息
+     * @param content 当前正文
      * @param heads   证据 id 到证据头
      * @param actions 调用 id 到节点动作
-     * @return 替换后的正文
+     * @param react   引用结构配置
+     * @return 替换后的正文；应保持原样时等于 {@code content}
      */
-    private static String stubOf(ChatMessage tool, Map<String, EvidenceHead> heads, Map<String, NodeAction> actions) {
+    private String replacementOf(ChatMessage tool, String content, Map<String, EvidenceHead> heads,
+                                 Map<String, NodeAction> actions, RuntimeProperties.React react) {
         String callId = Objects.toString(tool.getToolCallId(), "");
         EvidenceHead head = heads.get(callId);
         if (Objects.nonNull(head)) {
-            return stubJson(head.evidenceId(), Objects.toString(head.resultBrief(), ""));
+            // 失败、被拒、超时保留原文，里面是失败原因与下一步
+            if (!head.done()) {
+                return content;
+            }
+            // 已经是引用则保持原样
+            if (isRef(content)) {
+                return content;
+            }
+            return evidenceRef(head.evidenceId(), content, react);
         }
         NodeAction action = actions.get(callId);
         if (Objects.nonNull(action) && action.recap()) {
@@ -205,18 +238,38 @@ public class HistoryCompactor {
     }
 
     /**
-     * 业务工具存根：证据 id、结果摘要、存根标记。
+     * 把当前正文收成与工具观测相同的证据引用。
      *
      * @param evidenceId 证据 id
-     * @param brief      结果摘要
-     * @return JSON 文本
+     * @param content    消息现有正文
+     * @param react      引用结构配置
+     * @return 引用 JSON 文本
      */
-    private static String stubJson(String evidenceId, String brief) {
-        ObjectNode node = JsonNodeFactory.instance.objectNode();
-        node.put(EVIDENCE_ID, evidenceId);
-        node.put(BRIEF, brief);
-        node.put(STUB, true);
-        return JSON.obj2str(node);
+    private static String evidenceRef(String evidenceId, String content, RuntimeProperties.React react) {
+        JsonNode data;
+        try {
+            data = JSON.parse(content);
+        } catch (RuntimeException _) {
+            data = JsonNodeFactory.instance.stringNode(content);
+        }
+        return JSON.obj2str(EvidenceView.of(evidenceId, "", data, react));
+    }
+
+    /**
+     * 正文是否已是证据引用；只负责解析文本，判定交给 {@link EvidenceView#isRef}。
+     *
+     * @param content 消息正文
+     * @return 已是引用为 {@code true}
+     */
+    private static boolean isRef(String content) {
+        if (Strings.isBlank(content)) {
+            return false;
+        }
+        try {
+            return EvidenceView.isRef(JSON.parse(content));
+        } catch (RuntimeException _) {
+            return false;
+        }
     }
 
     /**

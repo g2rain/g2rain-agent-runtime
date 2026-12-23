@@ -70,7 +70,7 @@ public class PlanDrafter {
 
 
     /**
-     * 调模型按用户目标与候选技能排出步骤；解析/校验失败返回 {@code null}。
+     * 调模型按用户目标与候选技能排出步骤。
      *
      * <p>输入数据字段用途见 {@link PlanView}；提示词见 {@link PlanPrompt}。
      *
@@ -78,7 +78,7 @@ public class PlanDrafter {
      * @param candidates 候选技能
      * @param skillByKey 按 skillKey 查找完整技能
      * @param goal       规划目标
-     * @return 计划步骤；解析或校验失败则为 {@code null}
+     * @return 计划步骤；{@code null} 表示调用、解析或校验失败，空列表表示模型判定做不了
      */
     @Nullable List<PlanStep> draft(TurnContext ctx, List<SkillItem> candidates, Map<String, Skill> skillByKey, String goal) {
         try {
@@ -137,7 +137,7 @@ public class PlanDrafter {
      * @param answer        模型规划 JSON；可空
      * @param allowedSkills 允许使用的 skillKey
      * @param skillByKey    按 skillKey 查找完整技能
-     * @return 合法步骤列表；无法采用则为 {@code null}
+     * @return 合法步骤列表；{@code null} 表示调用、解析或校验失败，空列表表示模型判定做不了
      */
     private @Nullable List<PlanStep> resolve(@Nullable LlmPlanAnswer answer, Set<String> allowedSkills,
                                              Map<String, Skill> skillByKey) {
@@ -146,8 +146,12 @@ public class PlanDrafter {
         }
 
         List<LlmPlanNode> planNodes = answer.nodes();
-        if (Collections.isEmpty(planNodes)) {
+        // nodes 缺失：当作解析失败；空数组：模型判定现有技能做不了
+        if (Objects.isNull(planNodes)) {
             return null;
+        }
+        if (planNodes.isEmpty()) {
+            return List.of();
         }
 
         List<PlanStep> nodes = new ArrayList<>();

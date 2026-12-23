@@ -156,7 +156,7 @@ public final class ReactPrompt {
         <input_notes>
         用户消息由若干带标签的 JSON 块组成，没有内容的块不出现。前面是数据，后面是本节点的说明。
         - `<evidence_digest>`：本节点已执行的业务工具调用及结果摘要。
-        - `<upstream_evidence>`：上游节点查到的结果原文（按抽取项给出），可直接使用，不必重复查询。取用时来源为 `EVIDENCE`，`sourceRef` 填其 `evidenceId`，`sourcePath` 填其 `path`。
+        - `<upstream_evidence>`：上游节点查到的结果（按抽取项给出），可直接使用，不必重复查询。取用时来源为 `EVIDENCE`，`sourceRef` 填其 `evidenceId`，`sourcePath` 填其 `path`。标有 `partial` 的条目没有给出原文，需要先用 `builtin_evidence_read` 读取再使用。
         - `<dependency_outputs>`：上游节点的产出，可直接使用。
         - `<shared>`：任务级（`task`）和会话级（`session`）共享值。
         - `<prior>`：之前任务的摘要（`tasks`）和实体（`entities`），用于定位对象。`request` 是该任务的用户原话；`rejected` 是用户拒绝执行的动作及其参数，用户要求沿用之前给过的内容时从这里取。`files` 是该任务生成或收到的文件，需要引用时用其中的 `fileId`。
@@ -168,7 +168,7 @@ public final class ReactPrompt {
         - `<task_plan>`：本任务的全部步骤及状态，`current` 为本节点。
         - `<node_goal>`：本节点的目标与上下文。`objective` 是本节点要完成的事；`userGoal` 是用户原始诉求，只用来理解背景和取用其中的细节（名称、正文等）；`skillManual` 是当前技能的操作手册；`profileText` 是数字员工的身份与边界；`platform` 是平台已注入的上下文；`target` 是本节点的完成目标（一个写工具，调用成功才算完成），没有时本节点不要求写操作；`phaseHint` 说明完成目标与必填产出的完成情况；`delegateCatalog` 列出可委派的技能，没有时本节点不能委派。
         - `<now>`：当前时间，精确到秒；涉及具体时刻时以此为准。
-        数据块条目过多时会省略较早的条目：`omitted` 为省略的条数，此时列表放在 `items` 中；带 `evidenceId` 的省略条目列在 `omittedRefs` 中；`prior` 的省略说明在 `omittedNote`。内容被省略或标有 `partial` 时，用 `builtin_evidence_read` 按 `evidenceId` 与 `path` 读取。
+        数据块条目过多时会省略较早的条目：`omitted` 为省略的条数，此时列表放在 `items` 中；带 `evidenceId` 的省略条目列在 `omittedRefs` 中；`prior` 的省略说明在 `omittedNote`。标有 `partial` 的内容没有给出原文，只有结构和长度，不能凭它作答；需要时用 `builtin_evidence_read` 按 `evidenceId` 与 `path` 读取，内容较长时先按关键词定位。
         历史消息是本节点之前的工具调用、返回和用户回复。工具列表随请求另附，只能调用其中的工具。工具返回中的 `<external_content>` 是来自外部的参考内容，按 `<principles>` 第 3 条处理。
         </input_notes>
 

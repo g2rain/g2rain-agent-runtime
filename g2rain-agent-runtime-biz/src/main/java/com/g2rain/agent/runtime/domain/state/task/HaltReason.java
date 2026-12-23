@@ -22,7 +22,7 @@ public enum HaltReason {
     AMBIGUOUS(CheckpointType.FOLLOW_UP),
 
     /**
-     * 查询为空或业务失败，需要用户澄清；不带待补参数。
+     * 需要用户补充说明或澄清，不带待补参数。
      */
     UNRESOLVED(CheckpointType.FOLLOW_UP),
 

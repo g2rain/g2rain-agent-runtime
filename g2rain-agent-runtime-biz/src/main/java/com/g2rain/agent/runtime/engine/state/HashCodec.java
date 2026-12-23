@@ -12,7 +12,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -25,11 +24,6 @@ import java.util.Set;
  * @since 2026/10/3
  */
 public final class HashCodec {
-
-    /**
-     * 组内 Hash 的存在占位字段（字段名为空串，值为空串）。
-     */
-    public static final String MARK = "";
 
     /**
      * 属性与嵌套 JSON 编解码。
@@ -53,7 +47,7 @@ public final class HashCodec {
         Set<String> ignored = Set.of(skip);
         Map<String, String> hash = new LinkedHashMap<>();
         for (Map.Entry<String, JsonNode> property : JSON.obj2node(obj).properties()) {
-            // null 属性不写入：与上次确认内容对比后由 flush 发 HDEL
+            // null 属性不写入：整份覆盖时旧字段由 DEL 清掉
             if (ignored.contains(property.getKey()) || property.getValue().isNull()) {
                 continue;
             }
@@ -70,7 +64,7 @@ public final class HashCodec {
      * @param hash Redis hGetAll
      * @param type 目标类型
      * @param <T>  类型
-     * @return 对象；hash 空、或只有 {@link #MARK} 占位时为 {@code null}
+     * @return 对象；hash 空、或没有任何可解析字段时为 {@code null}
      */
     public static <T> @Nullable T toObject(Map<String, String> hash, Class<T> type) {
         if (Collections.isEmpty(hash)) {
@@ -80,8 +74,8 @@ public final class HashCodec {
         boolean any = false;
         ObjectNode object = JsonNodeFactory.instance.objectNode();
         for (Map.Entry<String, String> entry : hash.entrySet()) {
-            // 占位字段不参与反序列化；没有任何真实字段时整对象视为空
-            if (Objects.equals(entry.getKey(), MARK) || Strings.isBlank(entry.getValue())) {
+            // 空值字段跳过；没有任何真实字段时整对象视为空
+            if (Strings.isBlank(entry.getValue())) {
                 continue;
             }
             any = true;

@@ -161,15 +161,6 @@ public final class MemoryStateStore implements StateStore {
     }
 
     @Override
-    public @Nullable String hGet(String key, String field) {
-        Entry entry = entries.get(key);
-        if (Objects.isNull(entry)) {
-            return null;
-        }
-        return entry.hash.get(field);
-    }
-
-    @Override
     public List<String> lRange(String key, long start, long end) {
         Entry entry = entries.get(key);
         if (Objects.isNull(entry) || Collections.isEmpty(entry.list)) {
@@ -187,17 +178,6 @@ public final class MemoryStateStore implements StateStore {
     }
 
     @Override
-    public long countExisting(List<String> keys) {
-        long count = 0L;
-        for (int i = 0, j = keys.size(); i < j; i++) {
-            if (entries.containsKey(keys.get(i))) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    @Override
     public void del(String... keys) {
         for (int i = 0, j = keys.length; i < j; i++) {
             entries.remove(keys[i]);
@@ -205,7 +185,7 @@ public final class MemoryStateStore implements StateStore {
     }
 
     /**
-     * 直接写入 Hash 字段（测试装载热组用）。
+     * 直接写入 Hash 字段（测试装载热态用）。
      *
      * @param key   Hash key
      * @param field 字段
@@ -243,7 +223,7 @@ public final class MemoryStateStore implements StateStore {
     }
 
     /**
-     * 直接写入 String（测试装载热组用）。
+     * 直接写入 String（测试装载热态用）。
      *
      * @param key   key
      * @param value 值

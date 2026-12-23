@@ -114,6 +114,52 @@ class MediaGenerationPollRunnerTest {
         verify(gateway, never()).queryVideo(any());
     }
 
+    @Test
+    void poll_importFailed_keepsGenerating() {
+        MediaGenerationPo row = generating(13L, "task-4", Moments.now().plusMinutes(10));
+        VideoGenerationResponse response = new VideoGenerationResponse();
+        response.setStatus("completed");
+        response.setUrl("https://cdn.example/v.mp4");
+        when(gateway.queryVideo("task-4")).thenReturn(response);
+        when(files.importFromUrl(any())).thenReturn(
+            Result.error(com.g2rain.common.exception.ErrorKind.UNAVAILABLE, "import-down", "import failed"));
+
+        runPoll(List.of(row));
+
+        verify(dao, never()).updateWithoutIsolation(any());
+    }
+
+    @Test
+    void poll_importThrows_keepsGenerating() {
+        MediaGenerationPo row = generating(14L, "task-5", Moments.now().plusMinutes(10));
+        VideoGenerationResponse response = new VideoGenerationResponse();
+        response.setStatus("completed");
+        response.setUrl("https://cdn.example/v.mp4");
+        when(gateway.queryVideo("task-5")).thenReturn(response);
+        when(files.importFromUrl(any())).thenThrow(new RuntimeException("import boom"));
+
+        runPoll(List.of(row));
+
+        verify(dao, never()).updateWithoutIsolation(any());
+    }
+
+    @Test
+    void poll_completedWithoutUrl_marksFailed() {
+        MediaGenerationPo row = generating(15L, "task-6", Moments.now().plusMinutes(10));
+        VideoGenerationResponse response = new VideoGenerationResponse();
+        response.setStatus("completed");
+        response.setUrl("  ");
+        when(gateway.queryVideo("task-6")).thenReturn(response);
+
+        runPoll(List.of(row));
+
+        ArgumentCaptor<MediaGenerationPo> captor = ArgumentCaptor.forClass(MediaGenerationPo.class);
+        verify(dao).updateWithoutIsolation(captor.capture());
+        assertThat(captor.getValue().getStatus()).isEqualTo(AttachmentStatus.FAILED.name());
+        assertThat(captor.getValue().getErrorCode()).isEqualTo(RuntimeErrorCode.MEDIA_GENERATION_FAILED.code());
+        verify(files, never()).importFromUrl(any());
+    }
+
     private void runPoll(List<MediaGenerationPo> rows) {
         when(dao.selectListWithoutIsolation(any())).thenReturn(rows);
         try (MockedStatic<PageContext> pageContext = mockStatic(PageContext.class);

@@ -15,7 +15,6 @@ import com.g2rain.agent.runtime.domain.tool.ToolResult;
 import com.g2rain.agent.runtime.dto.ToolCallRecordDto;
 import com.g2rain.agent.runtime.engine.state.repo.CallRepository;
 import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
-import com.g2rain.agent.runtime.engine.store.StateStore;
 import com.g2rain.agent.runtime.enums.ModelHint;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.ArgsBrief;
@@ -80,11 +79,6 @@ public class EvidenceFlow {
     private final RuntimeProperties properties;
 
     /**
-     * 读任务级写证据索引。
-     */
-    private final StateStore store;
-
-    /**
      * 冷库落库（含写调用前任务壳）。
      */
     private final RuntimeStatePersistence persistence;
@@ -94,16 +88,14 @@ public class EvidenceFlow {
      * @param payloads    报文仓储
      * @param flushPlan   热态刷新
      * @param properties  摘要与报文上限
-     * @param store       热态
      * @param persistence 冷库落库
      */
     public EvidenceFlow(CallRepository calls, PayloadRepository payloads, TurnFlushPlan flushPlan,
-                        RuntimeProperties properties, StateStore store, RuntimeStatePersistence persistence) {
+                        RuntimeProperties properties, RuntimeStatePersistence persistence) {
         this.calls = calls;
         this.payloads = payloads;
         this.flushPlan = flushPlan;
         this.properties = properties;
-        this.store = store;
         this.persistence = persistence;
     }
 
@@ -161,7 +153,7 @@ public class EvidenceFlow {
     /**
      * 任务内同工具 + 生效幂等键的有效证据（STARTED / 算成功的 SUCCESS / UNKNOWN / UNKNOWN_PRE_CALL）。
      * FAILED / CANCELLED / SUCCESS 且 businessOk=false 不命中，允许重试。
-     * <p>先看本节点，再按写索引 HGET {@code task:writes}，不打开其他节点空间。</p>
+     * <p>先看本节点，再查本任务其他已挂上的节点，最后回落 MySQL。</p>
      *
      * @param node     当前节点
      * @param toolName 工具名
@@ -175,22 +167,21 @@ public class EvidenceFlow {
         if (local.isPresent()) {
             return local;
         }
-        // 本节点没有再查任务写索引，避免打开全图节点空间
+        // 本节点没有再查本任务其他节点的内存证据
+        for (DefaultNodeScope other : node.turn().nodes().values()) {
+            if (Objects.equals(other.nodeId(), node.nodeId())) {
+                continue;
+            }
+            Optional<EvidenceHead> hit = other.evidence().stream()
+                .filter(head -> isLiveDuplicate(head, toolName, key))
+                .findFirst();
+            if (hit.isPresent()) {
+                return hit;
+            }
+        }
         String taskId = node.turn().task().map(TaskMetadata::getTaskId).orElse(null);
         if (Strings.isBlank(taskId)) {
             return Optional.empty();
-        }
-        SessionKeys keys = SessionKeys.of(node.turn());
-        String raw;
-        try {
-            raw = store.hGet(keys.writes(taskId), WriteIndexEntry.field(toolName, key));
-        } catch (RuntimeException e) {
-            log.error("failed to findLiveEvidence", e);
-            throw new BusinessException(RuntimeErrorCode.STATE_UNAVAILABLE);
-        }
-        WriteIndexEntry entry = JSON.str2obj(raw, WriteIndexEntry.class);
-        if (Objects.nonNull(entry) && entry.live() && Strings.isNotBlank(entry.evidenceId())) {
-            return Optional.of(EvidenceHead.indexed(entry.evidenceId(), toolName, entry.status(), entry.businessOk(), key));
         }
         return calls.findLiveWrite(taskId, toolName, key);
     }

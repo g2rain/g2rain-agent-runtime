@@ -12,7 +12,7 @@ import lombok.Getter;
  *
  * <pre>{@code
  * String lock = RedisKeys.LOCK.format(conversationId);
- * String meta = RedisKeys.METADATA.format(tenantId, conversationId, taskId);
+ * String task = RedisKeys.TASK.format(tenantId, conversationId, taskId);
  * }</pre>
  *
  * @author alpha
@@ -58,44 +58,9 @@ public enum RedisKeys {
     ENTITIES("g2rain:rt:{%s:%s}:entities"),
 
     /**
-     * 任务元数据 Hash：粗状态、当前节点、Agent 等哨兵字段。
+     * 任务热状态 Hash：元数据、图、断点、共享、前情、节点空间与证据整份存放。
      */
-    METADATA("g2rain:rt:{%s:%s}:task:%s:metadata"),
-
-    /**
-     * 任务图 Hash：节点与边的热态。
-     */
-    GRAPH("g2rain:rt:{%s:%s}:task:%s:graph"),
-
-    /**
-     * 任务检查点：挂起原因、允许的恢复动作和待处理内容。
-     */
-    CHECKPOINT("g2rain:rt:{%s:%s}:task:%s:checkpoint"),
-
-    /**
-     * 任务级共享 Hash：本 Task 内节点之间可见的任务记忆。
-     */
-    SHARED("g2rain:rt:{%s:%s}:task:%s:shared"),
-
-    /**
-     * 任务前情：上一 Task 留给下一 Task 的可过期衔接包。
-     */
-    PRIOR("g2rain:rt:{%s:%s}:task:%s:prior"),
-
-    /**
-     * 任务级写证据索引 Hash（field = toolName|idempotencyKey）。
-     */
-    WRITES("g2rain:rt:{%s:%s}:task:%s:writes"),
-
-    /**
-     * 节点空间 Hash：本节点的任务记忆、草稿和产出。
-     */
-    SPACE("g2rain:rt:{%s:%s}:task:%s:node:%s:space"),
-
-    /**
-     * 节点证据摘要 Hash：工具调用的轻量索引。
-     */
-    EVIDENCE("g2rain:rt:{%s:%s}:task:%s:node:%s:evidence"),
+    TASK("g2rain:rt:{%s:%s}:task:%s"),
 
     /**
      * 证据报文正文：超大原始载荷按 payloadId 单独存放。

@@ -5,22 +5,31 @@ import com.g2rain.agent.runtime.domain.graph.NodeStatus;
 import com.g2rain.agent.runtime.domain.graph.TaskGraph;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.state.ConversationFence;
+import com.g2rain.agent.runtime.domain.state.Source;
+import com.g2rain.agent.runtime.domain.state.Sourced;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
+import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
+import com.g2rain.agent.runtime.domain.state.task.EvidenceStatus;
+import com.g2rain.agent.runtime.domain.state.task.FailureKind;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
+import com.g2rain.agent.runtime.domain.state.task.TaskCheckpoint;
 import com.g2rain.agent.runtime.domain.state.task.TaskMetadata;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
 import com.g2rain.agent.runtime.domain.state.task.TaskStatus;
-import com.g2rain.agent.runtime.engine.state.repo.PayloadRepository;
 import com.g2rain.agent.runtime.engine.store.FlushOp;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
+import com.g2rain.agent.runtime.spec.SideEffect;
+import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.common.exception.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.JsonNodeFactory;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,10 +37,9 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
 
 /**
- * 占位写入、整组 TTL、收尾原子化：T11、T13、V5～V7、W1～W5。
+ * 任务 Hash 整份写入、体积上限、收尾删除与栅栏。
  *
  * @author alpha
  * @since 2026/11/22
@@ -52,8 +60,6 @@ class TurnFlushPlanTest {
 
     private static final String N2 = "n2";
 
-    private static final String N3 = "n3";
-
     private MemoryStateStore store;
 
     private RuntimeProperties properties;
@@ -64,86 +70,89 @@ class TurnFlushPlanTest {
     void setUp() {
         store = new MemoryStateStore();
         properties = new RuntimeProperties();
-        SpaceCodec spaces = new SpaceCodec(mock(PayloadRepository.class), properties);
-        GroupTtl groupTtl = new GroupTtl(properties);
-        plan = new TurnFlushPlan(store, properties, spaces, groupTtl);
+        plan = new TurnFlushPlan(store, properties);
     }
 
-    /** T11：3 节点只打开 1 个；断点/前情 SET ""；MARK 齐全；末次 TTL 正确。 */
+    /** 终态任务也整份写入：落库前最后一次 Redis 写入失败时，下一轮能读到已结束状态。 */
     @Test
-    void t11_ops_marksAndTtlForAllNodes() {
-        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1, N2, N3));
-        turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
-
-        List<FlushOp> ops = plan.ops(turn, SessionKeys.of(turn));
-        SessionKeys keys = SessionKeys.of(turn);
-
-        assertThat(findSet(ops, keys.checkpoint(TASK))).isEqualTo("");
-        assertThat(findSet(ops, keys.prior(TASK))).isEqualTo("");
-        assertThat(hasMark(ops, keys.shared(TASK))).isTrue();
-        assertThat(hasMark(ops, keys.writes(TASK))).isTrue();
-        assertThat(hasMark(ops, keys.space(TASK, N1))).isTrue();
-        assertThat(hasMark(ops, keys.evidence(TASK, N1))).isTrue();
-        assertThat(hasMark(ops, keys.space(TASK, N2))).isTrue();
-        assertThat(hasMark(ops, keys.evidence(TASK, N2))).isTrue();
-        assertThat(hasMark(ops, keys.space(TASK, N3))).isTrue();
-        assertThat(hasMark(ops, keys.evidence(TASK, N3))).isTrue();
-
-        long runningMs = properties.getState().getTaskTtlRunning().toMillis();
-        long sentinelMs = runningMs - properties.getState().getSentinelGap().toMillis();
-        Map<String, Long> lastTtl = lastExpireTtl(ops);
-        List<String> groupKeys = keys.group(TASK, turn.graph());
-        for (int i = 0, j = groupKeys.size(); i < j; i++) {
-            String key = groupKeys.get(i);
-            long expected = Objects.equals(key, keys.metadata(TASK)) ? sentinelMs : runningMs;
-            assertThat(lastTtl.get(key)).as(key).isEqualTo(expected);
-        }
-        assertThat(Duration.ofMillis(sentinelMs))
-            .isEqualTo(Duration.ofHours(24).minus(Duration.ofMinutes(10)));
-    }
-
-    /** T13：finish 删除整组 + 报文；只 flush 一次。 */
-    @Test
-    void t13_finish_deletesGroupAndPayloads() {
-        TaskGraph graph = graph(N1, N2);
-        DefaultTurnScope turn = turn(TaskStatus.SUCCEEDED, graph);
+    void apply_terminalTask_writesTaskHash() {
+        DefaultTurnScope turn = turn(TaskStatus.SUCCEEDED, graph(N1));
+        turn.nodeOrCreate(N1);
         seedVersion(turn);
-        turn.putPayload("p1", JsonNodeFactory.instance.objectNode());
-        turn.putPayload("p2", JsonNodeFactory.instance.objectNode());
-        TaskRecord record = recordOf(TASK, TaskStatus.SUCCEEDED);
-
-        plan.finish(turn, Map.of(TASK, record));
-
-        SessionKeys keys = SessionKeys.of(turn);
-        Set<String> deleted = deletedKeys(store.lastFlushOps());
-        Set<String> expected = new HashSet<>(keys.group(TASK, graph));
-        expected.add(keys.payload(TASK, "p1"));
-        expected.add(keys.payload(TASK, "p2"));
-        assertThat(deleted).containsAll(expected);
-        assertThat(store.flushCount()).isEqualTo(1);
-    }
-
-    /** V5：状态改动很小 + 约 900KB 引号报文 → 不抛；flush 列表含报文 SET。 */
-    @Test
-    void v5_apply_largePayloadExcludedFromFlushCap() {
-        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
-        turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
-        seedVersion(turn);
-        String evidenceId = "big-payload";
-        turn.putPayload(evidenceId, JsonNodeFactory.instance.textNode("\"".repeat(450_000)));
-
         plan.apply(turn);
 
-        SessionKeys keys = SessionKeys.of(turn);
-        assertThat(findSet(store.lastFlushOps(), keys.payload(TASK, evidenceId))).isNotNull();
+        Map<String, String> hash = store.hGetAll(SessionKeys.of(turn).task(TASK));
+        assertThat(StateCodec.metadata(hash.get(StateCodec.FIELD_METADATA)).getStatus())
+            .isEqualTo(TaskStatus.SUCCEEDED);
+        assertThat(hasHsetKey(store.lastFlushOps(), SessionKeys.of(turn).task(TASK))).isTrue();
     }
 
-    /** V6：状态改动本身超过 flush-max-bytes → STATE_WRITE_FAILED。 */
+    /** 任务状态写入后再读入，元数据、图、断点、共享值、前情、节点空间、证据完全一致。 */
     @Test
-    void v6_apply_stateOverFlushMax_throws() {
+    void apply_taskHash_roundTripEquals() {
+        DefaultTurnScope turn = filledTurn();
+        seedVersion(turn);
+        plan.apply(turn);
+
+        Map<String, String> hash = store.hGetAll(SessionKeys.of(turn).task(TASK));
+        assertThat(StateCodec.metadata(hash.get(StateCodec.FIELD_METADATA)).getTaskId()).isEqualTo(TASK);
+        assertThat(StateCodec.graph(hash.get(StateCodec.FIELD_GRAPH)).getNodes())
+            .extracting(TaskNode::getNodeId)
+            .containsExactly(N1, N2);
+        assertThat(StateCodec.checkpoint(hash.get(StateCodec.FIELD_CHECKPOINT)).getCheckpointId()).isEqualTo("cp-1");
+        assertThat(StateCodec.taskShared(hash.get(StateCodec.FIELD_SHARED)).get("k").value()).isEqualTo("v");
+        assertThat(StateCodec.prior(hash.get(StateCodec.FIELD_PRIOR)).tasks()).hasSize(1);
+        assertThat(StateCodec.space(hash.get(StateCodec.SPACE_PREFIX + N1)).outputs().get("out").value())
+            .isEqualTo("done");
+        assertThat(StateCodec.space(hash.get(StateCodec.SPACE_PREFIX + N1)).state()).containsEntry("memo", "note-1");
+        assertThat(StateCodec.evidence(hash.get(StateCodec.EVIDENCE_PREFIX + N1)))
+            .extracting(EvidenceHead::evidenceId)
+            .containsExactly("e1", "e2");
+    }
+
+    /** 同一轮多条证据，读回后顺序不变。 */
+    @Test
+    void apply_multipleEvidence_keepsOccurrenceOrder() {
+        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
+        DefaultNodeScope node = turn.nodeOrCreate(N1);
+        node.addEvidence(head("e-late", 2));
+        node.addEvidence(head("e-early", 1));
+        seedVersion(turn);
+        plan.apply(turn);
+
+        List<EvidenceHead> decoded = StateCodec.evidence(
+            store.hGetAll(SessionKeys.of(turn).task(TASK)).get(StateCodec.EVIDENCE_PREFIX + N1));
+        assertThat(decoded).extracting(EvidenceHead::evidenceId).containsExactly("e-late", "e-early");
+    }
+
+    /** 断点、便签、共享值被清除后再写入，读回后不会残留旧值。 */
+    @Test
+    void apply_clearedCheckpointMemoShared_leavesNoResidue() {
+        DefaultTurnScope first = filledTurn();
+        seedVersion(first);
+        plan.apply(first);
+
+        DefaultTurnScope second = turn(TaskStatus.RUNNING, graph(N1, N2));
+        second.nodeOrCreate(N1);
+        second.nodeOrCreate(N2);
+        seedVersion(second);
+        plan.apply(second);
+
+        Map<String, String> hash = store.hGetAll(SessionKeys.of(second).task(TASK));
+        assertThat(hash).doesNotContainKey(StateCodec.FIELD_CHECKPOINT);
+        assertThat(hash).doesNotContainKey(StateCodec.FIELD_SHARED);
+        assertThat(hash).doesNotContainKey(StateCodec.FIELD_PRIOR);
+        assertThat(StateCodec.space(hash.get(StateCodec.SPACE_PREFIX + N1)).state()).doesNotContainKey("memo");
+        assertThat(StateCodec.checkpoint(hash.get(StateCodec.FIELD_CHECKPOINT))).isNull();
+        assertThat(StateCodec.taskShared(hash.get(StateCodec.FIELD_SHARED))).isEmpty();
+    }
+
+    /** 任务状态超过 flushMaxBytes 时报错。 */
+    @Test
+    void apply_taskHashOverFlushMax_throws() {
         properties.getState().setFlushMaxBytes(64);
-        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1, N2, N3));
-        turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
+        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
+        turn.nodeOrCreate(N1);
         seedVersion(turn);
 
         assertThatThrownBy(() -> plan.apply(turn))
@@ -152,11 +161,201 @@ class TurnFlushPlanTest {
             .isEqualTo(RuntimeErrorCode.STATE_WRITE_FAILED.code());
     }
 
-    /** V7：ops 不含报文 SET；apply 提交的列表含报文 SET。 */
+    /** 对话或报文很大时不受 flushMaxBytes 影响。 */
     @Test
-    void v7_ops_excludesPayloadSet_applyIncludes() {
+    void apply_largeDialogueAndPayload_notCountedInFlushCap() {
+        properties.getState().setFlushMaxBytes(2048);
         DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
-        turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
+        turn.nodeOrCreate(N1);
+        DialogueMessage bulky = new DialogueMessage(DialogueRole.USER, "x".repeat(8000));
+        bulky.setMessageId("m-big");
+        turn.append(bulky);
+        turn.putPayload("big-payload", JsonNodeFactory.instance.textNode("\"".repeat(450_000)));
+        seedVersion(turn);
+
+        plan.apply(turn);
+
+        SessionKeys keys = SessionKeys.of(turn);
+        assertThat(findSet(store.lastFlushOps(), keys.payload(TASK, "big-payload"))).isNotNull();
+        assertThat(store.lRange(keys.dialogue(), 0, 0)).isNotEmpty();
+    }
+
+    /** 报文写入使用任务过期时间。 */
+    @Test
+    void apply_payloadTtl_usesTaskTtl() {
+        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
+        turn.nodeOrCreate(N1);
+        turn.putPayload("p1", JsonNodeFactory.instance.objectNode().put("ok", true));
+        seedVersion(turn);
+        plan.apply(turn);
+
+        SessionKeys keys = SessionKeys.of(turn);
+        FlushOp payload = store.lastFlushOps().stream()
+            .filter(op -> Objects.equals(op.op(), FlushOp.Op.SET)
+                && Objects.equals(op.key(), keys.payload(TASK, "p1")))
+            .findFirst()
+            .orElseThrow();
+        assertThat(payload.ttl()).isEqualTo(properties.getState().getTaskTtlRunning().toMillis());
+        assertThat(store.lastFlushOps()).anyMatch(op -> Objects.equals(op.op(), FlushOp.Op.EXPIRE)
+            && Objects.equals(op.key(), keys.task(TASK))
+            && Objects.equals(op.ttl(), properties.getState().getTaskTtlRunning().toMillis()));
+    }
+
+    /** 挂起任务使用 taskTtlSuspended。 */
+    @Test
+    void apply_suspended_usesSuspendedTtl() {
+        DefaultTurnScope turn = turn(TaskStatus.SUSPENDED, graph(N1));
+        turn.nodeOrCreate(N1);
+        seedVersion(turn);
+        plan.apply(turn);
+
+        SessionKeys keys = SessionKeys.of(turn);
+        assertThat(store.lastFlushOps()).anyMatch(op -> Objects.equals(op.op(), FlushOp.Op.EXPIRE)
+            && Objects.equals(op.key(), keys.task(TASK))
+            && Objects.equals(op.ttl(), properties.getState().getTaskTtlSuspended().toMillis()));
+    }
+
+    /** 任务记录从 MySQL 读回后，第一次写入先 DEL 再整段写回。 */
+    @Test
+    void apply_recordsRewrite_deletesThenWritesAll() {
+        TaskRecord older = recordOf("task-old", TaskStatus.SUCCEEDED);
+        TaskRecord newer = recordOf("task-new", TaskStatus.FAILED);
+        DefaultTurnScope turn = TurnScopes.create(Long.valueOf(ORGAN), Long.valueOf(USER), TRACE,
+            new ConversationFence(CONV, USER, TASK, 3L, TRACE, System.currentTimeMillis()),
+            List.of(), List.of(older, newer), new HashMap<>(), metadata(TaskStatus.RUNNING), graph(N1),
+            null, new HashMap<>(), null, new HashMap<>(), 60);
+        turn.nodeOrCreate(N1);
+        turn.markRecordsRewritten();
+        seedVersion(turn);
+        plan.apply(turn);
+
+        SessionKeys keys = SessionKeys.of(turn);
+        List<FlushOp> ops = store.lastFlushOps();
+        assertThat(ops.stream().anyMatch(op -> Objects.equals(op.op(), FlushOp.Op.DEL)
+            && Objects.equals(op.key(), keys.records()))).isTrue();
+        assertThat(StateCodec.records(store.lRange(keys.records(), 0, 19)))
+            .extracting(TaskRecord::taskId)
+            .containsExactly("task-old", "task-new");
+        assertThat(turn.recordsRewrite()).isFalse();
+    }
+
+    /** 任务结束后，任务键和全部报文键都被删除，包括之前轮次产生的报文。 */
+    @Test
+    void finish_terminal_deletesTaskAndAllPayloads() {
+        DefaultTurnScope turn = turn(TaskStatus.SUCCEEDED, graph(N1));
+        DefaultNodeScope node = turn.nodeOrCreate(N1);
+        node.addEvidence(head("p-old", 1));
+        node.addEvidence(head("p-new", 2));
+        seedVersion(turn);
+        store.set(SessionKeys.of(turn).payload(TASK, "p-old"), "{\"old\":true}");
+        turn.putPayload("p-new", JsonNodeFactory.instance.objectNode());
+        TaskRecord record = recordOf(TASK, TaskStatus.SUCCEEDED);
+
+        plan.finish(turn, Map.of(TASK, record));
+
+        SessionKeys keys = SessionKeys.of(turn);
+        Set<String> deleted = deletedKeys(store.lastFlushOps());
+        assertThat(deleted).contains(keys.task(TASK), keys.payload(TASK, "p-old"), keys.payload(TASK, "p-new"));
+        assertThat(store.hGetAll(keys.task(TASK))).isEmpty();
+        assertThat(store.get(keys.payload(TASK, "p-old"))).isNull();
+        assertThat(store.flushCount()).isEqualTo(1);
+    }
+
+    /** 当前任务已结束：一次 flush；删任务键与报文、追加 records、清栅栏；不再写任务 Hash。 */
+    @Test
+    void finish_terminalTask_singleFlushClosesTask() {
+        DefaultTurnScope turn = turn(TaskStatus.SUCCEEDED, graph(N1));
+        turn.nodeOrCreate(N1).addEvidence(head("p1", 1));
+        seedVersion(turn);
+        turn.putPayload("p1", JsonNodeFactory.instance.objectNode());
+        TaskRecord record = recordOf(TASK, TaskStatus.SUCCEEDED);
+
+        plan.finish(turn, Map.of(TASK, record));
+
+        List<FlushOp> ops = store.lastFlushOps();
+        SessionKeys keys = SessionKeys.of(turn);
+        assertThat(store.flushCount()).isEqualTo(1);
+        assertThat(deletedKeys(ops)).contains(keys.task(TASK), keys.payload(TASK, "p1"));
+        assertThat(hasLpushTrim(ops, keys.records())).isTrue();
+        assertThat(hasHdel(ops, keys.state(), "activeTaskId")).isTrue();
+        assertThat(hasHdel(ops, keys.state(), "lastTraceId")).isTrue();
+        assertThat(hasHsetKey(ops, keys.task(TASK))).isFalse();
+    }
+
+    /** 顶替旧任务、当前进行中：一次 flush；旧任务键 DEL；当前任务写入。 */
+    @Test
+    void finish_replacedOld_keepsCurrentTask() {
+        DefaultTurnScope turn = turn(TaskStatus.CANCELLED, graph("old-n"));
+        turn.nodeOrCreate("old-n").addEvidence(head("p-old", 1));
+        TaskMetadata neu = new TaskMetadata();
+        neu.setTaskId("task-new");
+        neu.setConversationId(CONV);
+        neu.setStatus(TaskStatus.RUNNING);
+        turn.start(neu, new Prior(List.of(), Map.of()));
+        turn.plan(graph(N1));
+        turn.nodeOrCreate(N1);
+        seedVersion(turn);
+        TaskRecord oldRecord = recordOf(TASK, TaskStatus.CANCELLED);
+
+        plan.finish(turn, Map.of(TASK, oldRecord));
+
+        List<FlushOp> ops = store.lastFlushOps();
+        SessionKeys keys = SessionKeys.of(turn);
+        assertThat(store.flushCount()).isEqualTo(1);
+        assertThat(deletedKeys(ops)).contains(keys.task(TASK), keys.payload(TASK, "p-old"));
+        assertThat(hasLpushTrim(ops, keys.records())).isTrue();
+        assertThat(hasHsetKey(ops, keys.task("task-new"))).isTrue();
+        assertThat(hasHdel(ops, keys.state(), "activeTaskId")).isFalse();
+        assertThat(hasHdel(ops, keys.state(), "lastTraceId")).isTrue();
+    }
+
+    /** 无结束任务：一次 flush；清 lastTraceId；不追加 records。 */
+    @Test
+    void finish_noClosed_clearsLastTraceOnly() {
+        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
+        turn.nodeOrCreate(N1);
+        seedVersion(turn);
+
+        plan.finish(turn, Map.of());
+
+        List<FlushOp> ops = store.lastFlushOps();
+        SessionKeys keys = SessionKeys.of(turn);
+        assertThat(store.flushCount()).isEqualTo(1);
+        assertThat(hasLpushTrim(ops, keys.records())).isFalse();
+        assertThat(hasHdel(ops, keys.state(), "lastTraceId")).isTrue();
+        assertThat(hasHdel(ops, keys.state(), "activeTaskId")).isFalse();
+    }
+
+    /** records 缺已结束任务 → STATE_WRITE_FAILED，不 flush。 */
+    @Test
+    void finish_missingRecord_throwsWithoutFlush() {
+        DefaultTurnScope turn = turn(TaskStatus.SUCCEEDED, graph(N1));
+        seedVersion(turn);
+
+        assertThatThrownBy(() -> plan.finish(turn, Map.of()))
+            .isInstanceOf(BusinessException.class)
+            .extracting(ex -> ((BusinessException) ex).getErrorCode())
+            .isEqualTo(RuntimeErrorCode.STATE_WRITE_FAILED.code());
+        assertThat(store.flushCount()).isEqualTo(0);
+    }
+
+    /** 版本栅栏不一致时写入被拒绝。 */
+    @Test
+    void finish_fenceMismatch_throwsFenced() {
+        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
+        store.hset(SessionKeys.of(turn).state(), "version", "999");
+
+        assertThatThrownBy(() -> plan.finish(turn, Map.of()))
+            .isInstanceOf(BusinessException.class)
+            .extracting(ex -> ((BusinessException) ex).getErrorCode())
+            .isEqualTo(RuntimeErrorCode.STATE_FENCED.code());
+    }
+
+    /** ops 不含报文 SET；apply 提交的列表含报文 SET。 */
+    @Test
+    void ops_excludesPayloadSet_applyIncludes() {
+        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
+        turn.nodeOrCreate(N1);
         seedVersion(turn);
         String evidenceId = "p-inline";
         turn.putPayload(evidenceId, JsonNodeFactory.instance.objectNode().put("ok", true));
@@ -170,95 +369,23 @@ class TurnFlushPlanTest {
         assertThat(findSet(store.lastFlushOps(), payloadKey)).isNotNull();
     }
 
-    /** W1：当前任务已结束 → 一次 flush；整组/报文 DEL、records、栅栏 HDEL；无任务组 HSET。 */
-    @Test
-    void w1_finish_terminalTask_singleFlushClosesGroup() {
-        TaskGraph graph = graph(N1);
-        DefaultTurnScope turn = turn(TaskStatus.SUCCEEDED, graph);
-        turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
-        seedVersion(turn);
-        turn.putPayload("p1", JsonNodeFactory.instance.objectNode());
-        TaskRecord record = recordOf(TASK, TaskStatus.SUCCEEDED);
-
-        plan.finish(turn, Map.of(TASK, record));
-
-        List<FlushOp> ops = store.lastFlushOps();
-        SessionKeys keys = SessionKeys.of(turn);
-        assertThat(store.flushCount()).isEqualTo(1);
-        assertThat(deletedKeys(ops)).containsAll(keys.group(TASK, graph));
-        assertThat(deletedKeys(ops)).contains(keys.payload(TASK, "p1"));
-        assertThat(hasLpushTrim(ops, keys.records())).isTrue();
-        assertThat(hasHdel(ops, keys.state(), "activeTaskId")).isTrue();
-        assertThat(hasHdel(ops, keys.state(), "lastTraceId")).isTrue();
-        assertThat(hasHsetKey(ops, keys.metadata(TASK))).isFalse();
-    }
-
-    /** W2：顶替旧任务、当前进行中 → 一次 flush；旧组 DEL；当前组写入；activeTaskId 为当前。 */
-    @Test
-    void w2_finish_replacedOld_keepsCurrentTask() {
-        DefaultTurnScope turn = turn(TaskStatus.CANCELLED, graph("old-n"));
-        TaskMetadata neu = new TaskMetadata();
-        neu.setTaskId("task-new");
-        neu.setConversationId(CONV);
-        neu.setStatus(TaskStatus.RUNNING);
-        turn.start(neu, new Prior(List.of(), Map.of()));
-        turn.plan(graph(N1));
-        turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
-        seedVersion(turn);
-        TaskRecord oldRecord = recordOf(TASK, TaskStatus.CANCELLED);
-
-        plan.finish(turn, Map.of(TASK, oldRecord));
-
-        List<FlushOp> ops = store.lastFlushOps();
-        SessionKeys keys = SessionKeys.of(turn);
-        assertThat(store.flushCount()).isEqualTo(1);
-        assertThat(deletedKeys(ops)).containsAll(keys.group(TASK, graph("old-n")));
-        assertThat(hasLpushTrim(ops, keys.records())).isTrue();
-        assertThat(hasHsetKey(ops, keys.metadata("task-new"))).isTrue();
-        assertThat(hasHdel(ops, keys.state(), "activeTaskId")).isFalse();
-        assertThat(hasHdel(ops, keys.state(), "lastTraceId")).isTrue();
-    }
-
-    /** W3：无结束任务 → 一次 flush；清 lastTraceId；不追加 records。 */
-    @Test
-    void w3_finish_noClosed_clearsLastTraceOnly() {
-        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
-        turn.attach(new DefaultNodeScope(turn, N1, Map.of(), Map.of(), Map.of(), List.of(), List.of(), 0, 0));
-        seedVersion(turn);
-
-        plan.finish(turn, Map.of());
-
-        List<FlushOp> ops = store.lastFlushOps();
-        SessionKeys keys = SessionKeys.of(turn);
-        assertThat(store.flushCount()).isEqualTo(1);
-        assertThat(hasLpushTrim(ops, keys.records())).isFalse();
-        assertThat(hasHdel(ops, keys.state(), "lastTraceId")).isTrue();
-        assertThat(hasHdel(ops, keys.state(), "activeTaskId")).isFalse();
-    }
-
-    /** W4：records 缺已结束任务 → STATE_WRITE_FAILED，不 flush。 */
-    @Test
-    void w4_finish_missingRecord_throwsWithoutFlush() {
-        DefaultTurnScope turn = turn(TaskStatus.SUCCEEDED, graph(N1));
-        seedVersion(turn);
-
-        assertThatThrownBy(() -> plan.finish(turn, Map.of()))
-            .isInstanceOf(BusinessException.class)
-            .extracting(ex -> ((BusinessException) ex).getErrorCode())
-            .isEqualTo(RuntimeErrorCode.STATE_WRITE_FAILED.code());
-        assertThat(store.flushCount()).isEqualTo(0);
-    }
-
-    /** W5：栅栏不符 → STATE_FENCED。 */
-    @Test
-    void w5_finish_fenceMismatch_throwsFenced() {
-        DefaultTurnScope turn = turn(TaskStatus.RUNNING, graph(N1));
-        store.hset(SessionKeys.of(turn).state(), "version", "999");
-
-        assertThatThrownBy(() -> plan.finish(turn, Map.of()))
-            .isInstanceOf(BusinessException.class)
-            .extracting(ex -> ((BusinessException) ex).getErrorCode())
-            .isEqualTo(RuntimeErrorCode.STATE_FENCED.code());
+    private DefaultTurnScope filledTurn() {
+        TaskCheckpoint checkpoint = new TaskCheckpoint();
+        checkpoint.setCheckpointId("cp-1");
+        Prior prior = new Prior(List.of(recordOf("task-prev", TaskStatus.SUCCEEDED)), Map.of());
+        Map<String, Sourced<?>> shared = new LinkedHashMap<>();
+        shared.put("k", sourced("v"));
+        DefaultTurnScope turn = TurnScopes.create(Long.valueOf(ORGAN), Long.valueOf(USER), TRACE,
+            new ConversationFence(CONV, USER, TASK, 3L, TRACE, System.currentTimeMillis()),
+            List.of(), List.of(), new HashMap<>(), metadata(TaskStatus.SUSPENDED), graph(N1, N2),
+            checkpoint, shared, prior, new HashMap<>(), 60);
+        DefaultNodeScope n1 = turn.nodeOrCreate(N1);
+        n1.output("out", sourced("done"));
+        n1.memo("memo", "note-1");
+        n1.addEvidence(head("e1", 1));
+        n1.addEvidence(head("e2", 2));
+        turn.nodeOrCreate(N2);
+        return turn;
     }
 
     private void seedVersion(DefaultTurnScope turn) {
@@ -266,13 +393,17 @@ class TurnFlushPlanTest {
     }
 
     private static DefaultTurnScope turn(TaskStatus status, TaskGraph graph) {
+        ConversationFence fence = new ConversationFence(CONV, USER, TASK, 3L, TRACE, System.currentTimeMillis());
+        return TurnScopes.create(Long.valueOf(ORGAN), Long.valueOf(USER), TRACE, fence, List.of(), List.of(),
+            new HashMap<>(), metadata(status), graph, null, new HashMap<>(), null, new HashMap<>(), 60);
+    }
+
+    private static TaskMetadata metadata(TaskStatus status) {
         TaskMetadata meta = new TaskMetadata();
         meta.setTaskId(TASK);
         meta.setConversationId(CONV);
         meta.setStatus(status);
-        ConversationFence fence = new ConversationFence(CONV, USER, TASK, 3L, TRACE, System.currentTimeMillis());
-        return TurnScopes.create(Long.valueOf(ORGAN), Long.valueOf(USER), TRACE, fence, List.of(), List.of(), new HashMap<>(), meta, graph,
-            null, new HashMap<>(), null, new HashMap<>(), 60);
+        return meta;
     }
 
     private static TaskGraph graph(String... nodeIds) {
@@ -291,6 +422,15 @@ class TurnFlushPlanTest {
     private static TaskRecord recordOf(String taskId, TaskStatus status) {
         return new TaskRecord(taskId, 1L, "goal", status, "done", null, null, null, List.of(), List.of(),
             System.currentTimeMillis());
+    }
+
+    private static EvidenceHead head(String id, int round) {
+        return new EvidenceHead(id, "tool", SideEffect.NONE, EvidenceStatus.SUCCESS, true, false, null,
+            FailureKind.NONE, null, null, "{}", "ok", null, List.of(), null, round, "trace", null);
+    }
+
+    private static Sourced<?> sourced(String value) {
+        return new Sourced<>(value, new Source(SourceType.USER, "m1", ""), false);
     }
 
     private static Set<String> deletedKeys(List<FlushOp> ops) {
@@ -340,27 +480,5 @@ class TurnFlushPlanTest {
             }
         }
         return value;
-    }
-
-    private static boolean hasMark(List<FlushOp> ops, String key) {
-        for (int i = 0, j = ops.size(); i < j; i++) {
-            FlushOp op = ops.get(i);
-            if (Objects.equals(op.op(), FlushOp.Op.HSET) && Objects.equals(op.key(), key)
-                && Objects.equals(op.field(), HashCodec.MARK) && Objects.equals(op.value(), "")) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static Map<String, Long> lastExpireTtl(List<FlushOp> ops) {
-        Map<String, Long> last = new HashMap<>();
-        for (int i = 0, j = ops.size(); i < j; i++) {
-            FlushOp op = ops.get(i);
-            if (Objects.equals(op.op(), FlushOp.Op.EXPIRE) && Objects.nonNull(op.ttl())) {
-                last.put(op.key(), op.ttl());
-            }
-        }
-        return last;
     }
 }

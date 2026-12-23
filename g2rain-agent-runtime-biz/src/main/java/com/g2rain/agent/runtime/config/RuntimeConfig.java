@@ -45,6 +45,18 @@ public class RuntimeConfig {
         if (data < 0 || history < 0 || output < 0 || sum == 0) {
             throw new IllegalStateException("g2rain.agent.runtime.react.budget-ratio 无效：三项之和不能为 0，任一项不能为负");
         }
+        double itemMaxRatio = properties.getReact().getItemMaxRatio();
+        if (itemMaxRatio <= 0 || itemMaxRatio > 1) {
+            throw new IllegalStateException("g2rain.agent.runtime.react.item-max-ratio 无效：须大于 0 且不超过 1");
+        }
+        double historyTargetRatio = properties.getReact().getHistoryTargetRatio();
+        if (historyTargetRatio <= 0 || historyTargetRatio > 1) {
+            throw new IllegalStateException("g2rain.agent.runtime.react.history-target-ratio 无效：须大于 0 且不超过 1");
+        }
+        double evidenceMaxRatio = properties.getGoalGate().getEvidenceMaxRatio();
+        if (evidenceMaxRatio <= 0 || evidenceMaxRatio > 1) {
+            throw new IllegalStateException("g2rain.agent.runtime.goal-gate.evidence-max-ratio 无效：须大于 0 且不超过 1");
+        }
     }
 
     /**

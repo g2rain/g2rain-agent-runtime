@@ -108,7 +108,7 @@ public class TaskRepository {
     }
 
     /**
-     * 按任务 id 读 {@code task_instance} 行，供冷组元数据 / 共享 / 前情共用。
+     * 按任务 id 读 {@code task_instance} 行，供冷态元数据 / 共享 / 前情共用。
      *
      * @param taskId 任务 id
      * @return 行；没有为 {@code null}

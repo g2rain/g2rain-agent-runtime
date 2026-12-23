@@ -410,7 +410,10 @@ public class DefaultToolInvoker implements ToolInvoker {
 
         // 写工具预写时已有证据 id，其余调用用本次 callId
         String evidenceId = Strings.isNotBlank(request.evidenceId()) ? request.evidenceId() : request.callId();
-        String visible = EvidenceView.visible(text, data, evidenceId, runtimeProperties.getReact(), tokenMeter);
+        // 上限按本轮模型窗口计算，超限改为证据视图
+        int limit = EvidenceView.itemLimit(request.context().getFrame().turn(),
+            request.context().getFrame().model(), runtimeProperties);
+        String visible = EvidenceView.visible(text, data, evidenceId, runtimeProperties.getReact(), tokenMeter, limit);
         return Observation.success(Objects.isNull(externalTool) ? visible : ExternalContent.wrap(externalTool, visible), data);
     }
 
