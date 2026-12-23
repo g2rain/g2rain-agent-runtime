@@ -1,7 +1,6 @@
 package com.g2rain.agent.runtime.domain.hydrate;
 
 import com.g2rain.agent.runtime.spec.ToolSpec;
-import com.g2rain.common.utils.Strings;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -67,15 +66,6 @@ public class SkillContract {
      * 工具注册名到工具用法的映射；只列出当前 Skill 实际允许调用的工具。
      */
     private Map<String, ToolSpec> tools = new HashMap<>();
-
-    /**
-     * 是否有工具配置了直接作答：该工具成功后，其答复就是节点结论，节点随即结束。
-     *
-     * @return 任一工具配置了 {@code returnDirect} 时为 {@code true}
-     */
-    public boolean answersDirectly() {
-        return tools.values().stream().map(ToolSpec::getReturnDirect).anyMatch(Strings::isNotBlank);
-    }
 
     /**
      * @return 显式 true 才可委派

@@ -279,7 +279,7 @@ INFO  [3f9a...] [...] [...] [conv=c-81 task=t-12 node=-]    g2rain.agent.trace -
 | TASK | `missing` | `DefaultTaskLifecycle.prepare`（续跑但任务不存在） | `mode`，ERROR |
 | HYDRATE | `loaded` | `DefaultHydrator.hydrate` | `agentId`、`skillCount`、`skills`；没有可用技能时 WARN |
 | PLAN | `skipped` | `DefaultPlanner.plan` | `reason`（NO_DECISION / LOAD_EXISTING / NO_PLAN）、`mode` |
-| PLAN | `planned` | `DefaultPlanner.plan` | `source`（LLM / SINGLE_REACT / CAPABILITY / DEGRADED）、`candidates`、`useCapabilities`、`nodeCount`、`skills`、`firstReady` |
+| PLAN | `planned` | `DefaultPlanner.plan` | `source`（LLM / SINGLE_REACT / CAPABILITY / DEGRADED）、`candidates`、`nodeCount`、`skills`、`firstReady` |
 | PLAN | `failed` | `DefaultPlanner.plan` | `reason`（MISSING_TASK_OR_SKILLS / EMPTY_CATALOG / NO_CANDIDATE / EMPTY_STEPS / PROVIDER）及相关字段，ERROR |
 | PLAN | `candidates_unparsed` / `candidates_failed` | `DefaultPlanner`（候选筛选） | `error`；解析或调用失败退回全量候选，WARN |
 | PLAN | `llm_failed` | `DefaultPlanner`（规划模型） | `error`；随后走候选串行保底，WARN |

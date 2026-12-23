@@ -12,7 +12,6 @@ import com.g2rain.agent.runtime.engine.TurnContext;
 import com.g2rain.agent.runtime.engine.TurnDecision;
 import com.g2rain.agent.runtime.engine.TurnRequest;
 import com.g2rain.agent.runtime.engine.model.ModelGateway;
-import com.g2rain.agent.runtime.spec.ToolSpec;
 import com.g2rain.agent.runtime.support.PromptClock;
 import com.g2rain.agent.runtime.support.tool.CapabilityCatalog;
 import com.g2rain.common.json.JsonCodecFactory;
@@ -116,26 +115,6 @@ class PlanDrafterTest {
         when(gateway.chatObject(any(), any(), any(), any())).thenReturn(answer(
             "{\"nodes\":[{\"nodeId\":\"n1\",\"title\":\"查资料\",\"objective\":\"查到资料\",\"skillKey\":\"other\"}]}"));
         assertThat(drafter.draft(ctx, candidates, Map.of("s1", skill()), "goal")).isNull();
-    }
-
-    /** 直接作答的技能带 returnDirect 标记，其余技能不出现该字段。 */
-    @Test
-    void returnDirect_onlyForDirectAnswerSkill() {
-        ModelGateway gateway = mock(ModelGateway.class);
-        PlanDrafter drafter = new PlanDrafter(gateway, new CapabilityCatalog(List.of()), new PromptClock());
-        TurnContext ctx = context(new TurnDecision(TurnMode.START_FRESH, null), new Prior(List.of(), Map.of()));
-        ToolSpec tool = new ToolSpec();
-        tool.setReturnDirect("data.answer");
-        SkillContract contract = new SkillContract();
-        contract.setTools(Map.of("demo_answer", tool));
-        Skill direct = new Skill("s2", "s2", "desc", "manual", contract, null);
-
-        drafter.draft(ctx, List.of(new SkillItem("s1", "desc"), new SkillItem("s2", "desc")),
-            Map.of("s1", skill(), "s2", direct), "goal");
-
-        JsonNode skills = captureUserJson(gateway).get("skills");
-        assertThat(skills.get(0).get("returnDirect")).isNull();
-        assertThat(skills.get(1).get("returnDirect").asBoolean()).isTrue();
     }
 
     @SuppressWarnings("unchecked")

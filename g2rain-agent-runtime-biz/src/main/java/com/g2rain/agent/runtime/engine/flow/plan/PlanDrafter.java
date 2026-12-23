@@ -308,23 +308,19 @@ public class PlanDrafter {
     }
 
     /**
-     * 规划所需的技能摘抄：包含 key、操作手册、写工具和是否直接作答，从 skills 回查，不与筛选短目录混用。
+     * 规划所需的技能摘抄：包含 key、操作手册和写工具，从 skills 回查，不与筛选短目录混用。
      *
-     * @param skillKey     技能键
-     * @param skillManual  操作手册
-     * @param writeTools   契约声明的写工具，供规划选节点 target
-     * @param returnDirect 技能得到答复后节点是否立即结束；不是时为 {@code null}，不出现
+     * @param skillKey    技能键
+     * @param skillManual 操作手册
+     * @param writeTools  契约声明的写工具，供规划选节点 target
      */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    private record PlanSkillItem(String skillKey, String skillManual, List<WriteTool> writeTools,
-                                 @Nullable Boolean returnDirect) {
+    private record PlanSkillItem(String skillKey, String skillManual, List<WriteTool> writeTools) {
         static PlanSkillItem from(Skill skill) {
             SkillContract contract = Objects.requireNonNullElseGet(skill.contract(), SkillContract::new);
             List<WriteTool> writeTools = skill.writeTools().stream()
                 .map(name -> new WriteTool(name, Objects.requireNonNull(contract.tool(name)).getLabel()))
                 .toList();
-            return new PlanSkillItem(skill.skillKey(), Objects.toString(skill.skillManual(), ""), writeTools,
-                contract.answersDirectly() ? Boolean.TRUE : null);
+            return new PlanSkillItem(skill.skillKey(), Objects.toString(skill.skillManual(), ""), writeTools);
         }
     }
 

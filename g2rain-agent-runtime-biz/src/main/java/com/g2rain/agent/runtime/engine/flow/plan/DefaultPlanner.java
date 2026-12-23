@@ -79,7 +79,7 @@ public class DefaultPlanner implements Planner {
      *   <li>取 goal（metadata.goalSummary，否则用户原文）
      *   <li>skills → 短目录；{@link SkillSelector} 筛本轮候选
      *   <li>候选为空 → 不绑技能的单节点图，用通用能力执行；请求指定的技能不存在时 failed
-     *   <li>单候选、不另需通用能力且契约 {@code executionMode=REACT} → 单节点简图（跳过 LLM 出图）
+     *   <li>单候选且契约 {@code executionMode=REACT} → 单节点简图（跳过 LLM 出图）
      *   <li>否则 {@link PlanDrafter} 模型出图；失败 → 候选串行保底
      *   <li>步骤仍空 → failed
      *   <li>{@code PlanGraphs.materialize}（依赖边默认 NORMAL）→ {@code turn.plan} / {@code turn.focus}
@@ -150,8 +150,7 @@ public class DefaultPlanner implements Planner {
         }
 
         String goal = goalOf(task, ctx);
-        SkillSelector.Selection selection = resolveCandidates(ctx, allSkills, goal);
-        List<SkillItem> candidates = selection.skills();
+        List<SkillItem> candidates = resolveCandidates(ctx, allSkills, goal);
         // 请求指定的技能不在目录中：失败，不改用其他方式执行
         if (Collections.isEmpty(candidates) && Strings.isNotBlank(ctx.getRequest().getSkillKey())) {
             Trace.at(TraceStage.PLAN, "failed").kv("reason", FailReason.NO_CANDIDATE).kv("skillCount", allSkills.size()).error();
@@ -166,9 +165,8 @@ public class DefaultPlanner implements Planner {
             // 不需要业务技能：一个节点直接用通用能力执行
             steps = List.of(capabilityStep(goal));
             source = PlanSource.CAPABILITY;
-        } else if (candidates.size() == 1 && !selection.useCapabilities()
-            && isReactMode(skillByKey.get(candidates.getFirst().skillKey()))) {
-            // 一个技能就能完成且契约是节点内循环：跳过 LLM 出图，避免为一步任务再调一次模型
+        } else if (candidates.size() == 1 && isReactMode(skillByKey.get(candidates.getFirst().skillKey()))) {
+            // 单候选且契约就是节点内循环：跳过 LLM 出图，避免为一步任务再调一次模型
             steps = List.of(singleReactStep(candidates.getFirst(), skillByKey, goal));
             source = PlanSource.SINGLE_REACT;
         } else {
@@ -213,7 +211,6 @@ public class DefaultPlanner implements Planner {
         Trace.at(TraceStage.PLAN, "planned")
             .kv("source", source)
             .kv("candidates", candidateKeys)
-            .kv("useCapabilities", selection.useCapabilities())
             .kv("nodeCount", graph.getNodes().size())
             .kv("skills", graph.getNodes().stream().map(TaskNode::getSkillKey).toList())
             .kv("firstReady", focusNodeId)
@@ -226,9 +223,9 @@ public class DefaultPlanner implements Planner {
      * @param ctx       本轮上下文
      * @param allSkills 已装载技能短目录
      * @param goal      规划目标
-     * @return 筛选结论；不需要业务技能或指定技能不在目录中时候选为空
+     * @return 候选技能；不需要业务技能或指定技能不在目录中时为空列表
      */
-    private SkillSelector.Selection resolveCandidates(TurnContext ctx, List<SkillItem> allSkills, String goal) {
+    private List<SkillItem> resolveCandidates(TurnContext ctx, List<SkillItem> allSkills, String goal) {
         String forcedKey = Strings.blankToNull(ctx.getRequest().getSkillKey());
         if (Objects.isNull(forcedKey)) {
             return skillSelector.select(ctx, allSkills, goal);
@@ -237,11 +234,11 @@ public class DefaultPlanner implements Planner {
         Trace.at(TraceStage.PLAN, "forced_skill").kv("skillKey", forcedKey).info();
         for (SkillItem item : allSkills) {
             if (forcedKey.equals(item.skillKey())) {
-                return SkillSelector.Selection.of(List.of(item));
+                return List.of(item);
             }
         }
 
-        return SkillSelector.Selection.of(List.of());
+        return List.of();
     }
 
     /**

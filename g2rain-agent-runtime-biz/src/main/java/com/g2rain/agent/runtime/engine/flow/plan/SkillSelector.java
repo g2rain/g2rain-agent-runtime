@@ -70,9 +70,9 @@ public class SkillSelector {
      * @param ctx       本轮上下文
      * @param whitelist 技能白名单
      * @param goal      规划目标
-     * @return 筛选结论；不需要业务技能时候选为空；解析失败、缺字段或调用异常时候选为全量白名单
+     * @return 筛后的候选；不需要业务技能时为空列表；解析失败、缺字段或调用异常时退回全量白名单
      */
-    Selection select(TurnContext ctx, List<SkillItem> whitelist, String goal) {
+    List<SkillItem> select(TurnContext ctx, List<SkillItem> whitelist, String goal) {
         try {
             RuntimeProperties.Plan cfg = runtimeProperties.getPlan();
             String rawInput = ctx.getRequest().getUserInput();
@@ -93,11 +93,11 @@ public class SkillSelector {
             if (Objects.isNull(answer) || Objects.isNull(answer.candidateSkillKeys())) {
                 // 解析失败或缺字段：退回全量，由后续规划再筛
                 log.debug("skill candidates unparsed or incomplete");
-                return Selection.of(whitelist);
+                return whitelist;
             }
             if (answer.candidateSkillKeys().isEmpty()) {
                 // 模型明确给出空数组：不需要业务技能
-                return Selection.of(List.of());
+                return List.of();
             }
 
             List<String> keys = answer.candidateSkillKeys().stream()
@@ -119,10 +119,7 @@ public class SkillSelector {
                 .limit(max)
                 .toList();
 
-            // 选出的技能都不在目录中：退回全量
-            return ordered.isEmpty()
-                ? Selection.of(whitelist)
-                : new Selection(ordered, Boolean.TRUE.equals(answer.useCapabilities()));
+            return ordered.isEmpty() ? whitelist : ordered;
         } catch (RuntimeException ex) {
             // 模型额度、密钥等致命失败不降级，交给收口按分类回复
             FailureCategory.throwIfFatal(ex);
@@ -131,26 +128,7 @@ public class SkillSelector {
             Trace.at(TraceStage.PLAN, "candidates_failed")
                 .kv("error", ex.getClass().getSimpleName() + ": " + ex.getMessage())
                 .warn();
-            return Selection.of(whitelist);
-        }
-    }
-
-    /**
-     * 筛选结论。
-     *
-     * @param skills          本轮候选技能；不需要业务技能时为空列表
-     * @param useCapabilities 目标中是否还有候选技能完成不了、要用通用能力完成的部分
-     */
-    record Selection(List<SkillItem> skills, boolean useCapabilities) {
-
-        /**
-         * 只有候选技能的结论。
-         *
-         * @param skills 候选技能
-         * @return 筛选结论
-         */
-        static Selection of(List<SkillItem> skills) {
-            return new Selection(skills, false);
+            return whitelist;
         }
     }
 
@@ -158,9 +136,8 @@ public class SkillSelector {
      * 技能候选模型的 JSON 形状。
      *
      * @param candidateSkillKeys 模型挑出的 skillKey；可空
-     * @param useCapabilities    是否还需要通用能力；可空，按不需要处理
      */
-    record CandidateSkillsAnswer(@Nullable List<String> candidateSkillKeys, @Nullable Boolean useCapabilities) {
+    record CandidateSkillsAnswer(@Nullable List<String> candidateSkillKeys) {
 
     }
 
