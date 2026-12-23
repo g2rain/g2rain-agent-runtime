@@ -21,7 +21,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link SkillSelector} 用例 P7～P9，以及通用能力说明进入筛选输入。
+ * {@link SkillSelector} 用例 P7～P9、只有一个技能时同样筛选，以及通用能力说明进入筛选输入。
  *
  * @author alpha
  * @since 2026/11/22
@@ -51,6 +51,16 @@ class SkillSelectorTest {
         assertThat(select(new SkillSelector.CandidateSkillsAnswer(null))).isEqualTo(WHITELIST);
     }
 
+    /** 只有一个技能时也交给模型判断，可以不选。 */
+    @Test
+    void singleSkill_canBeUnselected() {
+        ModelGateway gateway = mock(ModelGateway.class);
+        doReturn(new SkillSelector.CandidateSkillsAnswer(List.of())).when(gateway)
+            .chatObject(any(), any(), any(), eq(SkillSelector.CandidateSkillsAnswer.class));
+
+        assertThat(select(gateway, new CapabilityCatalog(List.of()), WHITELIST.subList(0, 1))).isEmpty();
+    }
+
     /** 通用能力说明随技能目录一起交给模型。 */
     @Test
     void capabilities_passedToModel() {
@@ -73,9 +83,13 @@ class SkillSelectorTest {
     }
 
     private static List<SkillItem> select(ModelGateway gateway, CapabilityCatalog catalog) {
+        return select(gateway, catalog, WHITELIST);
+    }
+
+    private static List<SkillItem> select(ModelGateway gateway, CapabilityCatalog catalog, List<SkillItem> whitelist) {
         SkillSelector selector = new SkillSelector(gateway, new RuntimeProperties(), catalog);
         TurnRequest request = new TurnRequest();
         TurnContext ctx = new TurnContext(request, mock(com.g2rain.agent.runtime.domain.state.TurnScope.class));
-        return selector.select(ctx, WHITELIST, "goal");
+        return selector.select(ctx, whitelist, "goal");
     }
 }

@@ -26,7 +26,7 @@ public final class PlanPrompt {
             - `dialogueSummary`：较早对话的摘要，用于理解指代；其中的业务数据以本轮查询为准。
             - `agent.profileText`：数字员工的身份与职责边界，用于理解任务，不代表额外能力。
             - `skills`：候选技能。`skillManual` 是技能的操作手册，用来理解技能能做什么、业务上有哪些前置要求；`writeTools` 是技能的写操作（`name` 为工具名，`label` 为名称），为空表示该技能没有写操作。
-            - `capabilities`：任一节点都能使用的通用能力及用途。它们不是技能，不能作为 `skillKey`，也不单独成为节点。
+            - `capabilities`：任一节点都能直接使用的通用能力及用途。它们不是技能，不能作为 `skillKey`。
             没有内容的字段不出现。
             </input_notes>
 
@@ -54,13 +54,13 @@ public final class PlanPrompt {
             - `skillKey` 逐字照抄 `skills` 中的值；同一个技能可以用于多个节点。
             - 节点要完成一个写操作时，`target` 填该写操作的工具名，逐字照抄该技能 `writeTools` 中的 `name`；节点执行时，这个工具调用成功才算完成。只查询、汇总或回答的节点不填 `target`。每个节点最多一个 `target`。
             - 不填写参数、不写 API 或执行步骤，这些由执行环节完成。
-            - 没有技能直接对应、但用 `capabilities` 可以完成的目标，生成一个节点，`skillKey` 取职责与目标主题最贴近的技能。
+            - 只用 `capabilities` 就能完成的节点不填 `skillKey`，因为通用能力不依赖技能。
             - 候选技能和 `capabilities` 都无法完成目标时，`nodes` 为空数组。
             </rules>
 
             <output_format>
             只输出一个 JSON 对象，不加其他文字，因为程序会直接解析它：
-            {"nodes":[{"nodeId":"n1","title":"<业务动作名称>","objective":"<可验收的业务目标>","skillKey":"<skillKey>","dependsOn":[],"target":"<写操作工具名，没有时省略>"}]}
+            {"nodes":[{"nodeId":"n1","title":"<业务动作名称>","objective":"<可验收的业务目标>","skillKey":"<skillKey，只用通用能力时省略>","dependsOn":[],"target":"<写操作工具名，没有时省略>"}]}
             - `nodeId`：图内唯一。
             - `title`：简短的业务动作名称，一个节点一个动作。
             - `objective`：本节点可验收的业务目标，只描述一次业务动作；不写工具、参数或执行步骤，不整段粘贴用户原话。

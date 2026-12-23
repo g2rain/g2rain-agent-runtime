@@ -3,6 +3,7 @@ package com.g2rain.agent.runtime.engine.flow.plan;
 import com.g2rain.agent.runtime.domain.decision.TurnMode;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
+import com.g2rain.agent.runtime.domain.plan.PlanStep;
 import com.g2rain.agent.runtime.domain.state.TurnScope;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.domain.state.task.TaskRecord;
@@ -95,6 +96,25 @@ class PlanDrafterTest {
 
         assertThat(drafter.draft(ctx, List.of(new SkillItem("s1", "desc")), Map.of("s1", skill()), "goal"))
             .isNull();
+    }
+
+    /** 只用通用能力的步骤可以不带 skillKey；填了候选外的 skillKey 仍作废。 */
+    @Test
+    void resolve_skillKeyOptionalButMustBeCandidate() {
+        ModelGateway gateway = mock(ModelGateway.class);
+        PlanDrafter drafter = new PlanDrafter(gateway, new CapabilityCatalog(List.of()), new PromptClock());
+        TurnContext ctx = context(new TurnDecision(TurnMode.START_FRESH, null), new Prior(List.of(), Map.of()));
+        List<SkillItem> candidates = List.of(new SkillItem("s1", "desc"));
+
+        when(gateway.chatObject(any(), any(), any(), any())).thenReturn(answer(
+            "{\"nodes\":[{\"nodeId\":\"n1\",\"title\":\"查资料\",\"objective\":\"查到资料\"},"
+                + "{\"nodeId\":\"n2\",\"title\":\"保存\",\"objective\":\"已保存\",\"skillKey\":\"s1\",\"dependsOn\":[\"n1\"]}]}"));
+        assertThat(drafter.draft(ctx, candidates, Map.of("s1", skill()), "goal"))
+            .extracting(PlanStep::skillKey).containsExactly(null, "s1");
+
+        when(gateway.chatObject(any(), any(), any(), any())).thenReturn(answer(
+            "{\"nodes\":[{\"nodeId\":\"n1\",\"title\":\"查资料\",\"objective\":\"查到资料\",\"skillKey\":\"other\"}]}"));
+        assertThat(drafter.draft(ctx, candidates, Map.of("s1", skill()), "goal")).isNull();
     }
 
     @SuppressWarnings("unchecked")

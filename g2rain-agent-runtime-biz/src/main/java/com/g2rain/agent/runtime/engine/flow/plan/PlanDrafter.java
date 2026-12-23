@@ -59,7 +59,7 @@ public class PlanDrafter {
     private final ModelGateway modelGateway;
 
     /**
-     * 能力说明目录：向规划介绍任一技能节点都能使用的通用能力。
+     * 能力说明目录：向规划介绍任一节点都能使用的通用能力。
      */
     private final CapabilityCatalog capabilityCatalog;
 
@@ -132,7 +132,7 @@ public class PlanDrafter {
     }
 
     /**
-     * 校验并转换模型规划结果：节点完整、skill 在候选内、依赖合法无环；不合法的 target 丢弃。
+     * 校验并转换模型规划结果：节点完整、填了 skill 时须在候选内、依赖合法无环；不合法的 target 丢弃。
      *
      * @param answer        模型规划 JSON；可空
      * @param allowedSkills 允许使用的 skillKey
@@ -166,11 +166,14 @@ public class PlanDrafter {
                 return null;
             }
 
-            if (!allowedSkills.contains(node.skillKey())) {
+            // 没有技能的步骤只用通用能力，不核对候选
+            PlanStep step = PlanStep.from(node);
+            String skillKey = step.skillKey();
+            if (Objects.nonNull(skillKey) && !allowedSkills.contains(skillKey)) {
                 return null;
             }
 
-            nodes.add(checkTarget(PlanStep.from(node), skillByKey.get(node.skillKey())));
+            nodes.add(checkTarget(step, Objects.isNull(skillKey) ? null : skillByKey.get(skillKey)));
         }
 
         if (!PlanGraphs.valid(nodes)) {
@@ -184,7 +187,7 @@ public class PlanDrafter {
      * 规划给出的 target 须是该技能的写工具；不是则丢弃，节点回落到契约默认目标。
      *
      * @param step  规划步骤
-     * @param skill 步骤所用技能；可空
+     * @param skill 步骤所用技能；只用通用能力的步骤为空
      * @return 原步骤或去掉 target 的步骤
      */
     private static PlanStep checkTarget(PlanStep step, @Nullable Skill skill) {
@@ -264,8 +267,8 @@ public class PlanDrafter {
      * goal               — 要对准拆节点的目标
      * priorTasks         — 接续前情时最近结束的任务（目标、状态、结论、用户原话），新的在前
      * agent.profileText  — 人设：只帮理解任务，不扩能力
-     * skills             — skillKey+skillManual：节点只能从这里选技能；手册看边界
-     * capabilities       — 任一技能节点都能用的通用能力；不是技能
+     * skills             — skillKey+skillManual：需要业务技能的节点只能从这里选；手册看边界
+     * capabilities       — 任一节点都能用的通用能力；不是技能
      * </pre>
      *
      * @param input      用户原话；可空时按空串入模型

@@ -37,8 +37,8 @@ import java.util.stream.IntStream;
 /**
  * 默认规划器：按决策生成任务执行图并经 {@code turn.plan} 落图。
  *
- * <p>沿用已有任务图或不必建图时直接返回。否则筛选候选技能，单节点 REACT 走快路径，
- * 否则模型出图；模型失败则退回候选串行图，再补 provider 前置节点。</p>
+ * <p>沿用已有任务图或不必建图时直接返回。否则筛选候选技能：不需要业务技能时直接用通用能力执行，单节点 REACT 走快路径，
+ * 其余由模型出图；模型失败则退回候选串行图，再补 provider 前置节点。</p>
  *
  * @author alpha
  * @since 2026/8/21
@@ -77,7 +77,8 @@ public class DefaultPlanner implements Planner {
      *   <li>非 {@code createPlan}（不必建图）→ return
      *   <li>校验 Task + {@code ctx.skills}；缺则 failed
      *   <li>取 goal（metadata.goalSummary，否则用户原文）
-     *   <li>skills → 短目录；{@link SkillSelector} 筛本轮候选；空则 failed
+     *   <li>skills → 短目录；{@link SkillSelector} 筛本轮候选
+     *   <li>候选为空 → 不绑技能的单节点图，用通用能力执行；请求指定的技能不存在时 failed
      *   <li>单候选且契约 {@code executionMode=REACT} → 单节点简图（跳过 LLM 出图）
      *   <li>否则 {@link PlanDrafter} 模型出图；失败 → 候选串行保底
      *   <li>步骤仍空 → failed
@@ -150,8 +151,8 @@ public class DefaultPlanner implements Planner {
 
         String goal = goalOf(task, ctx);
         List<SkillItem> candidates = resolveCandidates(ctx, allSkills, goal);
-        // 筛不出候选宁可失败，也不把全量技能硬画进图
-        if (Collections.isEmpty(candidates)) {
+        // 请求指定的技能不在目录中：失败，不改用其他方式执行
+        if (Collections.isEmpty(candidates) && Strings.isNotBlank(ctx.getRequest().getSkillKey())) {
             Trace.at(TraceStage.PLAN, "failed").kv("reason", FailReason.NO_CANDIDATE).kv("skillCount", allSkills.size()).error();
             failPlan(ctx, RuntimeMessage.PLAN_FAILED.text());
             return;
@@ -160,8 +161,12 @@ public class DefaultPlanner implements Planner {
         List<String> candidateKeys = candidates.stream().map(SkillItem::skillKey).toList();
         List<PlanStep> steps;
         PlanSource source;
-        // 单候选且契约就是节点内循环：跳过 LLM 出图，避免为一步任务再调一次模型
-        if (candidates.size() == 1 && isReactMode(skillByKey.get(candidates.getFirst().skillKey()))) {
+        if (Collections.isEmpty(candidates)) {
+            // 不需要业务技能：一个节点直接用通用能力执行
+            steps = List.of(capabilityStep(goal));
+            source = PlanSource.CAPABILITY;
+        } else if (candidates.size() == 1 && isReactMode(skillByKey.get(candidates.getFirst().skillKey()))) {
+            // 单候选且契约就是节点内循环：跳过 LLM 出图，避免为一步任务再调一次模型
             steps = List.of(singleReactStep(candidates.getFirst(), skillByKey, goal));
             source = PlanSource.SINGLE_REACT;
         } else {
@@ -218,7 +223,7 @@ public class DefaultPlanner implements Planner {
      * @param ctx       本轮上下文
      * @param allSkills 已装载技能短目录
      * @param goal      规划目标
-     * @return 候选技能；指定技能不在目录中时为空列表
+     * @return 候选技能；不需要业务技能或指定技能不在目录中时为空列表
      */
     private List<SkillItem> resolveCandidates(TurnContext ctx, List<SkillItem> allSkills, String goal) {
         String forcedKey = Strings.blankToNull(ctx.getRequest().getSkillKey());
@@ -244,7 +249,7 @@ public class DefaultPlanner implements Planner {
      */
     private static String planDetail(TaskGraph graph) {
         List<String> titles = graph.getNodes().stream()
-            .map(node -> Strings.defaultIfBlank(node.getTitle(), node.getSkillKey()))
+            .map(node -> Strings.defaultIfBlank(node.getTitle(), RuntimeMessage.STEP_TITLE_DEFAULT.text()))
             .toList();
         String count = RuntimeMessage.STEP_PLAN_DONE.text("count", String.valueOf(titles.size()));
         return titles.isEmpty()
@@ -307,7 +312,7 @@ public class DefaultPlanner implements Planner {
             return List.of();
         }
 
-        String objective = Strings.isNotBlank(goal) ? goal.trim() : RuntimeMessage.STEP_TITLE_DEFAULT.text();
+        String objective = objectiveOf(goal);
         return IntStream.range(0, candidates.size()).mapToObj(i -> {
             SkillItem skill = candidates.get(i);
             String nodeId = "n" + (i + 1);
@@ -325,8 +330,28 @@ public class DefaultPlanner implements Planner {
      * @return 单节点计划步骤
      */
     private static PlanStep singleReactStep(SkillItem skill, Map<String, Skill> skillByKey, @Nullable String goal) {
-        String objective = Strings.isNotBlank(goal) ? goal.trim() : RuntimeMessage.STEP_TITLE_DEFAULT.text();
+        String objective = objectiveOf(goal);
         return new PlanStep("n1", titleOf(skill, skillByKey), objective, skill.skillKey(), List.of(), null);
+    }
+
+    /**
+     * 只用通用能力的步骤：一个不绑技能、无依赖的节点。
+     *
+     * @param goal 规划目标；可空时用默认步骤标题
+     * @return 单节点计划步骤
+     */
+    private static PlanStep capabilityStep(@Nullable String goal) {
+        return new PlanStep("n1", RuntimeMessage.STEP_TITLE_DEFAULT.text(), objectiveOf(goal), null, List.of(), null);
+    }
+
+    /**
+     * 步骤目标：用规划目标，缺失时用默认步骤标题。
+     *
+     * @param goal 规划目标；可空
+     * @return 非空的步骤目标
+     */
+    private static String objectiveOf(@Nullable String goal) {
+        return Strings.isNotBlank(goal) ? goal.trim() : RuntimeMessage.STEP_TITLE_DEFAULT.text();
     }
 
     /**
@@ -410,7 +435,7 @@ public class DefaultPlanner implements Planner {
         EMPTY_CATALOG,
 
         /**
-         * 筛不出候选技能
+         * 请求指定的技能不在目录中
          */
         NO_CANDIDATE,
 
@@ -439,6 +464,11 @@ public class DefaultPlanner implements Planner {
          * 单个节点内循环技能，跳过模型出图
          */
         SINGLE_REACT,
+
+        /**
+         * 不需要业务技能，直接用通用能力执行
+         */
+        CAPABILITY,
 
         /**
          * 模型调用、解析或校验失败，按候选串行保底

@@ -18,14 +18,14 @@ import java.util.Objects;
  * @param nodeId    节点唯一标识
  * @param title     步骤标题（短名）
  * @param objective 步骤目标说明
- * @param skillKey  绑定的技能键
+ * @param skillKey  绑定的技能键；只用通用能力的步骤为空
  * @param dependsOn 前置节点 id 列表；空表示无依赖
  * @param target    本节点要完成的写工具注册名；可空
  * @author alpha
  * @since 2026/8/21
  */
-public record PlanStep(String nodeId, String title, String objective, String skillKey, List<String> dependsOn,
-                       @Nullable String target) {
+public record PlanStep(String nodeId, String title, String objective, @Nullable String skillKey,
+                       List<String> dependsOn, @Nullable String target) {
 
     public PlanStep {
         // 依赖列表固化为不可变副本
@@ -39,13 +39,13 @@ public record PlanStep(String nodeId, String title, String objective, String ski
      * @return 领域计划步骤
      */
     public static PlanStep from(LlmPlanNode node) {
-        // 依赖缺省为空列表；其余字段要求非空再落入领域步骤
+        // 依赖缺省为空列表；技能与完成目标可空，其余字段要求非空再落入领域步骤
         List<String> dependsOn = Objects.requireNonNullElse(node.dependsOn(), List.of());
         String nodeId = Objects.requireNonNull(node.nodeId());
         String title = Objects.requireNonNull(node.title());
         String objective = Objects.requireNonNull(node.objective());
-        String skillKey = Objects.requireNonNull(node.skillKey());
-        return new PlanStep(nodeId, title, objective, skillKey, dependsOn, Strings.blankToNull(node.target()));
+        return new PlanStep(nodeId, title, objective, Strings.blankToNull(node.skillKey()), dependsOn,
+            Strings.blankToNull(node.target()));
     }
 
     /**

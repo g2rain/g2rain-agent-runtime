@@ -279,9 +279,9 @@ INFO  [3f9a...] [...] [...] [conv=c-81 task=t-12 node=-]    g2rain.agent.trace -
 | TASK | `missing` | `DefaultTaskLifecycle.prepare`（续跑但任务不存在） | `mode`，ERROR |
 | HYDRATE | `loaded` | `DefaultHydrator.hydrate` | `agentId`、`skillCount`、`skills`；没有可用技能时 WARN |
 | PLAN | `skipped` | `DefaultPlanner.plan` | `reason`（NO_DECISION / LOAD_EXISTING / NO_PLAN）、`mode` |
-| PLAN | `planned` | `DefaultPlanner.plan` | `source`（LLM / SINGLE_REACT / DEGRADED）、`candidates`、`nodeCount`、`skills`、`firstReady` |
+| PLAN | `planned` | `DefaultPlanner.plan` | `source`（LLM / SINGLE_REACT / CAPABILITY / DEGRADED）、`candidates`、`nodeCount`、`skills`、`firstReady` |
 | PLAN | `failed` | `DefaultPlanner.plan` | `reason`（MISSING_TASK_OR_SKILLS / EMPTY_CATALOG / NO_CANDIDATE / EMPTY_STEPS / PROVIDER）及相关字段，ERROR |
-| PLAN | `candidates_unparsed` / `candidates_failed` | `DefaultPlanner`（候选筛选） | `error`；解析失败按空候选、调用失败退回全量候选，WARN |
+| PLAN | `candidates_unparsed` / `candidates_failed` | `DefaultPlanner`（候选筛选） | `error`；解析或调用失败退回全量候选，WARN |
 | PLAN | `llm_failed` | `DefaultPlanner`（规划模型） | `error`；随后走候选串行保底，WARN |
 | PLAN | `target_dropped` | `DefaultPlanner`（校验规划结果） | `nodeId`、`skillKey`、`target`；target 不是该技能的写工具被丢弃，WARN |
 | GRAPH | `next` | `DefaultGraphKernel.next` | `step`（`GraphStep` 实现类型：ExecuteWave / WakeFocus / CloseByAction / ResolveIdle）；ExecuteWave 带 `nodeIds`，WakeFocus 带 `nodeId`、`action`、`hasInput`，CloseByAction 带 `action` |

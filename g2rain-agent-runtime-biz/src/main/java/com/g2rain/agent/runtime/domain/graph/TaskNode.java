@@ -43,7 +43,7 @@ public class TaskNode {
     private @Nullable String objective;
 
     /**
-     * 绑定的技能键 skillKey；为空表示尚未绑定或纯编排节点。
+     * 绑定的技能键 skillKey；为空表示不需要业务技能，只用通用能力执行。
      */
     private @Nullable String skillKey;
 

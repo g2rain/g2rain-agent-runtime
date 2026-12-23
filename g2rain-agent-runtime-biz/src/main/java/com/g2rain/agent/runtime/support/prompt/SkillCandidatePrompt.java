@@ -20,14 +20,14 @@ public final class SkillCandidatePrompt {
             - `input`：用户本轮原话；空串表示没有。
             - `goal`：用户目标摘要，与 `input` 互补，说明要办成什么。
             - `skills`：可选技能；`semanticDesc` 说明技能负责什么、何时适用、不负责什么。
-            - `capabilities`：任一技能都能使用的通用能力及用途。它们不是技能，不能作为 `skillKey`。没有时不出现。
+            - `capabilities`：任何步骤都能直接使用的通用能力及用途。它们不是技能，不能作为 `skillKey`。没有时不出现。
             </input_notes>
 
             <rules>
             - 只从 `skills` 中选，`skillKey` 逐字照抄，因为程序按原值匹配。
             - 选出完成目标需要的全部技能：直接对应目标的技能，加上完成目标前必须先用到的技能（例如要先查询或先创建的对象由另一个技能负责）。
-            - 拿不准是否属于完成链路的技能可以保留，由规划决定用不用；有技能直接对应目标时，明显无关的技能不选。
-            - 没有技能直接对应目标、但用 `capabilities` 可以完成时，选一个职责最贴近的技能来承接，即使它与目标无关，因为通用能力要在技能的步骤里使用。
+            - 拿不准是否属于完成链路的技能可以保留，由规划决定用不用；明显无关的技能不选。
+            - 目标只用 `capabilities` 就能完成时不选技能，因为通用能力不依赖技能。
             - 按重要性排序：必需的前置技能在前，核心技能其次，其余在后。候选数量有上限，超出时排在后面的会被舍弃。
             - 只做筛选和排序，拆步骤和排依赖由规划完成。
             </rules>
@@ -35,7 +35,7 @@ public final class SkillCandidatePrompt {
             <output_format>
             只输出一个 JSON 对象，不加其他文字，因为程序会直接解析它：
             {"candidateSkillKeys":["<skillKey>"]}
-            没有技能与目标相关，用 `capabilities` 也无法完成时，输出 {"candidateSkillKeys":[]}。
+            不需要技能时输出 {"candidateSkillKeys":[]}。
             </output_format>
             """;
 

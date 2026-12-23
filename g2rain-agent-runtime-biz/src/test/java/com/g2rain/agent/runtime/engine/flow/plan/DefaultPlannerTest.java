@@ -161,6 +161,58 @@ class DefaultPlannerTest {
     }
 
     @Test
+    void noCandidate_plansNodeWithoutSkill() {
+        TurnRequest request = new TurnRequest();
+        request.setChannel("web");
+        request.setUserInput("查公开资料");
+
+        TurnScope turn = mock(TurnScope.class);
+        TaskMetadata task = new TaskMetadata();
+        task.setTaskId("task-1");
+        task.setGoalSummary("查公开资料");
+        when(turn.task()).thenReturn(Optional.of(task));
+        when(turn.graph()).thenReturn(new TaskGraph());
+        when(skillSelector.select(any(), any(), any())).thenReturn(List.of());
+
+        TurnContext ctx = new TurnContext(request, turn);
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, null));
+        ctx.setSkills(List.of(reactSkill("cms.read")));
+
+        planner.plan(ctx);
+
+        assertThat(ctx.isFailed()).isFalse();
+        verify(planDrafter, never()).draft(any(), any(), any(), any());
+        ArgumentCaptor<TaskGraph> graphCaptor = ArgumentCaptor.forClass(TaskGraph.class);
+        verify(turn).plan(graphCaptor.capture());
+        TaskNode node = graphCaptor.getValue().getNodes().getFirst();
+        assertThat(graphCaptor.getValue().getNodes()).hasSize(1);
+        assertThat(node.getSkillKey()).isNull();
+        assertThat(node.getObjective()).isEqualTo("查公开资料");
+    }
+
+    @Test
+    void forcedSkillMissing_fails() {
+        TurnRequest request = new TurnRequest();
+        request.setChannel("web");
+        request.setSkillKey("cms.missing");
+
+        TurnScope turn = mock(TurnScope.class);
+        TaskMetadata task = new TaskMetadata();
+        task.setTaskId("task-1");
+        when(turn.task()).thenReturn(Optional.of(task));
+        when(turn.conversation()).thenReturn(new ConversationFence("c1", "u1", "task-1", 1L, null, 0L));
+
+        TurnContext ctx = new TurnContext(request, turn);
+        ctx.setDecision(new TurnDecision(TurnMode.START_FRESH, null));
+        ctx.setSkills(List.of(reactSkill("cms.read")));
+
+        planner.plan(ctx);
+
+        assertThat(ctx.isFailed()).isTrue();
+        verify(turn, never()).plan(any());
+    }
+
+    @Test
     void emptySteps_failsWithoutPlan() {
         TurnRequest request = new TurnRequest();
         request.setChannel("web");
