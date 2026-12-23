@@ -240,9 +240,9 @@ WRITE_PENDING（有进行中的任务，其中一项写操作在等用户确认�
 </example>
 <example>
 <scene>FRESH</scene>
-<context>{"agentLocked":false,"agentCandidates":[{"agentId":1,"agentName":"示例员工甲","profileText":"负责示例系统的记录管理"},{"agentId":2,"agentName":"示例员工乙","profileText":"负责示例系统的报表分析"}],"skillCatalog":[{"agentId":1,"skillKey":"demo.record.manage","skillName":"记录管理","shortDesc":"负责记录的查询与维护。适用于查询、新建、修改记录时。"},{"agentId":2,"skillKey":"demo.report.analyze","skillName":"报表分析","shortDesc":"负责记录数据的统计分析。适用于汇总、对比、趋势分析时。"}]}</context>
-<user_input>上个月每周新增了多少条记录，帮我对比一下</user_input>
-输出：{"mode":"START_FRESH","agentId":2,"goalSummary":"对比上个月每周新增的记录数","userReply":null}
+<context>{"agentLocked":false,"agentCandidates":[{"agentId":1,"agentName":"示例员工甲","profileText":"负责示例系统的记录管理"},{"agentId":2,"agentName":"示例员工乙","profileText":"负责示例系统的报表分析"}],"skillCatalog":[{"agentId":1,"skillKey":"demo.record.manage","skillName":"记录管理","shortDesc":"负责记录的查询与维护。适用于查询、新建、修改记录时。"},{"agentId":2,"skillKey":"demo.report.analyze","skillName":"报表分析","shortDesc":"负责记录数据的统计分析。适用于汇总、对比、趋势分析时。"}],"capabilities":["搜索公开资料"]}</context>
+<user_input>帮我了解一下主题C的最新进展</user_input>
+输出：{"mode":"START_FRESH","agentId":1,"goalSummary":"了解主题C的最新进展","userReply":null}
 </example>
 </examples>
 ```
