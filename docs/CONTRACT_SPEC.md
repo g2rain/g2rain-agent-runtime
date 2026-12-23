@@ -619,7 +619,7 @@ Runtime 按以下顺序处理每个列在 `args` 中的参数（`ParamContractIn
 
 | 项 | 规则 |
 |---|---|
-| 可委派技能 | 契约 `delegatable: true`，且 `tools` 中没有写工具 |
+| 可委派技能 | 契约 `delegatable: true`，且 `tools` 中没有写工具；不含发起节点自己的技能 |
 | 发起 | 节点内模型调用 `builtin_node_delegate(skillKey, objective)` |
 | 深度 | 不超过 `state.delegate-max-depth`（默认 2） |
 | 重复 | 同一发起节点下，相同技能、相同目标的前置节点已失败、取消或跳过时，拒绝再次委派 |

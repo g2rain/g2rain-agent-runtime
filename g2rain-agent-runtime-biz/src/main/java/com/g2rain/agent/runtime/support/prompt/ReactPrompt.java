@@ -159,7 +159,7 @@ public final class ReactPrompt {
         - `<upstream_evidence>`：上游节点查到的结果（按抽取项给出），可直接使用，不必重复查询。取用时来源为 `EVIDENCE`，`sourceRef` 填其 `evidenceId`，`sourcePath` 填其 `path`。标有 `partial` 的条目没有给出原文，需要先用 `builtin_evidence_read` 读取再使用。
         - `<dependency_outputs>`：上游节点的产出，可直接使用。
         - `<shared>`：任务级（`task`）和会话级（`session`）共享值。
-        - `<prior>`：之前任务的摘要（`tasks`）和实体（`entities`），用于定位对象。`request` 是该任务的用户原话；`rejected` 是用户拒绝执行的动作及其参数，用户要求沿用之前给过的内容时从这里取。`files` 是该任务生成或收到的文件，需要引用时用其中的 `fileId`。
+        - `<prior>`：之前任务的摘要（`tasks`）和实体（`entities`），用于定位对象。用户再次提出同样的事项时重新办理，不沿用其中的结论，因为用户要的是新的结果。`request` 是该任务的用户原话；`rejected` 是用户拒绝执行的动作及其参数，用户要求沿用之前给过的内容时从这里取。`files` 是该任务生成或收到的文件，需要引用时用其中的 `fileId`。
         - `<delegate_result>`：委派的前置步骤未成功时的结果。
         - `<input_schema>`：节点输入的声明（`declared`）与已绑定的值（`bound`）。
         - `<output_schema>`：节点产出的声明（`declared`）与已写入的值（`written`）。

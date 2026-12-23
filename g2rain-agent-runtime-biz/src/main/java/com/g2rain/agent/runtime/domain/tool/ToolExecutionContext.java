@@ -143,7 +143,7 @@ public final class ToolExecutionContext {
         this.skills = frame.skills();
         this.skill = frame.findSkill(node.getSkillKey());
         // 构造时拍下可委派技能键，计算只保留在 ReActLoopContext
-        this.delegatableSkillKeys = ReActLoopContext.delegatableSkillKeys(frame);
+        this.delegatableSkillKeys = ReActLoopContext.delegatableSkillKeys(frame, node);
     }
 
     /**

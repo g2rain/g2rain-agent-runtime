@@ -5,6 +5,7 @@ import com.g2rain.agent.runtime.domain.graph.GraphFrame;
 import com.g2rain.agent.runtime.domain.graph.TaskNode;
 import com.g2rain.agent.runtime.domain.hydrate.Skill;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
+import com.g2rain.agent.runtime.domain.react.ReActLoopContext;
 import com.g2rain.agent.runtime.enums.RuntimeErrorCode;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.mcp.McpToolCallbackProvider;
@@ -142,17 +143,14 @@ public class NodeToolset {
     }
 
     /**
-     * 有可委派技能且未到委派层级上限。
+     * 有可委派的其他技能且未到委派层级上限。
      *
      * @param node  当前节点
      * @param frame 当前图执行帧
      * @return 可以委派
      */
     private boolean canDelegate(TaskNode node, GraphFrame frame) {
-        boolean delegatable = frame.skills().stream()
-            .map(Skill::contract)
-            .filter(Objects::nonNull)
-            .anyMatch(SkillContract::isDelegatable);
+        boolean delegatable = !ReActLoopContext.delegatableSkills(frame, node).isEmpty();
         return delegatable && node.getDelegateDepth() + 1 <= runtimeProperties.getState().getDelegateMaxDepth();
     }
 

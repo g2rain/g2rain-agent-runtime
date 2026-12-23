@@ -50,9 +50,9 @@ public enum TurnMode {
     START_WITH_CONTEXT(RuntimeMessage.MODE_START_WITH_CONTEXT),
 
     /**
-     * 替换当前 Task（执行中途改目标，同 Agent）。
+     * 替换当前 Task（执行中途改办别的事）。
      * <p>
-     * 放弃当前进行中的 Task 脉络，同 Agent 按新目标重新开 Task / 计划。
+     * 放弃当前进行中的 Task 脉络，按新目标重新选 Agent、开 Task / 计划。
      * 例：用户明确改口，不再做当前这件事。
      * </p>
      */
@@ -62,7 +62,7 @@ public enum TurnMode {
      * 切换 Agent（执行中途换人后重开）。
      * <p>
      * 放弃当前 Task 脉络，换 Agent 后重新开 Task / 计划。
-     * 与 {@link #REPLACE_TASK} 同属「弃旧开新」，差别在是否换人。
+     * 与 {@link #REPLACE_TASK} 同属「弃旧开新」，差别在用户是否明确要求换人。
      * </p>
      */
     SWITCH_AGENT(RuntimeMessage.MODE_SWITCH_AGENT),
@@ -131,10 +131,10 @@ public enum TurnMode {
     /**
      * 判断该模式是否需要为本轮选择数字员工。
      *
-     * @return {@code START_FRESH} / {@code START_WITH_CONTEXT} / {@code SWITCH_AGENT} 为 true
+     * @return {@code START_FRESH} / {@code START_WITH_CONTEXT} / {@code REPLACE_TASK} / {@code SWITCH_AGENT} 为 true
      */
     public boolean selectsAgent() {
-        return this == START_FRESH || this == START_WITH_CONTEXT || this == SWITCH_AGENT;
+        return this == START_FRESH || this == START_WITH_CONTEXT || this == REPLACE_TASK || this == SWITCH_AGENT;
     }
 
     /**

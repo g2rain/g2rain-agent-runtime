@@ -28,6 +28,12 @@ class IntentResultTest {
         assertThat(result(TurnMode.START_FRESH, 1001L).complete(CANDIDATES).getAgentId()).isEqualTo(1001L);
     }
 
+    /** 改办别的事同样保留选人结果。 */
+    @Test
+    void keepsListedAgentForReplaceTask() {
+        assertThat(result(TurnMode.REPLACE_TASK, 1001L).complete(CANDIDATES).getAgentId()).isEqualTo(1001L);
+    }
+
     @Test
     void clearsAgentForNonSelectingMode() {
         assertThat(result(TurnMode.CONTINUE_TASK, 1001L).complete(CANDIDATES).getAgentId()).isNull();

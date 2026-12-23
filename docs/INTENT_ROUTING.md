@@ -205,7 +205,7 @@ WRITE_PENDING（有进行中的任务，其中一项写操作在等用户确认�
 </rules>
 
 <agent_rules>
-- 只有 `START_FRESH`、`START_WITH_CONTEXT`、`SWITCH_AGENT` 需要选人，`agentId` 取自 `agentCandidates`；其他 `mode` 的 `agentId` 为 null。
+- 只有 `START_FRESH`、`START_WITH_CONTEXT`、`REPLACE_TASK`、`SWITCH_AGENT` 需要选人，`agentId` 取自 `agentCandidates`；其他 `mode` 的 `agentId` 为 null。
 - 按候选的 `profileText` 与其技能的 `shortDesc` 做语义匹配。说法口语化或模糊时选最贴近的；难以区分时选排在前面的；只有一个候选时直接选它。
 - `START_WITH_CONTEXT` 优先选 `continuityAgentId`，因为接续的事项由原来的数字员工处理最连贯。
 - `agentLocked` 为 true 时，寒暄或说法模糊但可能相关的输入，都视为这位数字员工能处理。
@@ -228,9 +228,9 @@ WRITE_PENDING（有进行中的任务，其中一项写操作在等用户确认�
 <examples>
 <example>
 <scene>ACTIVE_TASK</scene>
-<context>{"agentLocked":false,"activeTask":{"goalSummary":"统计记录1的数据","checkpointType":"FOLLOW_UP","expectedFields":["timeRange"],"writePending":false}}</context>
+<context>{"agentLocked":false,"agentCandidates":[{"agentId":1,"agentName":"示例员工甲","profileText":"负责对象的查询与维护"},{"agentId":2,"agentName":"示例员工乙","profileText":"负责记录的统计分析"}],"activeTask":{"goalSummary":"统计记录1的数据","checkpointType":"FOLLOW_UP","expectedFields":["timeRange"],"writePending":false}}</context>
 <user_input>先不管这个了，帮我看看对象A的状态</user_input>
-输出：{"mode":"REPLACE_TASK","agentId":null,"goalSummary":"查看对象A的状态","userReply":null}
+输出：{"mode":"REPLACE_TASK","agentId":1,"goalSummary":"查看对象A的状态","userReply":null}
 </example>
 <example>
 <scene>WRITE_PENDING</scene>
@@ -387,10 +387,10 @@ public enum TurnScene {
 /**
  * 判断该模式是否需要为本轮选择数字员工。
  *
- * @return START_FRESH / START_WITH_CONTEXT / SWITCH_AGENT 为 true
+ * @return START_FRESH / START_WITH_CONTEXT / REPLACE_TASK / SWITCH_AGENT 为 true
  */
 public boolean selectsAgent() {
-    return this == START_FRESH || this == START_WITH_CONTEXT || this == SWITCH_AGENT;
+    return this == START_FRESH || this == START_WITH_CONTEXT || this == REPLACE_TASK || this == SWITCH_AGENT;
 }
 
 /**

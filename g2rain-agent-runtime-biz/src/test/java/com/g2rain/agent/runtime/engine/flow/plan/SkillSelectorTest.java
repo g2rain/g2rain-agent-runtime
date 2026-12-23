@@ -36,29 +36,38 @@ class SkillSelectorTest {
     /** P7：明确空数组 → 空列表。 */
     @Test
     void p7_emptyArray_returnsEmpty() {
-        assertThat(select(new SkillSelector.CandidateSkillsAnswer(List.of()))).isEmpty();
+        assertThat(select(new SkillSelector.CandidateSkillsAnswer(List.of(), null)).skills()).isEmpty();
     }
 
     /** P8：无法解析 → 全量白名单。 */
     @Test
     void p8_unparsed_returnsWhitelist() {
-        assertThat(select(null)).isEqualTo(WHITELIST);
+        assertThat(select(null).skills()).isEqualTo(WHITELIST);
     }
 
     /** P9：缺字段 → 全量白名单。 */
     @Test
     void p9_missingField_returnsWhitelist() {
-        assertThat(select(new SkillSelector.CandidateSkillsAnswer(null))).isEqualTo(WHITELIST);
+        assertThat(select(new SkillSelector.CandidateSkillsAnswer(null, null)).skills()).isEqualTo(WHITELIST);
+    }
+
+    /** 技能之外还要用通用能力：随候选一起返回。 */
+    @Test
+    void useCapabilities_keptWithSkills() {
+        SkillSelector.Selection selection = select(new SkillSelector.CandidateSkillsAnswer(List.of("a"), true));
+
+        assertThat(selection.skills()).containsExactly(WHITELIST.getFirst());
+        assertThat(selection.useCapabilities()).isTrue();
     }
 
     /** 只有一个技能时也交给模型判断，可以不选。 */
     @Test
     void singleSkill_canBeUnselected() {
         ModelGateway gateway = mock(ModelGateway.class);
-        doReturn(new SkillSelector.CandidateSkillsAnswer(List.of())).when(gateway)
+        doReturn(new SkillSelector.CandidateSkillsAnswer(List.of(), null)).when(gateway)
             .chatObject(any(), any(), any(), eq(SkillSelector.CandidateSkillsAnswer.class));
 
-        assertThat(select(gateway, new CapabilityCatalog(List.of()), WHITELIST.subList(0, 1))).isEmpty();
+        assertThat(select(gateway, new CapabilityCatalog(List.of()), WHITELIST.subList(0, 1)).skills()).isEmpty();
     }
 
     /** 通用能力说明随技能目录一起交给模型。 */
@@ -76,17 +85,17 @@ class SkillSelectorTest {
             .contains("\"capabilities\":[\"示例能力说明\"]");
     }
 
-    private static List<SkillItem> select(SkillSelector.@Nullable CandidateSkillsAnswer answer) {
+    private static SkillSelector.Selection select(SkillSelector.@Nullable CandidateSkillsAnswer answer) {
         ModelGateway gateway = mock(ModelGateway.class);
         doReturn(answer).when(gateway).chatObject(any(), any(), any(), eq(SkillSelector.CandidateSkillsAnswer.class));
         return select(gateway, new CapabilityCatalog(List.of()));
     }
 
-    private static List<SkillItem> select(ModelGateway gateway, CapabilityCatalog catalog) {
+    private static SkillSelector.Selection select(ModelGateway gateway, CapabilityCatalog catalog) {
         return select(gateway, catalog, WHITELIST);
     }
 
-    private static List<SkillItem> select(ModelGateway gateway, CapabilityCatalog catalog, List<SkillItem> whitelist) {
+    private static SkillSelector.Selection select(ModelGateway gateway, CapabilityCatalog catalog, List<SkillItem> whitelist) {
         SkillSelector selector = new SkillSelector(gateway, new RuntimeProperties(), catalog);
         TurnRequest request = new TurnRequest();
         TurnContext ctx = new TurnContext(request, mock(com.g2rain.agent.runtime.domain.state.TurnScope.class));

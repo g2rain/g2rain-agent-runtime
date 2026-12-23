@@ -26,12 +26,12 @@ class TurnModeTest {
     }
 
     @Test
-    void selectsAgentOnlyForStartAndSwitch() {
+    void selectsAgentWhenOpeningTask() {
         assertThat(TurnMode.START_FRESH.selectsAgent()).isTrue();
         assertThat(TurnMode.START_WITH_CONTEXT.selectsAgent()).isTrue();
         assertThat(TurnMode.SWITCH_AGENT.selectsAgent()).isTrue();
         assertThat(TurnMode.CONTINUE_TASK.selectsAgent()).isFalse();
-        assertThat(TurnMode.REPLACE_TASK.selectsAgent()).isFalse();
+        assertThat(TurnMode.REPLACE_TASK.selectsAgent()).isTrue();
         assertThat(TurnMode.CANCEL_TASK.selectsAgent()).isFalse();
         assertThat(TurnMode.REPLY_ONLY.selectsAgent()).isFalse();
         assertThat(TurnMode.UNCERTAIN.selectsAgent()).isFalse();

@@ -555,7 +555,7 @@ begin 完成后发送第一条过程提示（`PROGRESS`），客户端从这一�
 | `START_FRESH` | 新建任务，不继承前情 |
 | `START_WITH_CONTEXT` | 新建任务，继承上一任务的前情 |
 | `CONTINUE_TASK` | 在已有任务上继续，包括断点恢复 |
-| `REPLACE_TASK` | 放弃当前任务，同一数字员工按新目标开任务 |
+| `REPLACE_TASK` | 放弃当前任务，按新目标重新选数字员工并开任务 |
 | `SWITCH_AGENT` | 放弃当前任务，换数字员工开任务 |
 | `CANCEL_TASK` | 放弃当前任务，不开新任务 |
 | `REPLY_ONLY` | 只回复，不推进任务 |
