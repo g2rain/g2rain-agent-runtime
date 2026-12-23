@@ -36,21 +36,23 @@ public final class IntentPrompt {
             <rules>
             按 `<scene>` 找到对应的一组规则，从上到下取第一条符合的，得到 `mode`。场景名不是 `mode` 的取值。
 
+            「办理」指要查询资料或数据、调用工具或执行操作才能完成的事；只凭 user 消息就能完整回答的，不需要办理。拿不准时按需要办理处理，因为直接回复错了会误导用户。
+
             FRESH（新对话）
             - 需要办理事项 → `START_FRESH`
-            - 寒暄、致谢、闲聊等不需要办理的内容 → `REPLY_ONLY`
+            - 不需要办理 → `REPLY_ONLY`
 
             CONTINUITY（没有进行中的任务，上一个任务见 `continuation`）
             - 新事项明确依赖上一个任务的结果 → `START_WITH_CONTEXT`
             - 其他需要办理的事项 → `START_FRESH`
-            - 寒暄、致谢、闲聊 → `REPLY_ONLY`
+            - 不需要办理 → `REPLY_ONLY`
 
             ACTIVE_TASK（有进行中的任务，见 `activeTask`）
             - 只取消当前任务、不办别的 → `CANCEL_TASK`
             - 明确要求换一个数字员工 → `SWITCH_AGENT`（`agentLocked` 为 true 时不可选）
             - 放弃当前任务、改办别的事 → `REPLACE_TASK`
             - 仍在推进当前任务，包括回答它的提问 → `CONTINUE_TASK`
-            - 与任务无关的寒暄、致谢、闲聊 → `REPLY_ONLY`
+            - 与任务无关，且不需要办理 → `REPLY_ONLY`
 
             WRITE_PENDING（有进行中的任务，其中一项写操作在等用户确认，见 `activeTask`）
             - 不执行，也没有提别的事 → `CANCEL_TASK`
@@ -58,7 +60,7 @@ public final class IntentPrompt {
             - 明确要求换一个数字员工 → `SWITCH_AGENT`（`agentLocked` 为 true 时不可选）
             - 要求修改待确认操作的内容（改参数、换内容等）→ `REPLY_ONLY`。待确认的操作不能原地修改，只能拒绝后重新提出，所以这里只回复说明
             - 同意执行，或回答确认问题 → `CONTINUE_TASK`
-            - 与任务无关的寒暄、致谢、闲聊 → `REPLY_ONLY`
+            - 与任务无关，且不需要办理 → `REPLY_ONLY`
             </rules>
 
             <agent_rules>
@@ -72,7 +74,7 @@ public final class IntentPrompt {
 
             <reply_rules>
             `userReply` 只在以下情况填写，其余为 null：
-            - `REPLY_ONLY`：给用户的简短回复，只用于寒暄、致谢、闲聊。用户要办事时，即使说法有歧义、信息不全，或是要求重做之前的事，也不在这里追问或代答，按 `<rules>` 选其他 `mode`，因为查询和追问由执行环节负责。
+            - `REPLY_ONLY`：给用户的简短回复。
             - WRITE_PENDING 下要求修改：说明待确认的操作不能直接修改；如需修改，请先拒绝（拒绝后当前事项结束），再重新描述需求。
             - 没有匹配的数字员工：说明能办理的事项。
             </reply_rules>
