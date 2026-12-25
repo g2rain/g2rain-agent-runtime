@@ -322,12 +322,12 @@ public class ConversationServiceImpl implements ConversationService {
     private static ChatConversationSelectDto ownerSelect() {
         ConversationOwner owner = ConversationOwner.current();
         Long organId = owner.organId();
-        Long userId = owner.userId();
-        Asserts.isTrue(Objects.nonNull(organId) && Objects.nonNull(userId), SystemErrorCode.UNAUTHENTICATED);
+        Long ownerId = owner.ownerId();
+        Asserts.isTrue(Objects.nonNull(organId) && Objects.nonNull(ownerId), SystemErrorCode.UNAUTHENTICATED);
 
         ChatConversationSelectDto select = new ChatConversationSelectDto();
         select.setOrganId(organId);
-        select.setUserIds(owner.userIds());
+        select.setUserIds(owner.ownerIds());
         return select;
     }
 

@@ -126,20 +126,20 @@ public class TurnSessionHydrate {
     public DefaultTurnScope load(TurnRequest request) {
         ConversationOwner owner = ConversationOwner.current();
         Long organ = owner.organId();
-        Long user = owner.userId();
-        if (Objects.isNull(organ) || Objects.isNull(user)) {
+        Long ownerId = owner.ownerId();
+        if (Objects.isNull(organ) || Objects.isNull(ownerId)) {
             throw new BusinessException(RuntimeErrorCode.STATE_UNAVAILABLE);
         }
 
         String organId = Long.toString(organ);
-        String userId = Long.toString(user);
+        String ownerIdText = Long.toString(ownerId);
         String traceId = RuntimeUtils.requireTraceId();
         String conversationId = request.getConversationId();
         SessionKeys keys = new SessionKeys(organId, conversationId);
-        FenceLoad fenceLoad = loadFence(keys, conversationId, userId, owner);
+        FenceLoad fenceLoad = loadFence(keys, conversationId, ownerIdText, owner);
         String titleHint = Strings.isNotBlank(request.getTitle()) ? request.getTitle() : request.getUserInput();
         String createdTitle = Objects.isNull(fenceLoad.row())
-            ? conversations.create(conversationId, user, titleHint)
+            ? conversations.create(conversationId, ownerId, titleHint)
             : null;
         DialogueLoad dialogueLoad = loadDialogue(keys, conversationId, fenceLoad.row());
         // 热态 / 冷态都只在本轮开始回填一次，后续意图、规划、ReAct、目标证据与看图提问共用
@@ -147,7 +147,7 @@ public class TurnSessionHydrate {
             DialogueMessage::setAttachments);
         TaskGroupLoad groupLoad = loadTaskGroup(keys, fenceLoad.fence(), conversationId);
         ConversationFence fence = groupLoad.fence();
-        DefaultTurnScope turn = new DefaultTurnScope(organ, user, traceId, fence, dialogueLoad.dialogue(),
+        DefaultTurnScope turn = new DefaultTurnScope(organ, ownerId, traceId, fence, dialogueLoad.dialogue(),
             dialogueLoad.records(), dialogueLoad.entities(), groupLoad.task(), groupLoad.graph(),
             groupLoad.checkpoint(), groupLoad.shared(), groupLoad.prior(), dialogueLoad.sessionShared(),
             properties.getState().getDialogueMax(), properties.getAttachment().getMaxPerTurn(),
@@ -170,11 +170,11 @@ public class TurnSessionHydrate {
      *
      * @param keys           会话 Redis key
      * @param conversationId 会话 id
-     * @param userId         当前用户 id 文本
+     * @param ownerIdText    当前主属主 id 文本
      * @param owner          会话归属
      * @return 栅栏装载结果
      */
-    private FenceLoad loadFence(SessionKeys keys, String conversationId, String userId, ConversationOwner owner) {
+    private FenceLoad loadFence(SessionKeys keys, String conversationId, String ownerIdText, ConversationOwner owner) {
         Map<String, String> hash;
         try {
             hash = store.hGetAll(keys.state());
@@ -198,7 +198,7 @@ public class TurnSessionHydrate {
             }
         }
         if (Strings.isBlank(fence.userId())) {
-            fence = fence.withUser(userId);
+            fence = fence.withUser(ownerIdText);
         }
         if (!owner.owns(fence.userId())) {
             throw new BusinessException(RuntimeErrorCode.CONVERSATION_FORBIDDEN);

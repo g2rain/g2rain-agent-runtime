@@ -20,12 +20,12 @@ import com.g2rain.agent.runtime.spi.Denial;
 import com.g2rain.agent.runtime.spi.GuardVerdict;
 import com.g2rain.agent.runtime.spi.Notice;
 import com.g2rain.agent.runtime.spi.ToolGuard;
+import com.g2rain.agent.runtime.support.ConversationOwner;
 import com.g2rain.agent.runtime.support.ToolCallbacks;
 import com.g2rain.agent.runtime.support.trace.Trace;
 import com.g2rain.agent.runtime.support.trace.TraceStage;
 import com.g2rain.common.exception.BusinessException;
 import com.g2rain.common.utils.Strings;
-import com.g2rain.common.web.PrincipalContextHolder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -181,8 +181,8 @@ public class GuardInterceptor implements ToolInterceptor {
         List<Call> calls = evidenceReader.nodeCalls(context);
         Skill skill = context.getSkill();
         String pin = Objects.isNull(skill) ? null : skill.pin();
-        Long userId = PrincipalContextHolder.getUserId();
-        String operator = Objects.isNull(userId) ? null : Long.toString(userId);
+        Long ownerId = ConversationOwner.current().ownerId();
+        String operator = Objects.isNull(ownerId) ? null : Long.toString(ownerId);
         return new CallView(skillKey, request.toolName(), arguments, sources, pin, request.callId(), calls, operator,
             requireOwner(context));
     }
