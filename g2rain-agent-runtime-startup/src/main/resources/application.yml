@@ -125,6 +125,7 @@ g2rain:
         entities-max: 200
         prior-tasks-max: 5
         prior-entities-max: 10
+        prior-files-max: 10
         flush-max-bytes: 1048576
         reconfirm-after: 24h
         delegate-max-depth: 2

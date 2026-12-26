@@ -70,9 +70,9 @@ public final class ReactProjection {
         SHARED("shared", true, false, false, "task", "session"),
 
         /**
-         * 任务前情。按 {@code tasks}、{@code entities} 裁，从最早的条目开始省略。
+         * 任务前情。按 {@code tasks}、{@code entities}、{@code files} 裁，从最早的条目开始省略。
          */
-        PRIOR("prior", true, false, false, "tasks", "entities"),
+        PRIOR("prior", true, false, false, "tasks", "entities", "files"),
 
         /**
          * 委派结果。一次性便签，不计入预算。
@@ -334,10 +334,27 @@ public final class ReactProjection {
     }
 
     /**
-     * {@code prior}：可供当前节点参考的任务前情与实体摘要。
+     * {@code prior}：可供当前节点参考的任务前情、实体摘要，以及本会话出现过的图片和视频。
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record PriorView(@Nullable List<PriorTaskView> tasks, @Nullable List<PriorEntityView> entities) {
+    public record PriorView(@Nullable List<PriorTaskView> tasks, @Nullable List<PriorEntityView> entities,
+                            @Nullable List<ConversationFileView> files) {
+
+    }
+
+    /**
+     * 本会话出现过的一个图片或视频，按出现先后排列。
+     *
+     * <p>直接取自会话消息，不依赖任务记录：没有开任务的消息、较早任务里的文件也能引用。</p>
+     *
+     * @param fileId 文件库 ID
+     * @param type   附件类型名（{@code IMAGE}、{@code VIDEO}）
+     * @param name   文件名或标题
+     * @param from   来源：{@code USER} 用户上传，{@code AGENT} 生成
+     * @param desc   画面描述摘录；没有时不出现
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ConversationFileView(Long fileId, String type, String name, String from, @Nullable String desc) {
 
     }
 

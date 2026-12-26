@@ -822,6 +822,7 @@ persist 成功后：已结束的任务追加 `TaskRecord`（与写入 MySQL 的�
 | `state.entities-max` | 200 | 实体索引上限 |
 | `state.prior-tasks-max` | 5 | 前情任务条数 |
 | `state.prior-entities-max` | 10 | 前情实体个数 |
+| `state.prior-files-max` | 10 | 前情带入的会话图片、视频个数（取自会话消息，不依赖任务记录） |
 | `state.flush-max-bytes` | 1048576 | 任务 Hash 字段名和值的合计字节上限（不含对话、记录、报文） |
 | `state.node-actions-max` | 50 | 每个节点保留的无证据动作条数 |
 | `state.node-action-max-chars` | 2048 | 无证据动作说明的字符上限 |

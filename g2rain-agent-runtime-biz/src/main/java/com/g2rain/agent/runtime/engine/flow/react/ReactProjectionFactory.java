@@ -8,12 +8,17 @@ import com.g2rain.agent.runtime.domain.hydrate.OutputSpec;
 import com.g2rain.agent.runtime.domain.hydrate.SkillContract;
 import com.g2rain.agent.runtime.domain.state.NodeNote;
 import com.g2rain.agent.runtime.domain.state.Sourced;
+import com.g2rain.agent.runtime.domain.state.TurnScope;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueMessage;
+import com.g2rain.agent.runtime.domain.state.dialogue.DialogueRole;
 import com.g2rain.agent.runtime.domain.state.task.DelegateResult;
 import com.g2rain.agent.runtime.domain.state.task.EvidenceHead;
 import com.g2rain.agent.runtime.domain.state.task.Prior;
 import com.g2rain.agent.runtime.engine.state.RuntimeStateFacade;
 import com.g2rain.agent.runtime.engine.tools.evidence.EvidenceView;
 import com.g2rain.agent.runtime.engine.tools.guard.EvidenceReader;
+import com.g2rain.agent.runtime.spi.Attachment;
+import com.g2rain.agent.runtime.spi.AttachmentType;
 import com.g2rain.agent.runtime.spi.CapabilitySpec;
 import com.g2rain.agent.runtime.spec.SourceType;
 import com.g2rain.agent.runtime.support.ArgsBrief;
@@ -32,6 +37,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,6 +60,11 @@ public class ReactProjectionFactory {
      * 序列化投影值与反序列化委托结果。
      */
     private static final JsonCodec JSON = JsonCodecFactory.instance();
+
+    /**
+     * 会话文件画面描述的摘录长度（字符），够区分是哪张图即可。
+     */
+    private static final int FILE_DESC_MAX_CHARS = 100;
 
     /**
      * 当前节点的执行提示。
@@ -409,15 +420,17 @@ public class ReactProjectionFactory {
     }
 
     /**
-     * 组装 {@code prior}：开任务时写入的任务前情切片。
+     * 组装 {@code prior}：开任务时写入的任务前情切片，加上本会话出现过的图片和视频。
      *
      * @param request 组装入参
-     * @return 任务前情投影；没有 Prior 或全空时为 {@code null}
+     * @return 任务前情投影；全空时为 {@code null}
      */
     private ReactProjection.@Nullable PriorView prior(PromptAssembleRequest request) {
-        Prior prior = request.node().turn().prior().orElse(null);
+        TurnScope turn = request.node().turn();
+        List<ReactProjection.ConversationFileView> files = conversationFiles(turn);
+        Prior prior = turn.prior().orElse(null);
         if (Objects.isNull(prior)) {
-            return null;
+            return files.isEmpty() ? null : new ReactProjection.PriorView(null, null, files);
         }
 
         List<ReactProjection.PriorTaskView> tasks = prior.tasks().stream()
@@ -435,11 +448,46 @@ public class ReactProjectionFactory {
                 entry.getKey(), entry.getValue().displayName(), Strings.blankToNull(entry.getValue().taskId())
             ))
             .toList();
-        if (Collections.isEmpty(tasks) && Collections.isEmpty(entities)) {
+        if (Collections.isEmpty(tasks) && Collections.isEmpty(entities) && files.isEmpty()) {
             return null;
         }
 
-        return new ReactProjection.PriorView(emptyToNull(tasks), emptyToNull(entities));
+        return new ReactProjection.PriorView(emptyToNull(tasks), emptyToNull(entities), emptyToNull(files));
+    }
+
+    /**
+     * 本会话消息上带 fileId 的图片和视频，按 fileId 去重，只留最近的若干个。
+     *
+     * <p>与能力工具校验「文件属于本会话」用同一份对话，列出的文件都能作为参考图使用。</p>
+     *
+     * @param turn 本轮视图
+     * @return 会话文件，按出现先后排列；没有时为空列表
+     */
+    private List<ReactProjection.ConversationFileView> conversationFiles(TurnScope turn) {
+        Map<Long, ReactProjection.ConversationFileView> byId = new LinkedHashMap<>();
+        for (DialogueMessage message : turn.allDialogue()) {
+            DialogueRole role = message.getRole();
+            if ((role != DialogueRole.USER && role != DialogueRole.AGENT)
+                || Collections.isEmpty(message.getAttachments())) {
+                continue;
+            }
+            for (Attachment attachment : message.getAttachments()) {
+                Long fileId = attachment.fileId();
+                boolean media = attachment.type() == AttachmentType.IMAGE || attachment.type() == AttachmentType.VIDEO;
+                // 生成中的还没有 fileId，不能引用
+                if (!media || Objects.isNull(fileId)) {
+                    continue;
+                }
+                // 再次出现的按最近一次排位
+                byId.remove(fileId);
+                byId.put(fileId, new ReactProjection.ConversationFileView(fileId, attachment.type().name(),
+                    Objects.toString(attachment.title(), ""), role.name(),
+                    Strings.blankToNull(RuntimeUtils.clip(attachment.content(), FILE_DESC_MAX_CHARS))));
+            }
+        }
+        List<ReactProjection.ConversationFileView> files = List.copyOf(byId.values());
+        int max = Math.max(0, runtimeProperties.getState().getPriorFilesMax());
+        return files.size() > max ? files.subList(files.size() - max, files.size()) : files;
     }
 
     /**

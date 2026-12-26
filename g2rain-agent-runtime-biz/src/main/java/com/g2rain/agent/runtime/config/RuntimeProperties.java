@@ -493,6 +493,11 @@ public class RuntimeProperties {
         private int priorEntitiesMax = 10;
 
         /**
+         * 前情最多带入的会话图片、视频个数
+         */
+        private int priorFilesMax = 10;
+
+        /**
          * 意图分类读取的对话窗口条数
          */
         private int dialogueIntentLimit = 12;
