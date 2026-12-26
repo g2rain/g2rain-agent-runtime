@@ -45,7 +45,7 @@ final class TaskRecords {
         return new TaskRecord(task.getTaskId(), task.getAgentId(), task.getGoalSummary(),
             task.getStatus(), task.getFinalMessage(), RuntimeUtils.clip(task.getRequest(), REQUEST_MAX_CHARS),
             task.getRejected(), task.getGoalMet(), entityKeys(task.getTaskId(), scope),
-            attachments(task.getTaskId(), scope), System.currentTimeMillis());
+            attachments(task, scope), System.currentTimeMillis());
     }
 
     /**
@@ -66,16 +66,19 @@ final class TaskRecords {
     /**
      * 本任务带 fileId 的附件：对话消息上的，加上本轮还没落成消息的回复附件，按 fileId 去重。
      *
-     * @param taskId 任务 id
-     * @param scope  本轮视图
+     * <p>触发开启任务的用户消息登记时任务尚未创建，内存里没有任务 id，因此另按 {@code sourceMessageId} 认定；
+     * 漏掉它，用户随这句话上传的文件就进不了任务记录，后续任务无法引用。</p>
+     *
+     * @param task  已结束任务
+     * @param scope 本轮视图
      * @return 附件列表；没有时为空列表
      */
-    private static List<Attachment> attachments(String taskId, DefaultTurnScope scope) {
+    private static List<Attachment> attachments(TaskMetadata task, DefaultTurnScope scope) {
         // 保序去重：先对话里出现的，再补本轮回复附件
         Map<Long, Attachment> byFileId = new LinkedHashMap<>();
         for (DialogueMessage message : scope.allDialogue()) {
             // 只收本任务的 USER / AGENT 发言
-            if (!Objects.equals(taskId, message.getTaskId())) {
+            if (!belongsTo(task, message)) {
                 continue;
             }
             DialogueRole role = message.getRole();
@@ -87,6 +90,22 @@ final class TaskRecords {
         // 本轮生成结果可能还没 append 成最终回复
         collect(byFileId, scope.attachments());
         return List.copyOf(byFileId.values());
+    }
+
+    /**
+     * 消息是否属于本任务：任务 id 一致，或就是触发开启任务的那条用户消息。
+     *
+     * @param task    任务
+     * @param message 对话消息
+     * @return 属于本任务时为 {@code true}
+     */
+    private static boolean belongsTo(TaskMetadata task, DialogueMessage message) {
+        if (Objects.equals(task.getTaskId(), message.getTaskId())) {
+            return true;
+        }
+        // 纯按钮动作开启的任务没有触发消息
+        return Objects.nonNull(task.getSourceMessageId())
+            && Objects.equals(task.getSourceMessageId(), message.getMessageId());
     }
 
     /**
